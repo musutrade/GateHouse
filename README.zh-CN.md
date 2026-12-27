@@ -1,6 +1,6 @@
 # GateHouse
 
-> 开发仓库已迁移到 **GateHouse**，命令和 crate 名仍为 `harness-gate`。v0.4.8 及以前的发行版保留旧仓库下载与签名身份。见[迁移与测试数据说明](docs/gatehouse-migration.md)。
+> 核心开发主仓已迁移到 **GateHouse**（与采集器/预设仓 **[GateProbes](https://github.com/musutrade/GateProbes)** 配对），发布的 CLI 命令、crates.io 包名和 `.harness-gate/` 配置目录保持 **`harness-gate`** 不变以维持兼容。v0.4.8 及以前的发行版保留已归档旧仓库下载与签名身份。见[迁移与测试数据说明](docs/gatehouse-migration.md)。
 
 [![CI](https://github.com/musutrade/GateHouse/actions/workflows/ci.yml/badge.svg)](https://github.com/musutrade/GateHouse/actions/workflows/ci.yml)
 [![Crates.io](https://img.shields.io/crates/v/harness-gate.svg)](https://crates.io/crates/harness-gate)
@@ -32,23 +32,12 @@
 
 ## 发布状态
 
-Postgres 外置已由正式0.5.0/0.1.1 产物组合验收，见[固定产物回执](docs/releases/postgres-service-0.1.1-acceptance.md)。
+**当前 Core 0.14.1 已在 GitHub 与 crates.io（`harness-gate`）发布并完成验证。**
+托管容器服务现统一通过显式安装的 lifecycle host 调度（Core 内旧 Docker/Podman CLI 调用已退役），并已完成协议 `0.6.0` 与 `onboarding-presets` `1.0.10` 下载兼容验收。详见 [0.14.1 发布说明](docs/releases/0.14.1.zh-CN.md)、[公开核验回执](docs/releases/0.14.1-public-verification.md)与完整[发布状态台账](docs/release-status.md)。
 
-**当前 Core 0.5.0 已在 GitHub 与 crates.io 发布并验证。** Postgres 检查和迁移由 GateProbes 承接；旧配置需先迁移。见[升级指南](docs/releases/0.5.0.zh-CN.md)与[公开交付回执](docs/releases/0.5.0-public-verification.md)。
-
-以下保留首个拆分发行版的历史记录。
-
-**Core 0.4.9 已在 GitHub 与 crates.io 发布。** 这是 GateHouse 拆分后的首个核心版本：生态
-预设外置，核心发行清单仅包含 Core 二进制与元数据，采集器由 GateProbes 独立
-交付。安装见[0.4.9 发布指南](docs/releases/0.4.9.zh-CN.md)，公开验证见
-[交付回执](docs/releases/0.4.9-public-verification.md)。
-
-公开 crate 与原 `v0.4.9` 源码一致，并已通过全新 Linux registry 安装验证。
-详见[crate 验证回执](docs/releases/0.4.9-crate-public-verification.md)。
-
-本次保留[已接受的 Phase 1 基线](docs/benchmarks/phase-1/README.md)，旧 #346
-候选已在证据审查后拒绝采纳。历史 0.4.8 与插件资产保留原有身份；当前安装器
-独立选择 GateProbes native **0.1.0-rc.8**。
+早期拆分关键节点记录于发布台账：
+- **Core 0.5.0 / GateProbes Postgres 0.1.1**：Postgres 检查与迁移外置至 GateProbes；见 [0.5.0 升级指南](docs/releases/0.5.0.zh-CN.md)与[固定产物回执](docs/releases/postgres-service-0.1.1-acceptance.md)。
+- **Core 0.4.9**：GateHouse 拆分后的首个核心版本，核心发行清单仅含 Core 二进制与元数据，生态预设外置；见 [0.4.9 发布指南](docs/releases/0.4.9.zh-CN.md)与[公开交付回执](docs/releases/0.4.9-public-verification.md)。历史 `<= v0.4.8` 资产保留原仓库身份，并继续保留[已接受的 Phase 1 基线](docs/benchmarks/phase-1/README.md)。
 
 ## 阅读导航
 
@@ -95,15 +84,15 @@ component、profile、命令、路径、parser 和 service 都来自 TOML。常�
 需要 Rust 1.88 或更新版本：
 
 ```bash
-cargo install harness-gate --version 0.5.0 --locked
+cargo install harness-gate --version 0.14.1 --locked
 ```
 
-[发布与安装验证](docs/releases/0.5.0-public-verification.md)记录了
-registry 摘要、原 tag 源码和全新 Linux 安装验证。
+[发布与安装验证](docs/releases/0.14.1-public-verification.md)记录了
+registry 摘要、发布 tag 提交和下载产物 Linux 验收。
 
 ### 从 GitHub Release 安装（预编译二进制）
 
-从不可变的 [GitHub Release tag](https://github.com/musutrade/GateHouse/releases/tag/v0.5.0) 下载适合你平台的二进制文件：
+从不可变的 [GitHub Release tag](https://github.com/musutrade/GateHouse/releases/tag/v0.14.1) 下载适合你平台的二进制文件：
 
 - **Linux (x86_64)**: `harness-gate-linux-amd64`
 - **macOS (Intel)**: `harness-gate-macos-amd64`
@@ -116,8 +105,8 @@ registry 摘要、原 tag 源码和全新 Linux 安装验证。
 ```bash
 curl --fail --show-error --location --proto '=https' --tlsv1.2 \
   -o /tmp/harness-gate-install.sh \
-  https://raw.githubusercontent.com/musutrade/GateHouse/v0.5.0/install.sh
-bash /tmp/harness-gate-install.sh --version v0.5.0
+  https://raw.githubusercontent.com/musutrade/GateHouse/v0.14.1/install.sh
+bash /tmp/harness-gate-install.sh --version v0.14.1
 harness-gate --version
 ```
 
@@ -182,12 +171,12 @@ sha256sum --check SHA256SUMS
 cosign verify-blob --signature harness-gate-linux-amd64.sig \
   --certificate harness-gate-linux-amd64.crt \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity 'https://github.com/musutrade/GateHouse/.github/workflows/release.yml@refs/tags/v0.5.0' \
+  --certificate-identity 'https://github.com/musutrade/GateHouse/.github/workflows/release.yml@refs/tags/v0.14.1' \
   harness-gate-linux-amd64
 cosign verify-blob --signature harness-gate.sbom.cdx.json.sig \
   --certificate harness-gate.sbom.cdx.json.crt \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity 'https://github.com/musutrade/GateHouse/.github/workflows/release.yml@refs/tags/v0.5.0' \
+  --certificate-identity 'https://github.com/musutrade/GateHouse/.github/workflows/release.yml@refs/tags/v0.14.1' \
   harness-gate.sbom.cdx.json
 ```
 
@@ -198,9 +187,9 @@ SBOM 记录源码提交、`Cargo.lock` 摘要和构建工具链。发布流程�
 
 ## 安装与快速开始
 
-### Core 0.5.0 与当前源码构建
+### Core 0.14.1 与当前源码构建
 
-Core 0.5.0 和当前源码构建使用外部生态预设目录。历史 Core 0.4.8 内置预设，
+Core 0.4.9+（当前 0.14.1）和当前源码构建使用外部生态预设目录。历史 Core 0.4.8 内置预设，
 使用该版本时省略 `--presets-dir`。
 
 从源码安装后，选择审阅过的 GateProbes checkout 中的 `presets/` 目录。
@@ -247,7 +236,7 @@ harness-gate --project-root /path/to/new-project verify --profile ci --all
 <a id="内置预设"></a>
 ## 项目预设
 
-Core 0.5.0 的 Postgres 预设必须先通过已安装的 GateProbes 插件生成绑定目录；冻结旧目录不能直接用于新 Core。见[迁移步骤](docs/quality-presets.md)。
+Core 0.5.0 及之后版本的 Postgres 预设必须先通过已安装的 GateProbes 插件生成绑定目录；冻结旧目录不能直接用于新 Core。见[迁移步骤](docs/quality-presets.md)。
 
 Core 仅内置 `generic`。下列三个生态预设由 GateProbes 维护，需通过
 `--presets-dir PATH` 或 `HARNESS_GATE_PRESETS_DIR` 指向审阅过的预设目录。

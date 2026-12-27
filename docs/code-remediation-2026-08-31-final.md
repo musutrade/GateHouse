@@ -133,7 +133,7 @@
 
 ### R-08：安装脚本下载并安装未经验证的二进制
 
-**证据：**[`install.sh`](../install.sh) 使用 grep/sed 解析 API，curl 无 `--fail`，下载后无 SHA256/Sigstore 校验，直接写固定输出名；[`PROJECT_DELIVERY.md`](../PROJECT_DELIVERY.md) 推荐 `raw/main | bash`。
+**证据：**[`install.sh`](../install.sh) 使用 grep/sed 解析 API，curl 无 `--fail`，下载后无 SHA256/Sigstore 校验，直接写固定输出名；历史 [`PROJECT_DELIVERY.md`](https://github.com/musutrade/Harness-Gate/blob/d9a932b23dcfea709175285b594ca200450a9971/PROJECT_DELIVERY.md) 推荐 `raw/main | bash`。
 
 **整改：**固定版本/不可变 tag；下载到 `mktemp -d`；用 `curl --fail --show-error --location`；校验 SHA256、cosign issuer/identity 后再安装；拒绝预置 symlink；文档移除 mutable remote script 推荐。
 

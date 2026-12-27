@@ -6,11 +6,16 @@ rust-version = "1.88"
 authors = ["Harness-Gate Contributors"]
 description = "Configurable development workflow and architecture guard CLI"
 readme = "../../README.md"
-homepage = "https://github.com/musutrade/GateHouse"
 repository = "https://github.com/musutrade/GateHouse"
 license = "MIT"
 keywords = ["workflow", "ci", "quality-gate", "lint", "testing"]
 categories = ["development-tools", "command-line-utilities"]
+exclude = [
+    "tests/**",
+    "fixtures/**",
+    "fuzz/**",
+    "quality-core/tests/**",
+]
 
 [package.metadata.docs.rs]
 all-features = true
@@ -43,7 +48,6 @@ chrono = { version = "0.4", default-features = false, features = [
     "clock",
 ] }
 url = "2.5"
-ureq = "3.4"
 tera = "1.20.0"
 sha2 = "0.10"
 ed25519-dalek = "3.0"

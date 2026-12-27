@@ -1,20 +1,13 @@
 # About GateHouse
 
-Core 0.11.0 is an unreleased read-only Podman capture candidate. The explicit
-`podman-capture` command requires a canonical project root and operator trust of
-the fixed installed host. Capture returns evidence; it provides no mutation or
-lease authority. The legacy Podman service route remains unchanged.
-See the [candidate scope](docs/releases/0.11.0.zh-CN.md) and
-[capture contract](docs/podman-native-capture.md).
-Core 0.10.0 and its Docker lifecycle artifacts are published and immutable.
-Podman candidate acceptance uses fake Unix sockets; real Podman, rootless and
-restart acceptance remain unproven.
-
 GateHouse is the active development repository for **`harness-gate`**, a
 configuration-driven project verification CLI written in Rust. Its workflow is
 **`init -> verify -> one project decision`**: declare execution and quality intent,
 run the configured checks, and combine their results into one blocking decision.
-The CLI, crate name and `.harness-gate/` configuration directory remain unchanged.
+The CLI command, crates.io package (`harness-gate`), release binary prefix and
+`.harness-gate/` configuration directory remain unchanged across the repository
+split, while **GateHouse** (Core) and **GateProbes** (collectors and presets)
+form the active paired repositories.
 
 ## What it does
 
@@ -25,7 +18,7 @@ The CLI, crate name and `.harness-gate/` configuration directory remain unchange
 - Invokes configured collectors and evaluates their evidence against quality
   policies, trusted baselines and non-regression rules in the Rust core.
 - Publishes JSON and Markdown results, with optional HTML/JUnit reports and
-  webhook notifications.
+  structured evidence for independent consumers.
 
 Execution belongs in `flow.toml`; quality intent belongs in `quality.toml`.
 Collectors measure facts; Core owns requiredness, thresholds and the final
@@ -47,20 +40,17 @@ capability. Application-specific tests stay with the application.
 
 ## Version and installation
 
-Current Core **0.5.0** is published on GitHub and crates.io with [verified installation](docs/releases/0.5.0-public-verification.md). Postgres configurations require the explicit GateProbes migration described in the [release guide](docs/releases/0.5.0.zh-CN.md). Earlier delivery history follows.
+Current Core **0.14.1** is published on GitHub and crates.io (`harness-gate`)
+with [verified installation and lifecycle acceptance](docs/releases/0.14.1-public-verification.md);
+see [release status](docs/release-status.md) and the
+[0.14.1 release notes](docs/releases/0.14.1.zh-CN.md) for managed-service
+lifecycle-host requirements and the full release chain since Core 0.4.9.
 
-Core **0.4.9** is published on GitHub as the first split Core release from
-GateHouse. See [release status](docs/release-status.md) and
-[public verification](docs/releases/0.4.9-public-verification.md) for registry and
-runtime acceptance. Core embeds only `generic`, loads reviewed GateProbes
-presets through `--presets-dir` or `HARNESS_GATE_PRESETS_DIR`, and publishes a
-Core-only inventory. The accepted performance baseline and quality/debt
-semantics are retained.
-
-The migration did not publish a new Core binary or re-sign historical assets.
-The current repository installer selects GateProbes native RC8; the installer
-frozen in Core 0.4.8 retains its RC7 pin. Use the
-[version-specific quick start](README.md#installation-and-quick-start),
+Core embeds only `generic`, loads reviewed GateProbes presets through
+`--presets-dir` or `HARNESS_GATE_PRESETS_DIR`, and publishes a Core-only
+inventory. Historical releases through Core 0.4.8 retain their immutable
+Harness-Gate download and signing identities; Core 0.4.9 and later publish from
+GateHouse. Use the [version-specific quick start](README.md#installation-and-quick-start),
 [standalone plugin installation guide](docs/quality/standalone-installation.md)
 and [verified delivery record](docs/release-status.md).
 

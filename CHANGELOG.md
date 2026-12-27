@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remove the unused `ureq` dependency tree from `harness-gate` and exclude test, fixture and fuzz directories from the published crate archive.
+- Remove obsolete pre-migration root summary drafts and align `README.md`, `README.zh-CN.md` and `ABOUT.md` with published Core 0.14.1 and the `GateHouse` / `harness-gate` repository-package boundary.
 - Allow audit exclusions such as `target` to name an external build-cache symlink without following it. Source rule roots and parent-directory traversal retain their repository boundary checks.
 - Update the locked rustix dependency to 1.1.6 to address RUSTSEC-2026-0486.
 
