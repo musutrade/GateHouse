@@ -465,7 +465,7 @@ def _stage_legacy_cargo_test_binary(crate: Path, nextest_argv: list[str],
     clean_argv = ['cargo', 'llvm-cov', 'clean', '--workspace',
                   '--manifest-path', str(crate / 'Cargo.toml')]
     subprocess.run(clean_argv, cwd=ROOT, env=env, check=True)
-    subprocess.run([*nextest_argv, '--no-clean', '--no-report', '--no-run'],
+    subprocess.run([*nextest_argv, '--no-clean', '--no-run'],
                    cwd=ROOT, env=env, check=True)
     effective_env = os.environ if env is None else env
     base_target = Path(effective_env.get('CARGO_TARGET_DIR') or (ROOT / 'target'))
