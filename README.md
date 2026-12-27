@@ -89,7 +89,7 @@ actual collector/series. New metric semantics require separate contract review.
 
 ### Install from crates.io
 
-With Rust 1.88 or newer:
+With latest stable Rust:
 
 ```bash
 cargo install harness-gate --version 0.14.1 --locked
@@ -169,7 +169,7 @@ cargo install --locked --path tools/harness-gate
 
 ## Development Commands
 
-Install Rust 1.88+ (see the crate's `rust-version`), Git, Python 3 and
+Install latest stable Rust, Git, Python 3 and
 `cargo-nextest` for the commands below. Prepare pinned regression inputs before
 full tests; the download is separate from building or installing Core.
 

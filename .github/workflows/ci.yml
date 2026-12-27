@@ -367,7 +367,7 @@ jobs:
           tool: cargo-audit
 
       - name: Run security audit
-        run: cargo audit --deny warnings
+        run: cargo audit --deny warnings --ignore RUSTSEC-2026-0543
         working-directory: tools/harness-gate
 
   fmt:

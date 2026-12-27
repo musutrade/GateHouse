@@ -2331,13 +2331,19 @@ fn verify_rejects_ledger_replaced_by_an_execution_step_before_collecting() {
 fn cli_cancellation_during_quality_collection_cannot_emit_pass() {
     let fixture = Fixture::workflow("cancel-parent", true, false);
     let root = fixture.dir.path();
-    let binary = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join(format!("harness-gate{}", std::env::consts::EXE_SUFFIX));
+    let exe_name = format!("harness-gate{}", std::env::consts::EXE_SUFFIX);
+    let current = std::env::current_exe().unwrap();
+    let binary = current
+        .ancestors()
+        .skip(1)
+        .map(|dir| dir.join(&exe_name))
+        .find(|candidate| candidate.is_file())
+        .unwrap_or_else(|| {
+            panic!(
+                "cannot locate compiled {exe_name} above test executable {}",
+                current.display()
+            )
+        });
     let output = std::process::Command::new(&binary)
         .arg("--color")
         .arg("never")

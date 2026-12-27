@@ -11,10 +11,10 @@ uses [one version map and verifier](../../../.github/actions/install-ci-tool/too
 
 | Tool | Version | Consumers |
 | --- | --- | --- |
-| cargo-nextest | 0.9.143 | Linux/macOS/Windows full tests, quality collection, push benchmarks, scheduled/manual baseline refresh |
-| cargo-llvm-cov | 0.9.0 | Quality collection; existing coverage version retained |
-| cargo-audit | 0.22.2 | Required security audit and release governance audit |
-| cargo-tarpaulin | 0.37.5 | Push-only Code Coverage; unchanged LLVM engine and Cobertura XML output |
+| cargo-nextest | latest | Linux/macOS/Windows full tests, quality collection, push benchmarks, scheduled/manual baseline refresh |
+| cargo-llvm-cov | latest | Quality collection; existing coverage contract retained |
+| cargo-audit | latest | Required security audit and release governance audit |
+| cargo-tarpaulin | latest | Push-only Code Coverage; unchanged LLVM engine and Cobertura XML output |
 
 Nextest and audit previously floated. These pins match the available local
 validation tools; downloaded Linux releases independently passed the verifier.

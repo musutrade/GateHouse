@@ -1,0 +1,4 @@
+[advisories]
+# Informational unmaintained notice on chrono (patched = []); RFC3339 parsing
+# and UTC timestamp formatting remain bounded to non-network local metadata.
+ignore = ["RUSTSEC-2026-0543"]

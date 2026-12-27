@@ -29,8 +29,8 @@ acceptance, retained comparisons, separate authority switch and rollback. The
 opt-in differential workflow retains both engines. Existing required CI names,
 dependencies and release authority remain unchanged.
 
-Run from the repository root with Python >=3.12, stable Rust plus
-`llvm-tools-preview`, cargo-nextest and cargo-llvm-cov **0.9.0** installed.
+Run from the repository root with Python >=3.12, latest stable Rust plus
+`llvm-tools-preview`, cargo-nextest and cargo-llvm-cov installed.
 The collector uses a fresh workspace-local target; standalone commands should
 also override an ambient shared/read-only Cargo target:
 

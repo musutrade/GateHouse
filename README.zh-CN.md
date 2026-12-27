@@ -81,7 +81,7 @@ component、profile、命令、路径、parser 和 service 都来自 TOML。常�
 
 ### 从 crates.io 安装
 
-需要 Rust 1.88 或更新版本：
+需要最新稳定版 Rust：
 
 ```bash
 cargo install harness-gate --version 0.14.1 --locked
@@ -132,7 +132,7 @@ cargo install --locked --path tools/harness-gate
 
 ## 开发命令
 
-下列命令需要 Rust 1.88+（以 crate 的 `rust-version` 为准）、Git、Python 3
+下列命令需要最新稳定版 Rust、Git、Python 3
 和 `cargo-nextest`。完整测试前先准备固定摘要的回归数据；构建或安装 Core
 本身不需要这一步。
 

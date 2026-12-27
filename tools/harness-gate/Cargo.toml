@@ -2,7 +2,6 @@
 name = "harness-gate"
 version = "0.14.1"
 edition = "2021"
-rust-version = "1.88"
 authors = ["Harness-Gate Contributors"]
 description = "Configurable development workflow and architecture guard CLI"
 readme = "../../README.md"
@@ -25,17 +24,17 @@ targets = ["x86_64-unknown-linux-gnu"]
 gatehouse-runtime-protocol = { path = "runtime-protocol", version = "=0.6.0" }
 anyhow = "1.0"
 thiserror = "2.0"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.151", features = ["arbitrary_precision", "raw_value"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["arbitrary_precision", "raw_value"] }
 unicode-normalization = "0.1"
 quick-xml = "0.41"
 schemars = "0.8"
-toml = "1.1.4"
+toml = "1.1"
 rayon = "1.12"
-ignore = "0.4.33"
+ignore = "0.4"
 libc = "0.2"
-regex = "1.13.1"
-globset = "0.4.20"
+regex = "1.13"
+globset = "0.4"
 clap = { version = "4.6", default-features = false, features = [
     "std",
     "derive",
@@ -48,7 +47,7 @@ chrono = { version = "0.4", default-features = false, features = [
     "clock",
 ] }
 url = "2.5"
-tera = "1.20.0"
+tera = { version = "1.20", default-features = false }
 sha2 = "0.10"
 ed25519-dalek = "3.0"
 base64 = "0.23"
@@ -79,8 +78,7 @@ podman-capture-joint-tests = []
 debug = 1
 
 # Keep SHA-256 verification in tests, but avoid its unoptimized compression loop.
-# Version-pinned to the current lockfile; remeasure when updating this dependency.
-[profile.test.package."sha2:0.10.9"]
+[profile.test.package.sha2]
 opt-level = 3
 
 [profile.release]
