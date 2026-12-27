@@ -391,9 +391,10 @@ def main() -> int:
     crate_dir = args.crate_dir.resolve()
     proofs_dir = crate_dir / "proofs"
     prelude_path = proofs_dir / "Prelude.lean"
+    helpers_path = proofs_dir / "SpecHelpers.lean"
     comparison_spec = proofs_dir / "ComparisonSpec.lean"
     verdict_spec = proofs_dir / "VerdictSpec.lean"
-    spec_paths = [comparison_spec, verdict_spec]
+    spec_paths = [helpers_path, comparison_spec, verdict_spec]
 
     env = build_hax_env()
 
@@ -424,6 +425,7 @@ def main() -> int:
             "comparison_rs_sha256": sha256_file(crate_dir / "src" / "comparison.rs"),
             "verdict_rs_sha256": sha256_file(crate_dir / "src" / "verdict.rs"),
             "prelude_lean_sha256": sha256_file(prelude_path),
+            "spec_helpers_lean_sha256": sha256_file(helpers_path),
             "comparison_spec_lean_sha256": sha256_file(comparison_spec),
             "verdict_spec_lean_sha256": sha256_file(verdict_spec),
         },

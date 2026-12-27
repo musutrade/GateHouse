@@ -6,18 +6,6 @@ section ComparisonProofs
 
 open gatehouse_verified_kernels
 
-/-- Exact mathematical ordering of two natural numbers. -/
-def natCmpOrder (x y : Nat) : comparison.CmpOrder :=
-  if x < y then comparison.CmpOrder.Less
-  else if x > y then comparison.CmpOrder.Greater
-  else comparison.CmpOrder.Equal
-
-/-- Flipping a total ordering swaps `Less` and `Greater`. -/
-def flipCmpOrder : comparison.CmpOrder → comparison.CmpOrder
-  | comparison.CmpOrder.Less => comparison.CmpOrder.Greater
-  | comparison.CmpOrder.Equal => comparison.CmpOrder.Equal
-  | comparison.CmpOrder.Greater => comparison.CmpOrder.Less
-
 private theorem u64_mul_lt_pow128 (a b : Std.U64) :
     (BitVec.ofNat 128 a.toNat).toNat * (BitVec.ofNat 128 b.toNat).toNat < 2 ^ 128 := by
   have ha : a.toNat < 2 ^ 64 := a.toNat_lt
