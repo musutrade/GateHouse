@@ -108,10 +108,20 @@ fn unique_legacy(text: &str) -> Result<()> {
     parser.end().map_err(|e| error(e.to_string()))
 }
 
+fn normalize_zero(value: &mut Value) {
+    match value {
+        Value::Number(n) if n.to_string() == "-0" => *value = Value::Number(0.into()),
+        Value::Array(items) => items.iter_mut().for_each(normalize_zero),
+        Value::Object(entries) => entries.values_mut().for_each(normalize_zero),
+        _ => {}
+    }
+}
+
 pub fn parse(text: &str) -> Result<Value> {
     // Apply serde_json's syntax and recursion limit before the duplicate walk.
-    let value = serde_json::from_str(text).map_err(|e| error(e.to_string()))?;
+    let mut value = serde_json::from_str(text).map_err(|e| error(e.to_string()))?;
     unique(text)?;
+    normalize_zero(&mut value);
     Ok(value)
 }
 
@@ -176,8 +186,9 @@ mod parsing_tests {
     use super::*;
 
     fn legacy_parse(text: &str) -> Result<Value> {
-        let value = serde_json::from_str(text).map_err(|e| error(e.to_string()))?;
+        let mut value = serde_json::from_str(text).map_err(|e| error(e.to_string()))?;
         unique_legacy(text)?;
+        normalize_zero(&mut value);
         Ok(value)
     }
 

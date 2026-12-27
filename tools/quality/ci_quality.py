@@ -458,9 +458,15 @@ def _stage_legacy_cargo_test_binary(crate: Path, nextest_argv: list[str],
     if not legacy_test.is_file():
         return False
     text = legacy_test.read_text(errors='replace')
-    if '.parent()\n        .unwrap()\n        .parent()\n        .unwrap()\n        .join(format!("harness-gate"' not in text:
+    if 'cli_cancellation_during_quality_collection_cannot_emit_pass' not in text or '.ancestors()' in text:
         return False
-    subprocess.run([*nextest_argv, '--no-report', '--no-run'], cwd=ROOT, env=env, check=True)
+    # Clean once before building so subsequent --no-clean runs keep only fresh profiles
+    # while preserving the staged binary inside Cargo 1.100+'s build/<pkg>/<hash>/ tree.
+    clean_argv = ['cargo', 'llvm-cov', 'clean', '--workspace',
+                  '--manifest-path', str(crate / 'Cargo.toml')]
+    subprocess.run(clean_argv, cwd=ROOT, env=env, check=True)
+    subprocess.run([*nextest_argv, '--no-clean', '--no-report', '--no-run'],
+                   cwd=ROOT, env=env, check=True)
     effective_env = os.environ if env is None else env
     base_target = Path(effective_env.get('CARGO_TARGET_DIR') or (ROOT / 'target'))
     exe_name = 'harness-gate.exe' if 'windows' in target else 'harness-gate'
@@ -1455,8 +1461,9 @@ class Collector:
         cargo_manifest = str(crate / 'Cargo.toml')
         nextest = ['cargo', 'llvm-cov', 'nextest', '--workspace', '--locked', *features,
                    '--manifest-path', cargo_manifest, '--target', target]
-        _stage_legacy_cargo_test_binary(crate, nextest, target, env)
-        partition = [*nextest, '--partition', f'hash:{shard}/{partitions}', '--no-report']
+        staged = _stage_legacy_cargo_test_binary(crate, nextest, target, env)
+        no_clean = ['--no-clean'] if staged else []
+        partition = [*nextest, *no_clean, '--partition', f'hash:{shard}/{partitions}', '--no-report']
         if excluded_tests:
             partition.extend(['-E', f'not ({excluded_tests})'])
         self.command(f'{side}-coverage-{shard}', partition, env=env)
@@ -1464,7 +1471,7 @@ class Collector:
         if extra_tests:
             self.command(
                 f'{side}-coverage-extra-{shard}',
-                [*nextest, '--no-report', '-E', extra_tests], env=env
+                [*nextest, *no_clean, '--no-report', '-E', extra_tests], env=env
             )
 
         # Generate one report after both invocations so all retained profiles
