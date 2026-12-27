@@ -454,6 +454,7 @@ def _llvm_tool(name: str) -> Path:
 def _stage_legacy_cargo_test_binary(crate: Path, nextest_argv: list[str],
                                     target: str, env: dict | None) -> bool:
     """Compatibly stage the binary for pre-1.100 snapshots whose unit test walks two parents."""
+    import shutil
     legacy_test = crate / 'src/config/quality/collectors/tests.rs'
     if not legacy_test.is_file():
         return False
