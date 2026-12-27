@@ -3,6 +3,25 @@
 
 use super::super::{quality, VerificationReport};
 use crate::utils::redaction::redact_text;
+use gatehouse_verified_kernels::verdict::{decide_gate_verdict, GateVerdict, StepOutcome};
+
+fn step_outcome_label(outcome: StepOutcome) -> &'static str {
+    match outcome {
+        StepOutcome::Pass => "PASS",
+        StepOutcome::Waived => "WAIVED",
+        StepOutcome::Cancelled => "CANCELLED",
+        StepOutcome::Fail => "FAIL",
+    }
+}
+
+fn gate_verdict_label(verdict: GateVerdict) -> &'static str {
+    match verdict {
+        GateVerdict::Pass => "PASS",
+        GateVerdict::Waived => "WAIVED",
+        GateVerdict::Cancelled => "CANCELLED",
+        GateVerdict::Fail => "FAIL",
+    }
+}
 
 pub(super) fn markdown(report: &VerificationReport) -> String {
     let mut output = String::from("=== Verification report ===\n");
@@ -19,13 +38,13 @@ pub(super) fn markdown(report: &VerificationReport) -> String {
             .join(",")
     ));
     for step in &report.steps {
-        let status = if step.waived {
-            "WAIVED"
+        let status = step_outcome_label(if step.waived {
+            StepOutcome::Waived
         } else if step.passed {
-            "PASS"
+            StepOutcome::Pass
         } else {
-            "FAIL"
-        };
+            StepOutcome::Fail
+        });
         output.push_str(&format!(
             "- {status}: {} ({} ms)",
             redact_text(&step.label),
@@ -49,15 +68,15 @@ pub(super) fn markdown(report: &VerificationReport) -> String {
     if let Some(quality) = &report.quality {
         output.push_str(&quality::diagnostics(quality));
     }
+    let summary = decide_gate_verdict(
+        true,
+        report.passed,
+        report.steps.iter().any(|step| step.waived),
+        false,
+    );
     output.push_str(&format!(
         "\nTEST_SUMMARY: {}\n",
-        if report.passed && report.steps.iter().any(|step| step.waived) {
-            "WAIVED"
-        } else if report.passed {
-            "PASS"
-        } else {
-            "FAIL"
-        }
+        gate_verdict_label(summary)
     ));
     output
 }

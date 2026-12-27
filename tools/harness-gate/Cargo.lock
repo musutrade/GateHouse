@@ -398,6 +398,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "gatehouse-verified-kernels"
+version = "0.1.0"
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -452,6 +456,7 @@ dependencies = [
  "clap",
  "ed25519-dalek",
  "gatehouse-runtime-protocol",
+ "gatehouse-verified-kernels",
  "globset",
  "ignore",
  "libc",

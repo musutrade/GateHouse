@@ -77,7 +77,7 @@ class RiskScopeTests(unittest.TestCase):
         self.assertEqual(SERIES, {
             'analyzer': 'harness-gate-rust-measure/0.4.0', 'rule': 'mccabe-rust-3/1',
             'instrumentation': 'closure-black-box/1', 'mapping': 'insertions-utf8/1',
-            'selection': 'gh196-audit-exclusions/1', 'configuration': 'compiler-target-production/4',
+            'selection': 'gh198-verified-kernels/1', 'configuration': 'compiler-target-production/4',
         })
         self.assertIn('process/command.rs', SOURCE_FILES)
         self.assertIn('process/task.rs', SOURCE_FILES)
@@ -97,6 +97,9 @@ class RiskScopeTests(unittest.TestCase):
             collector = gate.Collector(Path(temporary) / 'candidate', 'base', 'head', 'scope-test')
             for path, supported in (
                 ('tools/harness-gate/src/audit/scanner/filter.rs', True),
+                ('tools/harness-gate/src/verify/waiver.rs', True),
+                ('tools/harness-gate/quality-core/verified-kernels/src/comparison.rs', True),
+                ('tools/harness-gate/quality-core/verified-kernels/src/verdict.rs', True),
                 ('tools/harness-gate/src/audit/tests.rs', True),
                 ('tools/harness-gate/src/audit/unknown.rs', False),
                 ('tools/harness-gate/src/audit/tests/unknown.rs', False),

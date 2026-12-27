@@ -22,6 +22,7 @@ targets = ["x86_64-unknown-linux-gnu"]
 
 [dependencies]
 gatehouse-runtime-protocol = { path = "runtime-protocol", version = "=0.6.0" }
+gatehouse-verified-kernels = { path = "quality-core/verified-kernels", version = "=0.1.0" }
 anyhow = "1.0"
 thiserror = "2.0"
 serde = { version = "1.0", features = ["derive"] }
@@ -99,6 +100,6 @@ codegen-units = 1     # Pinned back to 1: distribution builds trade compile time
 
 # The migration runner reuses the shipped generic semantics.
 [workspace]
-members = ["quality-replay", "runtime-protocol"]
+members = ["quality-replay", "runtime-protocol", "quality-core/verified-kernels"]
 default-members = [".", "quality-replay"]
 resolver = "2"

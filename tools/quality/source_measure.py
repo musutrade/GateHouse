@@ -22,7 +22,7 @@ from production_coverage import counts, require
 
 SERIES = {"analyzer": "harness-gate-rust-measure/0.4.0", "rule": "mccabe-rust-3/1",
           "instrumentation": "closure-black-box/1", "mapping": "insertions-utf8/1",
-          "selection": "gh196-audit-exclusions/1", "configuration": "compiler-target-production/4"}
+          "selection": "gh198-verified-kernels/1", "configuration": "compiler-target-production/4"}
 MEASURER_IDENTITY = {"analyzer": "harness-gate-rust-measure", "version": "0.4.0",
                      "rule": "mccabe-rust-3"}
 PREFIX = "{ ::std::hint::black_box(()); "
@@ -108,7 +108,14 @@ SOURCE_FILES = sorted({"report_history/dashboard.rs", "report_history/dashboard/
     {"compat.rs"} |
     # GH-196: measure the audit path filter on BOTH commits with this additive
     # selection; retain the earlier inventory, analyzer and quality thresholds.
-    {"audit/scanner/filter.rs"})
+    {"audit/scanner/filter.rs"} |
+    # GH-198: measure waiver enforcement and the Lean 4 verified comparison/verdict
+    # kernels on BOTH commits with this additive selection; retain the earlier
+    # inventory, analyzer and quality thresholds.
+    {"verify/waiver.rs",
+     "../quality-core/verified-kernels/src/lib.rs",
+     "../quality-core/verified-kernels/src/comparison.rs",
+     "../quality-core/verified-kernels/src/verdict.rs"})
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()

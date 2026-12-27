@@ -118,7 +118,7 @@ path = "src/verify/tests.rs"
 symbol = "non_zero_step_retains_exit_detail_and_log"
 start = 302
 end = 319
-sha256 = "98270bae01dcbdb09af62a6ecd4cad1c56ab60f567505a64da197053b78cde9b"
+sha256 = "ad54fcd5824659ae30831561a2630f87cbef5f03ebe2fb9b0a02c9991063e4df"
 
 [[paths.probes]]
 line = 496
@@ -149,7 +149,7 @@ path = "src/verify/tests.rs"
 symbol = "service_failure_does_not_skip_unrelated_steps"
 start = 45
 end = 88
-sha256 = "98270bae01dcbdb09af62a6ecd4cad1c56ab60f567505a64da197053b78cde9b"
+sha256 = "ad54fcd5824659ae30831561a2630f87cbef5f03ebe2fb9b0a02c9991063e4df"
 
 [[paths.probes]]
 line = 79
@@ -180,7 +180,7 @@ path = "src/verify/tests.rs"
 symbol = "gate_failure_writes_compatible_report"
 start = 553
 end = 575
-sha256 = "98270bae01dcbdb09af62a6ecd4cad1c56ab60f567505a64da197053b78cde9b"
+sha256 = "ad54fcd5824659ae30831561a2630f87cbef5f03ebe2fb9b0a02c9991063e4df"
 
 [[paths.probes]]
 line = 324
@@ -242,7 +242,7 @@ path = "src/verify/tests.rs"
 symbol = "parser_failure_marks_step_failed"
 start = 348
 end = 381
-sha256 = "98270bae01dcbdb09af62a6ecd4cad1c56ab60f567505a64da197053b78cde9b"
+sha256 = "ad54fcd5824659ae30831561a2630f87cbef5f03ebe2fb9b0a02c9991063e4df"
 
 [[paths.probes]]
 line = 479
@@ -273,7 +273,7 @@ path = "src/verify/tests.rs"
 symbol = "report_write_failure_returns_error"
 start = 605
 end = 614
-sha256 = "98270bae01dcbdb09af62a6ecd4cad1c56ab60f567505a64da197053b78cde9b"
+sha256 = "ad54fcd5824659ae30831561a2630f87cbef5f03ebe2fb9b0a02c9991063e4df"
 
 [[paths.probes]]
 line = 1260

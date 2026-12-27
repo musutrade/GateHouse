@@ -1,0 +1,7 @@
+[package]
+name = "gatehouse-verified-kernels"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Pure-Rust, Lean 4 formally verified decision kernels for GateHouse"
+repository = "https://github.com/musutrade/GateHouse"

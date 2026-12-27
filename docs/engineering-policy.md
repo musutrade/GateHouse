@@ -48,6 +48,15 @@ GH-196's bounded selection delta is defined in the
 inventory, and requires fresh paired base/head evidence under that same
 selection. No threshold, requiredness, debt or ratchet rule changes.
 
+GH-198's bounded selection delta is defined in the
+[verified kernels measurement review](quality/issue-198/README.md):
+`gh198-verified-kernels/1` adds `verify/waiver.rs` and the linked
+`quality-core/verified-kernels/src/` crate sources to the risk series and
+registers them in `production-source-2` under the blocking `quality-core`
+boundary, retaining the full prior inventory and requiring fresh paired
+base/head evidence under that same selection. No threshold, requiredness, debt
+or ratchet rule changes.
+
 ## 4. Debt and no-regression ratchet
 
 - Historical debt may be retained only when the governing policy explicitly permits it and the debt remains visible.

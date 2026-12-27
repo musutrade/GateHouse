@@ -5,6 +5,7 @@ use crate::project::Project;
 use crate::scope::ScopeResult;
 use anyhow::{bail, Result};
 use chrono::Utc;
+use gatehouse_verified_kernels::verdict::{can_apply_waiver, evaluate_waiver, WaiverDecision};
 
 pub(super) fn validate_plan_waivers(
     project: &Project,
@@ -22,19 +23,38 @@ pub(super) fn validate_plan_waivers(
         else {
             continue;
         };
-        if waiver.revoked {
-            bail!("waiver {:?} for step {:?} is revoked", waiver.id, step.id);
-        }
-        if !scope_matches(waiver, scope) {
-            bail!(
-                "waiver {:?} for step {:?} is outside the selected scope",
-                waiver.id,
-                step.id
-            );
-        }
-        let expiry = chrono::DateTime::parse_from_rfc3339(&waiver.expires_at)?;
-        if expiry.with_timezone(&Utc) <= Utc::now() {
-            bail!("waiver {:?} for step {:?} has expired", waiver.id, step.id);
+        let expiry = chrono::DateTime::parse_from_rfc3339(&waiver.expires_at)?.with_timezone(&Utc);
+        let now = Utc::now();
+        match evaluate_waiver(
+            waiver.revoked,
+            scope_matches(waiver, scope),
+            waiver.owner == waiver.approved_by,
+            now.timestamp(),
+            now.timestamp_subsec_nanos(),
+            expiry.timestamp(),
+            expiry.timestamp_subsec_nanos(),
+        ) {
+            WaiverDecision::Valid => {}
+            WaiverDecision::Revoked => {
+                bail!("waiver {:?} for step {:?} is revoked", waiver.id, step.id);
+            }
+            WaiverDecision::ScopeMismatch => {
+                bail!(
+                    "waiver {:?} for step {:?} is outside the selected scope",
+                    waiver.id,
+                    step.id
+                );
+            }
+            WaiverDecision::SelfApproved => {
+                bail!(
+                    "waiver {:?} for step {:?} may not be self-approved",
+                    waiver.id,
+                    step.id
+                );
+            }
+            WaiverDecision::Expired => {
+                bail!("waiver {:?} for step {:?} has expired", waiver.id, step.id);
+            }
         }
     }
     Ok(())
@@ -59,7 +79,19 @@ pub(super) fn apply(
     let Ok(expiry) = chrono::DateTime::parse_from_rfc3339(&waiver.expires_at) else {
         return;
     };
-    if expiry.with_timezone(&Utc) <= Utc::now() {
+    let expiry_utc = expiry.with_timezone(&Utc);
+    let now = Utc::now();
+    if !can_apply_waiver(
+        result.passed,
+        result.cancelled,
+        waiver.revoked,
+        scope_matches(waiver, scope),
+        waiver.owner == waiver.approved_by,
+        now.timestamp(),
+        now.timestamp_subsec_nanos(),
+        expiry_utc.timestamp(),
+        expiry_utc.timestamp_subsec_nanos(),
+    ) {
         return;
     }
     result.passed = true;
