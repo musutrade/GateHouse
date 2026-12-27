@@ -465,8 +465,9 @@ def _stage_legacy_cargo_test_binary(crate: Path, nextest_argv: list[str],
     clean_argv = ['cargo', 'llvm-cov', 'clean', '--workspace',
                   '--manifest-path', str(crate / 'Cargo.toml')]
     subprocess.run(clean_argv, cwd=ROOT, env=env, check=True)
-    # --no-run implies --no-clean in cargo-llvm-cov and rejects explicit --no-clean.
-    subprocess.run([*nextest_argv, '--no-run'],
+    # Prebuild instrumented test and CLI binaries without running tests or generating
+    # a report (--no-run triggers report generation in cargo-llvm-cov).
+    subprocess.run([*nextest_argv, '--no-report', '-E', 'none()', '--no-tests=pass'],
                    cwd=ROOT, env=env, check=True)
     effective_env = os.environ if env is None else env
     base_target = Path(effective_env.get('CARGO_TARGET_DIR') or (ROOT / 'target'))
