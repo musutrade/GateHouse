@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Standardize on latest stable Rust (`1.101.0`), remove `rust-version` MSRV and CI tool version pins, disable unused `tera` default features (`chrono-tz`), and update locked dependencies for `RUSTSEC-2026-0592`, `RUSTSEC-2026-0620`, `RUSTSEC-2026-0649`, `RUSTSEC-2026-0650`, and `RUSTSEC-2026-0659`.
+- Remove the unused `ureq` dependency tree from `harness-gate` and exclude test, fixture and fuzz directories from the published crate archive.
+- Remove obsolete pre-migration root summary drafts and align `README.md`, `README.zh-CN.md` and `ABOUT.md` with published Core 0.14.1 and the `GateHouse` / `harness-gate` repository-package boundary.
 - Allow audit exclusions such as `target` to name an external build-cache symlink without following it. Source rule roots and parent-directory traversal retain their repository boundary checks.
 - Update the locked rustix dependency to 1.1.6 to address RUSTSEC-2026-0486.
 

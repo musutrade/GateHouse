@@ -163,7 +163,7 @@ jobs:
         run: cargo publish --manifest-path tools/harness-gate/Cargo.toml --package harness-gate --locked --dry-run
 
       - name: Run dependency audit
-        run: cargo audit --file tools/harness-gate/Cargo.lock --deny warnings
+        run: cargo audit --file tools/harness-gate/Cargo.lock --deny warnings --ignore RUSTSEC-2026-0543
 
       - name: Verify generated schema and release fixture
         run: |

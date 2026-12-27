@@ -18,7 +18,7 @@ path = "src/process/task.rs"
 symbol = "wait_for_exit"
 start = 346
 end = 385
-sha256 = "49e41fe0beaf7bec6dd7044012341284def1feba683e6db8da9998ff7c80a189"
+sha256 = "45ee5d6b14daa9343995dfc11ba74beadd80345a1332241ea6e58673b8156e30"
 
 [paths.test_source]
 path = "src/process/tests.rs"
@@ -49,7 +49,7 @@ path = "src/process/task.rs"
 symbol = "wait_for_exit"
 start = 346
 end = 385
-sha256 = "49e41fe0beaf7bec6dd7044012341284def1feba683e6db8da9998ff7c80a189"
+sha256 = "45ee5d6b14daa9343995dfc11ba74beadd80345a1332241ea6e58673b8156e30"
 
 [paths.test_source]
 path = "tests/failure_paths_test.rs"
@@ -80,7 +80,7 @@ path = "src/process/task.rs"
 symbol = "wait_for_exit"
 start = 346
 end = 385
-sha256 = "49e41fe0beaf7bec6dd7044012341284def1feba683e6db8da9998ff7c80a189"
+sha256 = "45ee5d6b14daa9343995dfc11ba74beadd80345a1332241ea6e58673b8156e30"
 
 [paths.test_source]
 path = "src/process/tests.rs"

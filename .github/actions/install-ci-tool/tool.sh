@@ -4,29 +4,26 @@ set -euo pipefail
 mode=${1:?expected resolve or verify}
 tool=${2:?expected tool name}
 case "$tool" in
-  cargo-nextest) version=0.9.143 ;;
-  cargo-llvm-cov) version=0.9.0 ;;
-  cargo-audit) version=0.22.2 ;;
-  cargo-tarpaulin) version=0.37.5 ;;
+  cargo-nextest|cargo-llvm-cov|cargo-audit|cargo-tarpaulin) ;;
   *) echo "::error::Unsupported CI tool: $tool" >&2; exit 1 ;;
 esac
 
 case "$mode" in
-  resolve) printf 'spec=%s@%s\n' "$tool" "$version" ;;
+  resolve) printf 'spec=%s\n' "$tool" ;;
   verify)
     # Invoke through Cargo exactly as the consuming gates do, including PATH lookup.
     output=$(cargo "${tool#cargo-}" --version)
     printf '%s\n' "$output"
     read -r name actual rest <<< "$output"
-    # These pinned releases repeat their subcommand in Cargo's version output.
+    # These releases may repeat their subcommand in Cargo's version output.
     expected_name=$tool
     case "$tool" in
       cargo-audit) expected_name=cargo-audit-audit ;;
       cargo-tarpaulin) expected_name=cargo-tarpaulin-tarpaulin ;;
     esac
-    if [[ "$actual" != "$version" ]] ||
+    if [[ ! "$actual" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\+[0-9A-Za-z.-]+)?$ ]] ||
        [[ "$name" != "$tool" && "$name" != "$expected_name" ]]; then
-      echo "::error::Expected $tool $version; installed executable reported: $output" >&2
+      echo "::error::Invalid release version evidence for $tool; installed executable reported: $output" >&2
       exit 1
     fi
     ;;

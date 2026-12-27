@@ -274,15 +274,25 @@ def measure(manifest: dict, llvm: dict, crate: Path, binary: Path, *,
         if path is None:
             continue
         file = manifest["files"][path]
-        mapped = []
+        mapped, clamped = [], []
         for region in function["regions"]:
             require(len(region) == 8 and all(type(v) is int and v >= 0 for v in region), "invalid LLVM region")
             require(region[7] in (0, 2, 3), "unsupported macro expansion region")
             require(Path(function["filenames"][region[5]]).resolve() == (crate / "src" / path).resolve(),
                     "cross-source LLVM region")
             location = (*original_point(region[:2], file["edits"]), *original_point(region[2:4], file["edits"]))
+            clamped.append((*location, region[7], region[4]))
             if location[:2] != location[2:]:
                 mapped.append((*location, region[7], region[4]))
+        if not mapped and clamped:
+            # Rust 1.101+ emits separate wrapper regions on synthetic PREFIX and
+            # SUFFIX braces when a closure body delegates entirely to child closures.
+            code_clamped = [r for r in clamped if r[4] == 0]
+            if code_clamped:
+                start_pt = min(r[:2] for r in code_clamped)
+                end_pt = max(r[2:4] for r in code_clamped)
+                if start_pt != end_pt:
+                    mapped.append((*start_pt, *end_pt, 0, max(r[5] for r in code_clamped)))
         require(mapped, "function has only synthetic coverage")
         envelope = (*min(r[:2] for r in mapped), *max(r[2:4] for r in mapped))
         if any(contains(s, envelope) for s in excluded[path]):

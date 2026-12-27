@@ -15,7 +15,7 @@ Harness-Gate。提交问题和 PR 请使用 GateHouse；职责与签名边界见
 
 ### 前置要求
 
-- Rust 1.88 或更高版本（以 `tools/harness-gate/Cargo.toml` 的 `rust-version` 为准）
+- 最新稳定版 Rust（`stable`）
 - Git
 - Python 3（用于回归数据准备和文档/质量脚本检查）
 - cargo-nextest（按 CI 方式运行 Rust 测试时需要）

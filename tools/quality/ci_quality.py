@@ -451,6 +451,41 @@ def _llvm_tool(name: str) -> Path:
     return tool
 
 
+def _stage_legacy_cargo_test_binary(crate: Path, nextest_argv: list[str],
+                                    target: str, env: dict | None) -> bool:
+    """Compatibly stage the binary for pre-1.100 snapshots whose unit test walks two parents."""
+    import shutil
+    legacy_test = crate / 'src/config/quality/collectors/tests.rs'
+    if not legacy_test.is_file():
+        return False
+    text = legacy_test.read_text(errors='replace')
+    if 'cli_cancellation_during_quality_collection_cannot_emit_pass' not in text or '.ancestors()' in text:
+        return False
+    # Clean once before building so subsequent --no-clean runs keep only fresh profiles
+    # while preserving the staged binary inside Cargo 1.100+'s build/<pkg>/<hash>/ tree.
+    clean_argv = ['cargo', 'llvm-cov', 'clean', '--workspace',
+                  '--manifest-path', str(crate / 'Cargo.toml')]
+    subprocess.run(clean_argv, cwd=ROOT, env=env, check=True)
+    # Prebuild instrumented test and CLI binaries without running tests or generating
+    # a report (--no-run triggers report generation in cargo-llvm-cov).
+    subprocess.run([*nextest_argv, '--no-report', '-E', 'none()', '--no-tests=pass'],
+                   cwd=ROOT, env=env, check=True)
+    effective_env = os.environ if env is None else env
+    base_target = Path(effective_env.get('CARGO_TARGET_DIR') or (ROOT / 'target'))
+    exe_name = 'harness-gate.exe' if 'windows' in target else 'harness-gate'
+    for llvm_root in (base_target / 'llvm-cov-target', base_target):
+        for debug_dir in (llvm_root / target / 'debug', llvm_root / 'debug'):
+            binary = debug_dir / exe_name
+            build_pkg = debug_dir / 'build' / 'harness-gate'
+            if binary.is_file() and build_pkg.is_dir():
+                for unit_dir in build_pkg.iterdir():
+                    if unit_dir.is_dir() and (unit_dir / 'out').is_dir():
+                        dest = unit_dir / exe_name
+                        if not dest.exists():
+                            shutil.copy2(binary, dest)
+    return True
+
+
 def _fast_archive_objects(target: Path, debug_root: Path | None = None) -> list[Path]:
     """Map archived nextest metadata to extracted test objects."""
     metadata_path = target / 'nextest' / 'binaries-metadata.json'
@@ -464,10 +499,19 @@ def _fast_archive_objects(target: Path, debug_root: Path | None = None) -> list[
     for row in binaries.values():
         require(isinstance(row, dict) and isinstance(row.get('binary-path'), str),
                 'fast archive has invalid binary metadata')
-        candidate = debug_root / 'deps' / Path(row['binary-path']).name
-        if candidate.is_file() and candidate not in seen:
-            seen.add(candidate)
-            objects.append(candidate)
+        raw_path = Path(row['binary-path'])
+        candidates = [debug_root / 'deps' / raw_path.name]
+        parts = raw_path.parts
+        if 'build' in parts:
+            build_index = len(parts) - 1 - parts[::-1].index('build')
+            candidates.insert(0, debug_root.joinpath(*parts[build_index:]))
+        if raw_path.is_file():
+            candidates.append(raw_path)
+        for candidate in candidates:
+            if candidate.is_file() and candidate not in seen:
+                seen.add(candidate)
+                objects.append(candidate)
+                break
     main = debug_root / 'harness-gate'
     if main.is_file() and main not in seen:
         objects.append(main)
@@ -1344,9 +1388,13 @@ class Collector:
         )
 
         cargo_manifest = str(crate / 'Cargo.toml')
+        staged = _stage_legacy_cargo_test_binary(
+            crate, ['cargo', 'llvm-cov', 'nextest', '--workspace', '--locked', *features,
+                    '--manifest-path', cargo_manifest, '--target', target], target, env)
+        no_clean = ['--no-clean'] if staged else []
         self.command(
             f'{label}-coverage',
-            ['cargo', 'llvm-cov', 'nextest', '--workspace', '--locked', *features,
+            ['cargo', 'llvm-cov', 'nextest', '--workspace', '--locked', *features, *no_clean,
              '--manifest-path', cargo_manifest, '--target', target,
              '--json', '--output-path', str(self.directory / f'{label}-coverage.json')], env=env
         )
@@ -1416,6 +1464,9 @@ class Collector:
         cargo_manifest = str(crate / 'Cargo.toml')
         nextest = ['cargo', 'llvm-cov', 'nextest', '--workspace', '--locked', *features,
                    '--manifest-path', cargo_manifest, '--target', target]
+        # --no-report already implies --no-clean in cargo-llvm-cov, so staged
+        # binaries survive into both partition and extra_tests runs.
+        _stage_legacy_cargo_test_binary(crate, nextest, target, env)
         partition = [*nextest, '--partition', f'hash:{shard}/{partitions}', '--no-report']
         if excluded_tests:
             partition.extend(['-E', f'not ({excluded_tests})'])

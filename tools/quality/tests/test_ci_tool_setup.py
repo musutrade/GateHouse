@@ -1,4 +1,4 @@
-"""Pinned setup must reject missing, failed, and incompatible tool evidence."""
+"""CI tool setup must reject missing, failed, and non-release tool evidence."""
 import os
 from pathlib import Path
 import re
@@ -8,8 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
 ACTION = ROOT / '.github/actions/install-ci-tool'
-PINS = {'cargo-nextest': '0.9.143', 'cargo-llvm-cov': '0.9.0',
-        'cargo-audit': '0.22.2', 'cargo-tarpaulin': '0.37.5'}
+TOOLS = ('cargo-nextest', 'cargo-llvm-cov', 'cargo-audit', 'cargo-tarpaulin')
 INSTALLER = '183e4297cca2404691e9380e1307288dced5c82a'
 
 
@@ -28,31 +27,31 @@ class ToolSetupTests(unittest.TestCase):
             return subprocess.run(['bash', str(ACTION / 'tool.sh'), mode, tool],
                                   env=env, capture_output=True, text=True)
 
-    def test_explicit_pins_and_effective_versions(self):
-        for tool, version in PINS.items():
+    def test_unpinned_specs_and_effective_release_versions(self):
+        for tool in TOOLS:
             with self.subTest(tool=tool):
                 resolved = self.invoke('resolve', tool)
                 self.assertEqual(resolved.returncode, 0, resolved.stderr)
-                self.assertEqual(resolved.stdout, f'spec={tool}@{version}\n')
-                result = self.invoke('verify', tool, f'{tool} {version} (build info)\nrelease: {version}')
+                self.assertEqual(resolved.stdout, f'spec={tool}\n')
+                result = self.invoke('verify', tool, f'{tool} 1.2.3 (build info)\nrelease: 1.2.3')
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn(version, result.stdout)
+                self.assertIn('1.2.3', result.stdout)
         self.assertEqual(self.invoke('verify', 'cargo-audit', 'cargo-audit-audit 0.22.2').returncode, 0)
         self.assertEqual(self.invoke('verify', 'cargo-tarpaulin',
                                      'cargo-tarpaulin-tarpaulin 0.37.5').returncode, 0)
 
     def test_invalid_or_failed_version_evidence_blocks(self):
-        for tool, version in PINS.items():
-            for output, status in [('', 127), ('', 0), (f'{tool} 99.0.0', 0),
-                                   (f'{tool} {version}-dev', 0),
-                                   (f'wrong-tool {version}', 0),
-                                   (f'{tool} {version}', 1)]:
+        for tool in TOOLS:
+            for output, status in [('', 127), ('', 0),
+                                   (f'{tool} 1.2.3-dev', 0),
+                                   (f'{tool} not-a-version', 0),
+                                   ('wrong-tool 1.2.3', 0),
+                                   (f'{tool} 1.2.3', 1)]:
                 with self.subTest(tool=tool, output=output, status=status):
                     self.assertNotEqual(self.invoke('verify', tool, output, status).returncode, 0)
 
-    def test_tarpaulin_effective_name_is_narrow_and_version_checked(self):
-        for output, status in [('cargo-tarpaulin-tarpaulin 0.37.4', 0),
-                               ('cargo-tarpaulin-tarpaulin 0.37.5-dev', 0),
+    def test_tarpaulin_effective_name_is_narrow_and_semver_checked(self):
+        for output, status in [('cargo-tarpaulin-tarpaulin 0.37.5-dev', 0),
                                ('cargo-tarpaulin-tarpaulin 0.37.5', 1),
                                ('cargo-tarpaulin-audit 0.37.5', 0),
                                ('cargo-audit-audit 0.37.5', 0),
@@ -86,8 +85,6 @@ class ToolSetupTests(unittest.TestCase):
         self.assertIn('cargo audit --file tools/harness-gate/Cargo.lock --deny warnings', release)
 
     def test_prebuilt_and_locked_fallback_share_required_verifier(self):
-        # Freeze the reviewed upstream install/fallback contract. Neither route
-        # may skip our Cargo-dispatched effective-version check after installation.
         action = (ACTION / 'action.yml').read_text()
         steps = re.split(r'^    - name: ', action, flags=re.M)[1:]
         self.assertEqual(len(steps), 3)
@@ -127,6 +124,10 @@ class ToolSetupTests(unittest.TestCase):
         for name in ('README.md', 'tool-setup.md'):
             with self.subTest(document=name):
                 document = (ROOT / 'docs/quality/ci-topology' / name).read_text()
-                for tool, version in PINS.items():
-                    self.assertIn(f'| {tool} | {version} |', document)
+                for tool in TOOLS:
+                    self.assertIn(f'| {tool} | latest |', document)
                 self.assertIn(INSTALLER, document)
+
+
+if __name__ == '__main__':
+    unittest.main()

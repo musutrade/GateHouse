@@ -450,6 +450,19 @@ impl Drop for IsolationStateGuard<'_> {
     }
 }
 
+/// Versioned cache explanation; never a project verification decision.
+#[derive(Debug, Clone, Serialize)]
+pub struct CacheEvidence {
+    pub schema_version: &'static str,
+    pub status: String,
+    pub reason: String,
+    pub key: Option<String>,
+    pub source_invocation: Option<String>,
+    pub lookup_ms: u128,
+    pub saved_execution_ms: u128,
+    pub store_ms: u128,
+}
+
 #[cfg(test)]
 mod tests {
     use super::wait_backoff;
@@ -501,17 +514,4 @@ mod tests {
             }
         }
     }
-}
-
-/// Versioned cache explanation; never a project verification decision.
-#[derive(Debug, Clone, Serialize)]
-pub struct CacheEvidence {
-    pub schema_version: &'static str,
-    pub status: String,
-    pub reason: String,
-    pub key: Option<String>,
-    pub source_invocation: Option<String>,
-    pub lookup_ms: u128,
-    pub saved_execution_ms: u128,
-    pub store_ms: u128,
 }

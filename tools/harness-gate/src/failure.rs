@@ -52,12 +52,20 @@ impl fmt::Display for FailureCode {
     }
 }
 
+impl core::str::FromStr for FailureCode {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::deserialize(serde::de::value::StrDeserializer::<serde::de::value::Error>::new(value))
+            .map_err(|_| ())
+    }
+}
+
 impl TryFrom<&str> for FailureCode {
     type Error = ();
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        Self::deserialize(serde::de::value::StrDeserializer::<serde::de::value::Error>::new(value))
-            .map_err(|_| ())
+        value.parse()
     }
 }
 
@@ -524,10 +532,10 @@ impl fmt::Display for RetryClass {
     }
 }
 
-impl TryFrom<&str> for RetryClass {
-    type Error = ();
+impl core::str::FromStr for RetryClass {
+    type Err = ();
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "cancelled" => Ok(Self::Cancelled),
             "timeout" => Ok(Self::Timeout),
@@ -535,6 +543,14 @@ impl TryFrom<&str> for RetryClass {
             "exit" => Ok(Self::Exit),
             _ => Err(()),
         }
+    }
+}
+
+impl TryFrom<&str> for RetryClass {
+    type Error = ();
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        value.parse()
     }
 }
 
@@ -614,7 +630,16 @@ mod tests {
 
     #[test]
     fn retry_class_wire_names_are_stable_and_closed() {
-        assert_eq!(RetryClass::try_from("timeout"), Ok(RetryClass::Timeout));
+        for (name, expected) in [
+            ("cancelled", RetryClass::Cancelled),
+            ("timeout", RetryClass::Timeout),
+            ("parser", RetryClass::Parser),
+            ("exit", RetryClass::Exit),
+        ] {
+            assert_eq!(name.parse(), Ok(expected));
+            assert_eq!(RetryClass::try_from(name), Ok(expected));
+        }
+        assert!("future-retry".parse::<RetryClass>().is_err());
         assert!(RetryClass::try_from("future-retry").is_err());
     }
 }

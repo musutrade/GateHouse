@@ -1,16 +1,6 @@
 # GateHouse
 
-Core 0.11.0 is an unreleased read-only Podman capture candidate. The explicit
-`podman-capture` command requires a canonical project root and operator trust of
-the fixed installed host. Capture returns evidence; it provides no mutation or
-lease authority. The legacy Podman service route remains unchanged.
-See the [candidate scope](docs/releases/0.11.0.zh-CN.md) and
-[capture contract](docs/podman-native-capture.md).
-Core 0.10.0 and its Docker lifecycle artifacts are published and immutable.
-Podman candidate acceptance uses fake Unix sockets; real Podman, rootless and
-restart acceptance remain unproven.
-
-> Development now lives in **GateHouse**. The `harness-gate` CLI and crate names remain unchanged. Historical releases through v0.4.8 retain their Harness-Gate download and signing identities. See [migration and test data](docs/gatehouse-migration.md).
+> Active Core development lives in **GateHouse** (paired with **[GateProbes](https://github.com/musutrade/GateProbes)** for collectors and presets). The published crate, CLI binary and `.harness-gate/` configuration directory keep the **`harness-gate`** name for compatibility. Historical releases through v0.4.8 retain their archived Harness-Gate download and signing identities. See [migration and test data](docs/gatehouse-migration.md).
 
 [![CI](https://github.com/musutrade/GateHouse/actions/workflows/ci.yml/badge.svg)](https://github.com/musutrade/GateHouse/actions/workflows/ci.yml)
 [![Crates.io](https://img.shields.io/crates/v/harness-gate.svg)](https://crates.io/crates/harness-gate)
@@ -44,25 +34,12 @@ and [migration acceptance](docs/gatehouse-migration-acceptance.md).
 
 ## Release status
 
-Postgres externalization is accepted with the published 0.5.0/0.1.1 pair; see the [fixed-artifact receipt](docs/releases/postgres-service-0.1.1-acceptance.md).
+**Current Core 0.14.1 is published and verified on GitHub and crates.io (`harness-gate`).**
+Managed container services require an explicit installed lifecycle host (Core Docker/Podman CLI execution is retired), and runtime protocol `0.6.0` plus `onboarding-presets` `1.0.10` compatibility are verified. See the [0.14.1 release notes](docs/releases/0.14.1.zh-CN.md), [public verification receipt](docs/releases/0.14.1-public-verification.md) and the full [published release ledger](docs/release-status.md).
 
-**Current Core 0.5.0 is published and verified on GitHub and crates.io.** Postgres checks and migration belong to GateProbes; legacy configurations require migration. See the [upgrade guide](docs/releases/0.5.0.zh-CN.md) and [public delivery receipt](docs/releases/0.5.0-public-verification.md).
-
-The first split release history follows.
-
-**Core 0.4.9 is published on GitHub and crates.io.** It is the first split Core release from
-GateHouse: ecosystem presets are external and the Core release inventory
-contains only Core binaries and metadata. GateProbes delivers collectors
-independently. See the [release guide](docs/releases/0.4.9.zh-CN.md) and
-[public verification receipt](docs/releases/0.4.9-public-verification.md).
-
-The public crate matches the original `v0.4.9` source and passed a fresh Linux
-registry installation; see the [crate verification receipt](docs/releases/0.4.9-crate-public-verification.md).
-
-The accepted [Phase 1 baseline](docs/benchmarks/phase-1/README.md) is retained;
-the legacy #346 candidate was rejected after evidence review. Historical 0.4.8
-releases and their plugin assets retain their original identities. The current
-installer selects GateProbes native **0.1.0-rc.8** independently of Core.
+Earlier split milestones remain documented in the release ledger:
+- **Core 0.5.0 / GateProbes Postgres 0.1.1**: Postgres checks and migration externalized to GateProbes; see the [0.5.0 upgrade guide](docs/releases/0.5.0.zh-CN.md) and [fixed-artifact receipt](docs/releases/postgres-service-0.1.1-acceptance.md).
+- **Core 0.4.9**: First split Core release published from GateHouse with Core-only release inventory and external ecosystem presets; see the [0.4.9 release guide](docs/releases/0.4.9.zh-CN.md) and [public verification receipt](docs/releases/0.4.9-public-verification.md). Historical `<= v0.4.8` assets retain their original Harness-Gate identities, and the accepted [Phase 1 baseline](docs/benchmarks/phase-1/README.md) is retained.
 
 ## Navigation
 
@@ -112,19 +89,19 @@ actual collector/series. New metric semantics require separate contract review.
 
 ### Install from crates.io
 
-With Rust 1.88 or newer:
+With latest stable Rust:
 
 ```bash
-cargo install harness-gate --version 0.5.0 --locked
+cargo install harness-gate --version 0.14.1 --locked
 ```
 
-[Publication and installation verification](docs/releases/0.5.0-public-verification.md)
-records the registry checksum, original tag source and fresh Linux smoke test.
+[Publication and installation verification](docs/releases/0.14.1-public-verification.md)
+records the registry checksum, release tag commit and downloaded Linux acceptance.
 
 ### Install from GitHub Release (Pre-built Binaries)
 
 Download the binary for your platform from an immutable [GitHub Release
-tag](https://github.com/musutrade/GateHouse/releases/tag/v0.5.0):
+tag](https://github.com/musutrade/GateHouse/releases/tag/v0.14.1):
 
 - **Linux (x86_64)**: `harness-gate-linux-amd64`
 - **macOS (Intel)**: `harness-gate-macos-amd64`
@@ -138,8 +115,8 @@ the pinned source revision, then select the immutable Core release explicitly:
 ```bash
 curl --fail --show-error --location --proto '=https' --tlsv1.2 \
   -o /tmp/harness-gate-install.sh \
-  https://raw.githubusercontent.com/musutrade/GateHouse/v0.5.0/install.sh
-bash /tmp/harness-gate-install.sh --version v0.5.0
+  https://raw.githubusercontent.com/musutrade/GateHouse/v0.14.1/install.sh
+bash /tmp/harness-gate-install.sh --version v0.14.1
 harness-gate --version
 ```
 
@@ -169,7 +146,7 @@ sha256sum --check SHA256SUMS
 cosign verify-blob --signature harness-gate-linux-amd64.sig \
   --certificate harness-gate-linux-amd64.crt \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity 'https://github.com/musutrade/GateHouse/.github/workflows/release.yml@refs/tags/v0.5.0' \
+  --certificate-identity 'https://github.com/musutrade/GateHouse/.github/workflows/release.yml@refs/tags/v0.14.1' \
   harness-gate-linux-amd64
 ```
 
@@ -192,7 +169,7 @@ cargo install --locked --path tools/harness-gate
 
 ## Development Commands
 
-Install Rust 1.88+ (see the crate's `rust-version`), Git, Python 3 and
+Install latest stable Rust, Git, Python 3 and
 `cargo-nextest` for the commands below. Prepare pinned regression inputs before
 full tests; the download is separate from building or installing Core.
 
@@ -226,9 +203,9 @@ The stable machine failure registry is documented in
 
 ## Installation and Quick Start
 
-### Core 0.5.0 and current source builds
+### Core 0.14.1 and current source builds
 
-Core 0.5.0 and the current source build use an external ecosystem catalog.
+Core 0.4.9+ (currently 0.14.1) and the current source build use an external ecosystem catalog.
 Historical Core 0.4.8 embeds its presets; with that version omit `--presets-dir`.
 
 After installing from source, select a reviewed GateProbes checkout's `presets/`
@@ -279,7 +256,7 @@ state. Until those inputs exist, quality verification fails closed. Follow the
 <a id="built-in-presets"></a>
 ## Project Presets
 
-For Core 0.5.0, generate the Postgres catalog with the installed GateProbes plugin before selecting it. The frozen legacy catalog requires migration; see [the preparation steps](docs/quality-presets.md).
+For Core 0.5.0+, generate the Postgres catalog with the installed GateProbes plugin before selecting it. The frozen legacy catalog requires migration; see [the preparation steps](docs/quality-presets.md).
 
 Core embeds only `generic`. The three ecosystem presets below are owned by
 GateProbes and require a reviewed checkout selected through `--presets-dir PATH`

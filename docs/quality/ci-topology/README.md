@@ -44,10 +44,10 @@ the build-once docs experiment was reverted without losing any checks.
 
 | Tool | Required version | Use |
 | --- | --- | --- |
-| cargo-nextest | 0.9.143 | Full tests, quality collection, benchmarks and baseline refresh |
-| cargo-llvm-cov | 0.9.0 | Quality collection |
-| cargo-audit | 0.22.2 | Security and release audits; deny-warnings preserved |
-| cargo-tarpaulin | 0.37.5 | Push-only Code Coverage; LLVM engine and XML evidence retained |
+| cargo-nextest | latest | Full tests, quality collection, benchmarks and baseline refresh |
+| cargo-llvm-cov | latest | Quality collection |
+| cargo-audit | latest | Security and release audits; deny-warnings preserved |
+| cargo-tarpaulin | latest | Push-only Code Coverage; LLVM engine and XML evidence retained |
 
 The [installer](../../../.github/actions/install-ci-tool/action.yml) pins
 `taiki-e/install-action` to `183e4297cca2404691e9380e1307288dced5c82a`, enables
