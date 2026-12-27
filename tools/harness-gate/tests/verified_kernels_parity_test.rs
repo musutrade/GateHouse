@@ -190,4 +190,68 @@ fn verdict_and_waiver_kernel_enforces_fail_closed_gatehouse_rules() {
     let with_fail = combine_step_verdict(fold, StepOutcome::Fail);
     assert_eq!(with_fail, GateVerdict::Fail);
     assert_eq!(finalize_gate_verdict(with_fail, true), GateVerdict::Fail);
+
+    // Exhaustive combine_step_verdict lattice and canonical status strings.
+    let expected_lattice = [
+        (GateVerdict::Pass, StepOutcome::Pass, GateVerdict::Pass),
+        (GateVerdict::Pass, StepOutcome::Waived, GateVerdict::Waived),
+        (
+            GateVerdict::Pass,
+            StepOutcome::Cancelled,
+            GateVerdict::Cancelled,
+        ),
+        (GateVerdict::Pass, StepOutcome::Fail, GateVerdict::Fail),
+        (GateVerdict::Waived, StepOutcome::Pass, GateVerdict::Waived),
+        (
+            GateVerdict::Waived,
+            StepOutcome::Waived,
+            GateVerdict::Waived,
+        ),
+        (
+            GateVerdict::Waived,
+            StepOutcome::Cancelled,
+            GateVerdict::Cancelled,
+        ),
+        (GateVerdict::Waived, StepOutcome::Fail, GateVerdict::Fail),
+        (
+            GateVerdict::Cancelled,
+            StepOutcome::Pass,
+            GateVerdict::Cancelled,
+        ),
+        (
+            GateVerdict::Cancelled,
+            StepOutcome::Waived,
+            GateVerdict::Cancelled,
+        ),
+        (
+            GateVerdict::Cancelled,
+            StepOutcome::Cancelled,
+            GateVerdict::Cancelled,
+        ),
+        (GateVerdict::Cancelled, StepOutcome::Fail, GateVerdict::Fail),
+        (GateVerdict::Fail, StepOutcome::Pass, GateVerdict::Fail),
+        (GateVerdict::Fail, StepOutcome::Waived, GateVerdict::Fail),
+        (GateVerdict::Fail, StepOutcome::Cancelled, GateVerdict::Fail),
+        (GateVerdict::Fail, StepOutcome::Fail, GateVerdict::Fail),
+    ];
+    for (acc, step, expected) in expected_lattice {
+        assert_eq!(combine_step_verdict(acc, step), expected);
+    }
+
+    assert_eq!(StepOutcome::Pass.as_str(), "PASS");
+    assert_eq!(StepOutcome::Waived.as_str(), "WAIVED");
+    assert_eq!(StepOutcome::Cancelled.as_str(), "CANCELLED");
+    assert_eq!(StepOutcome::Fail.as_str(), "FAIL");
+    assert_eq!(GateVerdict::Pass.as_str(), "PASS");
+    assert_eq!(GateVerdict::Waived.as_str(), "WAIVED");
+    assert_eq!(GateVerdict::Cancelled.as_str(), "CANCELLED");
+    assert_eq!(GateVerdict::Fail.as_str(), "FAIL");
+    assert_eq!(
+        evaluate_required_step(true, false, true, false, true, 0, 0, true),
+        StepOutcome::Cancelled
+    );
+    assert_eq!(
+        evaluate_required_step(true, false, false, false, true, 0, 0, false),
+        StepOutcome::Pass
+    );
 }

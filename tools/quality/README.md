@@ -100,6 +100,15 @@ classifies `src/audit/tests.rs` as cfg(test)-only, and risk scope validation now
 recognizes that classification. Thresholds, selected hotspots and debt/ratchet
 rules remain unchanged. See the [selection review](../../docs/quality/issue-196/README.md).
 
+GH-198 extends risk selection to `gh198-verified-kernels/1`, adding
+`verify/waiver.rs` to the prior inventory, and registers `verified-kernels/src`
+as a reviewed production source root under the blocking `quality-core` boundary
+in `production-source-2` (with declaration-only `verified-kernels/src/lib.rs`
+hash-pinned in `unmapped_sources`). Both commits are recollected with the same
+pinned analyzer and expanded selection; prior series reports cannot be mixed
+with these results. Thresholds, selected hotspots and debt/ratchet rules remain
+unchanged. See the [selection review](../../docs/quality/issue-198/README.md).
+
 Individual diagnostic commands use the same report formats:
 
 ```bash

@@ -766,3 +766,179 @@ fn command_log_allocation_rejects_escapes_and_creates_only_confined_directories(
     assert!(super::steps::log(&project, "check.log").is_err());
     assert_eq!(fs::read_to_string(protected).unwrap(), "untouched");
 }
+
+#[test]
+fn waiver_validation_and_application_enforce_all_kernel_decisions() {
+    use crate::config::WaiverConfig;
+    use crate::process::TaskResult;
+    use std::collections::BTreeSet;
+
+    fn make_waiver(
+        step: &str,
+        scope: Option<&str>,
+        owner: &str,
+        approved_by: &str,
+        expires_at: &str,
+        revoked: bool,
+    ) -> WaiverConfig {
+        WaiverConfig {
+            id: "waiver-1".into(),
+            step: step.into(),
+            scope: scope.map(str::to_string),
+            risk: "low".into(),
+            reason: "fixture".into(),
+            owner: owner.into(),
+            approved_by: approved_by.into(),
+            created_at: "2025-01-01T00:00:00Z".into(),
+            expires_at: expires_at.into(),
+            compensating_control: "manual-review".into(),
+            revoked,
+        }
+    }
+
+    fn failed_result() -> TaskResult {
+        TaskResult {
+            cache: None,
+            step_id: Some("check".into()),
+            invocation_id: None,
+            attempt: Some(1),
+            started_at: None,
+            finished_at: None,
+            label: "check".into(),
+            passed: false,
+            timed_out: false,
+            cancelled: false,
+            duration_ms: 1,
+            log: String::new(),
+            detail: Some("exit code 1".into()),
+            failure_code: None,
+            attempts: Vec::new(),
+            flaky: false,
+            retry_class: None,
+            parser: None,
+            waived: false,
+            waiver: None,
+            runner: None,
+        }
+    }
+
+    let (_workspace, mut project) = generic_project("verify-waiver-kernel");
+    let step_id = project.config.steps[0].id.clone();
+    let future = "2099-01-01T00:00:00Z";
+    let past = "2020-01-01T00:00:00Z";
+    let mut components: BTreeSet<String> = ScopeResult::all(&project).components;
+    components.insert("core".into());
+    let scoped = ScopeResult {
+        mode: "staged".into(),
+        changed_files: vec!["src/lib.rs".into()],
+        components,
+        unmatched_files: Vec::new(),
+    };
+    let check_plan = super::plan::VerificationPlan::build(&project, &scoped, "full", None)
+        .expect("plan should build");
+    assert!(
+        check_plan
+            .nodes
+            .iter()
+            .any(|node| node.step.is_some_and(|step| step.id == step_id)),
+        "fixture step must be selected in verification plan"
+    );
+
+    // Valid waiver passes plan validation across all scope matching modes.
+    for scope_val in [
+        None,
+        Some("all"),
+        Some("staged"),
+        Some("core"),
+        Some("src/lib.rs"),
+    ] {
+        project.config.policy.waivers = vec![make_waiver(
+            &step_id, scope_val, "alice", "bob", future, false,
+        )];
+        let plan = super::plan::VerificationPlan::build(&project, &scoped, "full", None)
+            .expect("plan should build");
+        super::waiver::validate_plan_waivers(&project, &plan, &scoped)
+            .expect("valid waiver should pass");
+    }
+
+    // Revoked, scope-mismatched, self-approved, and expired waivers fail closed.
+    let rejection_cases = [
+        (
+            make_waiver(&step_id, None, "alice", "bob", future, true),
+            "is revoked",
+        ),
+        (
+            make_waiver(&step_id, Some("other-scope"), "alice", "bob", future, false),
+            "outside the selected scope",
+        ),
+        (
+            make_waiver(&step_id, None, "alice", "alice", future, false),
+            "may not be self-approved",
+        ),
+        (
+            make_waiver(&step_id, None, "alice", "bob", past, false),
+            "has expired",
+        ),
+    ];
+    for (waiver_cfg, expected_msg) in rejection_cases {
+        project.config.policy.waivers = vec![waiver_cfg];
+        let plan = super::plan::VerificationPlan::build(&project, &scoped, "full", None)
+            .expect("plan should build");
+        let err = super::waiver::validate_plan_waivers(&project, &plan, &scoped)
+            .expect_err("invalid waiver must fail closed");
+        assert!(
+            err.to_string().contains(expected_msg),
+            "unexpected error: {err}"
+        );
+    }
+
+    // apply(): already passed and cancelled results are never waived.
+    project.config.policy.waivers =
+        vec![make_waiver(&step_id, None, "alice", "bob", future, false)];
+    let mut passed = failed_result();
+    passed.passed = true;
+    super::waiver::apply(&project, &step_id, &scoped, &mut passed);
+    assert!(!passed.waived);
+
+    let mut cancelled = failed_result();
+    cancelled.cancelled = true;
+    super::waiver::apply(&project, &step_id, &scoped, &mut cancelled);
+    assert!(!cancelled.waived);
+
+    // apply(): unparseable expiry, expired, and self-approved waivers do not apply.
+    for waiver_cfg in [
+        make_waiver(&step_id, None, "alice", "bob", "not-a-timestamp", false),
+        make_waiver(&step_id, None, "alice", "bob", past, false),
+        make_waiver(&step_id, None, "alice", "alice", future, false),
+        make_waiver(&step_id, Some("other"), "alice", "bob", future, false),
+    ] {
+        project.config.policy.waivers = vec![waiver_cfg];
+        let mut res = failed_result();
+        super::waiver::apply(&project, &step_id, &scoped, &mut res);
+        assert!(!res.waived);
+        assert!(!res.passed);
+    }
+
+    // apply(): valid waiver waives failed step and attaches WaiverEvidence.
+    project.config.policy.waivers = vec![make_waiver(
+        &step_id,
+        Some("src/lib.rs"),
+        "alice",
+        "bob",
+        future,
+        false,
+    )];
+    let mut waived = failed_result();
+    super::waiver::apply(&project, &step_id, &scoped, &mut waived);
+    assert!(waived.passed);
+    assert!(waived.waived);
+    assert_eq!(
+        waived.waiver.as_ref().map(|w| w.id.as_str()),
+        Some("waiver-1")
+    );
+    assert!(waived
+        .detail
+        .as_deref()
+        .unwrap_or_default()
+        .contains("waived by waiver-1"));
+}
