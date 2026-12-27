@@ -1,0 +1,367 @@
+# Sorry-free protected formal verification contract for `gatehouse-verified-kernels`.
+# Consumed by GateProbes `gateprobes-rust-lean` in `strict` / `critical` modes
+# (`lake comparator` in `bwrap` sandbox + `nanoda_bin` dual-kernel check + `syn`/`.llbc` coverage).
+
+version = 1
+mode = "critical"
+
+[crate]
+manifest = "Cargo.toml"
+
+[lean]
+prelude = "proofs/Prelude.lean"
+helpers = ["proofs/SpecHelpers.lean"]
+specs = [
+  "proofs/ComparisonSpec.lean",
+  "proofs/VerdictSpec.lean",
+]
+keep_trait_impls = false
+extract_defs = []
+
+[axioms]
+allowed = ["propext", "Classical.choice", "Quot.sound"]
+
+[coverage]
+enabled = true
+visibility = "all"
+
+# ---------------------------------------------------------------------------
+# Comparison kernel theorems (9)
+# ---------------------------------------------------------------------------
+
+[[theorems]]
+name = "compare_fraction_u64_rejects_zero_den"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem compare_fraction_u64_rejects_zero_den
+    (a b c d : Std.U64) (hzero : b = 0#u64 ∨ d = 0#u64) :
+    comparison.compare_fraction_u64 a b c d = ok core.option.Option.None
+"""
+
+[[theorems]]
+name = "compare_fraction_u64_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem compare_fraction_u64_exact
+    (a b c d : Std.U64) (hb : b ≠ 0#u64) (hd : d ≠ 0#u64) :
+    comparison.compare_fraction_u64 a b c d =
+      ok (core.option.Option.Some (natCmpOrder (a.toNat * d.toNat) (c.toNat * b.toNat)))
+"""
+
+[[theorems]]
+name = "compare_fraction_u64_reflexive"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem compare_fraction_u64_reflexive
+    (a b : Std.U64) (hb : b ≠ 0#u64) :
+    comparison.compare_fraction_u64 a b a b =
+      ok (core.option.Option.Some comparison.CmpOrder.Equal)
+"""
+
+[[theorems]]
+name = "compare_fraction_u64_antisymmetric"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem compare_fraction_u64_antisymmetric
+    (a b c d : Std.U64) (hb : b ≠ 0#u64) (hd : d ≠ 0#u64) :
+    comparison.compare_fraction_u64 c d a b =
+      ok (core.option.Option.Some
+        (flipCmpOrder (natCmpOrder (a.toNat * d.toNat) (c.toNat * b.toNat))))
+"""
+
+[[theorems]]
+name = "compare_fraction_u64_transitive_le"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem compare_fraction_u64_transitive_le
+    (a b c d e f : Std.U64)
+    (hb : b ≠ 0#u64) (hd : d ≠ 0#u64) (hf : f ≠ 0#u64)
+    (h1 : comparison.check_fraction_threshold a b comparison.CmpOp.Le c d =
+      ok (core.option.Option.Some true))
+    (h2 : comparison.check_fraction_threshold c d comparison.CmpOp.Le e f =
+      ok (core.option.Option.Some true)) :
+    comparison.check_fraction_threshold a b comparison.CmpOp.Le e f =
+      ok (core.option.Option.Some true)
+"""
+
+[[theorems]]
+name = "check_fraction_threshold_monotone_ge"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem check_fraction_threshold_monotone_ge
+    (a a' b c d : Std.U64)
+    (hb : b ≠ 0#u64) (hd : d ≠ 0#u64)
+    (ha : a ≤ a')
+    (hge : comparison.check_fraction_threshold a b comparison.CmpOp.Ge c d =
+      ok (core.option.Option.Some true)) :
+    comparison.check_fraction_threshold a' b comparison.CmpOp.Ge c d =
+      ok (core.option.Option.Some true)
+"""
+
+[[theorems]]
+name = "eval_cmp_op_complements"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem eval_cmp_op_complements (ord : comparison.CmpOrder) :
+    (comparison.eval_cmp_op ord comparison.CmpOp.Lt =
+      (do let b ← comparison.eval_cmp_op ord comparison.CmpOp.Ge; ok (!b))) ∧
+    (comparison.eval_cmp_op ord comparison.CmpOp.Le =
+      (do let b ← comparison.eval_cmp_op ord comparison.CmpOp.Gt; ok (!b))) ∧
+    (comparison.eval_cmp_op ord comparison.CmpOp.Eq =
+      (do let b ← comparison.eval_cmp_op ord comparison.CmpOp.Ne; ok (!b)))
+"""
+
+[[theorems]]
+name = "order_from_len_and_lex_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem order_from_len_and_lex_exact
+    (lhs_len rhs_len : Std.U64) (lex : comparison.CmpOrder) :
+    comparison.order_from_len_and_lex lhs_len rhs_len lex =
+      ok (if lhs_len < rhs_len then comparison.CmpOrder.Less
+          else if lhs_len > rhs_len then comparison.CmpOrder.Greater
+          else lex)
+"""
+
+[[theorems]]
+name = "ratio_within_total_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem ratio_within_total_exact (covered total : Std.U64) :
+    comparison.ratio_within_total covered total =
+      ok (decide (total ≠ 0#u64 ∧ covered ≤ total))
+"""
+
+# ---------------------------------------------------------------------------
+# Verdict & waiver kernel theorems (12)
+# ---------------------------------------------------------------------------
+
+[[theorems]]
+name = "parser_count_under_minimum_fails"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem parser_count_under_minimum_fails
+    (observed minimum : Std.U64) (parse_ok : Bool)
+    (hfail : parse_ok = false ∨ observed < minimum) :
+    verdict.parser_count_meets_minimum observed minimum parse_ok = ok false
+"""
+
+[[theorems]]
+name = "parser_count_monotone"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem parser_count_monotone
+    (observed observed' minimum : Std.U64) (parse_ok : Bool)
+    (hpass : verdict.parser_count_meets_minimum observed minimum parse_ok = ok true)
+    (hle : observed ≤ observed') :
+    verdict.parser_count_meets_minimum observed' minimum parse_ok = ok true
+"""
+
+[[theorems]]
+name = "waiver_rejects_expired"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem waiver_rejects_expired
+    (revoked scope_matches self_approved : Bool)
+    (now_secs expires_secs : Std.I64) (now_nanos expires_nanos : Std.U32)
+    (hexp : expires_secs < now_secs ∨ (now_secs = expires_secs ∧ expires_nanos ≤ now_nanos)) :
+    verdict.waiver_is_valid revoked scope_matches self_approved
+      now_secs now_nanos expires_secs expires_nanos = ok false
+"""
+
+[[theorems]]
+name = "waiver_rejects_self_approval"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem waiver_rejects_self_approval
+    (revoked scope_matches : Bool)
+    (now_secs expires_secs : Std.I64) (now_nanos expires_nanos : Std.U32) :
+    verdict.waiver_is_valid revoked scope_matches true
+      now_secs now_nanos expires_secs expires_nanos = ok false
+"""
+
+[[theorems]]
+name = "waiver_rejects_revoked_and_scope_mismatch"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem waiver_rejects_revoked_and_scope_mismatch
+    (revoked scope_matches self_approved : Bool)
+    (now_secs expires_secs : Std.I64) (now_nanos expires_nanos : Std.U32)
+    (hbad : revoked = true ∨ scope_matches = false) :
+    verdict.waiver_is_valid revoked scope_matches self_approved
+      now_secs now_nanos expires_secs expires_nanos = ok false
+"""
+
+[[theorems]]
+name = "waiver_never_applies_to_cancelled_or_passed"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem waiver_never_applies_to_cancelled_or_passed
+    (step_passed step_cancelled revoked scope_matches self_approved : Bool)
+    (now_secs expires_secs : Std.I64) (now_nanos expires_nanos : Std.U32)
+    (hblock : step_passed = true ∨ step_cancelled = true) :
+    verdict.can_apply_waiver step_passed step_cancelled revoked scope_matches self_approved
+      now_secs now_nanos expires_secs expires_nanos = ok false
+"""
+
+[[theorems]]
+name = "required_step_fail_closed_no_pass"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem required_step_fail_closed_no_pass
+    (process_ok timed_out cancelled parser_required parser_ok waiver_valid : Bool)
+    (parser_observed parser_minimum : Std.U64)
+    (hfail :
+      process_ok = false ∨
+      timed_out = true ∨
+      cancelled = true ∨
+      (parser_required = true ∧ parser_ok = false) ∨
+      (parser_required = true ∧ parser_observed < parser_minimum)) :
+    verdict.evaluate_required_step
+      process_ok timed_out cancelled parser_required parser_ok
+      parser_observed parser_minimum waiver_valid ≠ ok verdict.StepOutcome.Pass
+"""
+
+[[theorems]]
+name = "required_step_waived_never_pass"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem required_step_waived_never_pass
+    (process_ok timed_out cancelled parser_required parser_ok : Bool)
+    (parser_observed parser_minimum : Std.U64)
+    (hraw_fail :
+      process_ok = false ∨
+      timed_out = true ∨
+      (parser_required = true ∧ (parser_ok = false ∨ parser_observed < parser_minimum))) :
+    verdict.evaluate_required_step
+      process_ok timed_out cancelled parser_required parser_ok
+      parser_observed parser_minimum true =
+      ok (if cancelled then verdict.StepOutcome.Cancelled else verdict.StepOutcome.Waived)
+"""
+
+[[theorems]]
+name = "gate_verdict_incomplete_evidence_always_fail"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem gate_verdict_incomplete_evidence_always_fail
+    (all_required_satisfied any_waived any_cancelled : Bool) :
+    verdict.decide_gate_verdict false all_required_satisfied any_waived any_cancelled =
+      ok verdict.GateVerdict.Fail
+"""
+
+[[theorems]]
+name = "gate_verdict_waived_never_pass"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem gate_verdict_waived_never_pass
+    (evidence_complete all_required_satisfied any_cancelled : Bool) :
+    verdict.decide_gate_verdict evidence_complete all_required_satisfied true any_cancelled ≠
+      ok verdict.GateVerdict.Pass
+"""
+
+[[theorems]]
+name = "combine_step_verdict_fail_absorbing"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem combine_step_verdict_fail_absorbing
+    (acc : verdict.GateVerdict) (step : verdict.StepOutcome)
+    (hfail : acc = verdict.GateVerdict.Fail ∨ step = verdict.StepOutcome.Fail) :
+    verdict.combine_step_verdict acc step = ok verdict.GateVerdict.Fail
+"""
+
+[[theorems]]
+name = "finalize_gate_verdict_fail_closed"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem finalize_gate_verdict_fail_closed
+    (steps_verdict : verdict.GateVerdict) (evidence_complete : Bool) :
+    (evidence_complete = false →
+      verdict.finalize_gate_verdict steps_verdict evidence_complete = ok verdict.GateVerdict.Fail) ∧
+    (steps_verdict = verdict.GateVerdict.Waived →
+      verdict.finalize_gate_verdict steps_verdict evidence_complete ≠ ok verdict.GateVerdict.Pass)
+"""
+
+# ---------------------------------------------------------------------------
+# Function -> theorem obligations (13 local functions, many-to-many)
+# ---------------------------------------------------------------------------
+
+[[obligations]]
+function = "gatehouse_verified_kernels::comparison::eval_cmp_op"
+theorems = [
+  "eval_cmp_op_complements",
+  "compare_fraction_u64_transitive_le",
+  "check_fraction_threshold_monotone_ge",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::comparison::order_from_len_and_lex"
+theorems = ["order_from_len_and_lex_exact"]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::comparison::compare_fraction_u64"
+theorems = [
+  "compare_fraction_u64_rejects_zero_den",
+  "compare_fraction_u64_exact",
+  "compare_fraction_u64_reflexive",
+  "compare_fraction_u64_antisymmetric",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::comparison::check_fraction_threshold"
+theorems = [
+  "compare_fraction_u64_transitive_le",
+  "check_fraction_threshold_monotone_ge",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::comparison::ratio_within_total"
+theorems = ["ratio_within_total_exact"]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::verdict::parser_count_meets_minimum"
+theorems = [
+  "parser_count_under_minimum_fails",
+  "parser_count_monotone",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::verdict::evaluate_waiver"
+theorems = [
+  "waiver_rejects_expired",
+  "waiver_rejects_self_approval",
+  "waiver_rejects_revoked_and_scope_mismatch",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::verdict::waiver_is_valid"
+theorems = [
+  "waiver_rejects_expired",
+  "waiver_rejects_self_approval",
+  "waiver_rejects_revoked_and_scope_mismatch",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::verdict::can_apply_waiver"
+theorems = ["waiver_never_applies_to_cancelled_or_passed"]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::verdict::evaluate_required_step"
+theorems = [
+  "required_step_fail_closed_no_pass",
+  "required_step_waived_never_pass",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::verdict::decide_gate_verdict"
+theorems = [
+  "gate_verdict_incomplete_evidence_always_fail",
+  "gate_verdict_waived_never_pass",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::verdict::combine_step_verdict"
+theorems = ["combine_step_verdict_fail_absorbing"]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::verdict::finalize_gate_verdict"
+theorems = ["finalize_gate_verdict_fail_closed"]
