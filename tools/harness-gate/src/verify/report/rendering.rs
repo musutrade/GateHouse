@@ -3,6 +3,7 @@
 
 use super::super::{quality, VerificationReport};
 use crate::utils::redaction::redact_text;
+use gatehouse_verified_kernels::verdict::{decide_gate_verdict, StepOutcome};
 
 pub(super) fn markdown(report: &VerificationReport) -> String {
     let mut output = String::from("=== Verification report ===\n");
@@ -20,12 +21,13 @@ pub(super) fn markdown(report: &VerificationReport) -> String {
     ));
     for step in &report.steps {
         let status = if step.waived {
-            "WAIVED"
+            StepOutcome::Waived
         } else if step.passed {
-            "PASS"
+            StepOutcome::Pass
         } else {
-            "FAIL"
-        };
+            StepOutcome::Fail
+        }
+        .as_str();
         output.push_str(&format!(
             "- {status}: {} ({} ms)",
             redact_text(&step.label),
@@ -49,16 +51,13 @@ pub(super) fn markdown(report: &VerificationReport) -> String {
     if let Some(quality) = &report.quality {
         output.push_str(&quality::diagnostics(quality));
     }
-    output.push_str(&format!(
-        "\nTEST_SUMMARY: {}\n",
-        if report.passed && report.steps.iter().any(|step| step.waived) {
-            "WAIVED"
-        } else if report.passed {
-            "PASS"
-        } else {
-            "FAIL"
-        }
-    ));
+    let summary = decide_gate_verdict(
+        true,
+        report.passed,
+        report.steps.iter().any(|step| step.waived),
+        false,
+    );
+    output.push_str(&format!("\nTEST_SUMMARY: {}\n", summary.as_str()));
     output
 }
 

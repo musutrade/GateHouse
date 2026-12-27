@@ -1,7 +1,13 @@
 //! Exact nonnegative fractions using decimal digits, never machine floats.
+//!
+//! Core ordering and threshold evaluation delegates to the Lean 4 formally
+//! verified `gatehouse_verified_kernels::comparison` crate.
 use super::{error, json, require, schema, string, Result};
+use gatehouse_verified_kernels::comparison::{
+    check_fraction_threshold, eval_cmp_op, order_from_len_and_lex, ratio_within_total, CmpOp,
+    CmpOrder,
+};
 use serde_json::Value;
-use std::cmp::Ordering;
 
 fn multiply(a: &str, b: &str) -> Vec<u8> {
     let mut out = vec![0u8; a.len() + b.len()];
@@ -52,10 +58,14 @@ pub(super) fn validate(v: &Value) -> Result<()> {
     json::domain(v)?;
     schema::shape(v, &schema::EVIDENCE, Some(definition))?;
     if definition == "Ratio" {
-        require(
-            json::integer_cmp(&v["covered"], &v["total"]).is_le(),
-            "ratio exceeds total",
-        )?;
+        let within = match (
+            v["covered"].to_string().parse::<u64>(),
+            v["total"].to_string().parse::<u64>(),
+        ) {
+            (Ok(covered), Ok(total)) => ratio_within_total(covered, total),
+            _ => json::integer_cmp(&v["covered"], &v["total"]).is_le(),
+        };
+        require(within, "ratio exceeds total")?;
     }
     Ok(())
 }
@@ -70,18 +80,24 @@ pub fn compare(observed: &Value, operator: &str, limit: &Value) -> Result<bool> 
     if observed["type"] == "boolean" {
         require(matches!(operator, "eq" | "ne"), "boolean requires eq or ne")?;
     }
+    let op = CmpOp::parse(operator).ok_or_else(|| error("unknown comparison operator"))?;
     let (a, b) = fraction(observed);
     let (c, d) = fraction(limit);
+    if let (Ok(obs_num), Ok(obs_den), Ok(lim_num), Ok(lim_den)) = (
+        a.parse::<u64>(),
+        b.parse::<u64>(),
+        c.parse::<u64>(),
+        d.parse::<u64>(),
+    ) {
+        return check_fraction_threshold(obs_num, obs_den, op, lim_num, lim_den)
+            .ok_or_else(|| error("fraction denominator must be positive"));
+    }
     let left = multiply(&a, &d);
     let right = multiply(&c, &b);
-    let order = left.len().cmp(&right.len()).then_with(|| left.cmp(&right));
-    Ok(match operator {
-        "lt" => order.is_lt(),
-        "le" => order.is_le(),
-        "eq" => order == Ordering::Equal,
-        "ne" => order != Ordering::Equal,
-        "ge" => order.is_ge(),
-        "gt" => order.is_gt(),
-        _ => return Err(error("unknown comparison operator")),
-    })
+    let order = order_from_len_and_lex(
+        left.len() as u64,
+        right.len() as u64,
+        CmpOrder::from_std(left.cmp(&right)),
+    );
+    Ok(eval_cmp_op(order, op))
 }
