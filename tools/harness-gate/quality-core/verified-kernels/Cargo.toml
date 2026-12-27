@@ -5,6 +5,3 @@ edition = "2021"
 license = "MIT"
 description = "Pure-Rust, Lean 4 formally verified decision kernels for GateHouse"
 repository = "https://github.com/musutrade/GateHouse"
-
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(hax)'] }

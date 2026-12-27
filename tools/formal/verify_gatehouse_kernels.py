@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic, fail-closed Rust -> Lean 4 verification gate for GateHouse kernels.
 
-Extracts fresh Lean 4 from `tools/harness-gate/verified-kernels` using
+Extracts fresh Lean 4 from `tools/harness-gate/quality-core/verified-kernels` using
 `cargo hax into lean`, runs Lean 4.36.0 against `ComparisonSpec.lean` and
 `VerdictSpec.lean`, enforces the pure Lean 4 kernel axiom allowlist
 `{propext, Classical.choice, Quot.sound}`, runs an isolated negative mutant
@@ -25,7 +25,7 @@ from typing import Any
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_CRATE_DIR = REPO_ROOT / "tools" / "harness-gate" / "verified-kernels"
+DEFAULT_CRATE_DIR = REPO_ROOT / "tools" / "harness-gate" / "quality-core" / "verified-kernels"
 
 ALLOWED_KERNEL_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
 

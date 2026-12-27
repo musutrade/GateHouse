@@ -6,7 +6,6 @@
 //! denominator.
 
 /// Total ordering outcome for exact numeric comparisons.
-#[cfg_attr(not(hax), derive(Debug, Clone, Copy, PartialEq, Eq))]
 pub enum CmpOrder {
     Less,
     Equal,
@@ -14,7 +13,6 @@ pub enum CmpOrder {
 }
 
 /// Supported threshold comparison operators.
-#[cfg_attr(not(hax), derive(Debug, Clone, Copy, PartialEq, Eq))]
 pub enum CmpOp {
     Lt,
     Le,
@@ -100,60 +98,39 @@ pub fn ratio_within_total(covered: u64, total: u64) -> bool {
     true
 }
 
-#[cfg(not(hax))]
-impl CmpOrder {
-    /// Converts a standard library [`std::cmp::Ordering`] into [`CmpOrder`].
-    #[must_use]
-    pub const fn from_std(order: std::cmp::Ordering) -> Self {
-        match order {
-            std::cmp::Ordering::Less => Self::Less,
-            std::cmp::Ordering::Equal => Self::Equal,
-            std::cmp::Ordering::Greater => Self::Greater,
-        }
-    }
-}
-
-#[cfg(not(hax))]
-impl CmpOp {
-    /// Parses a GateHouse comparison operator string.
-    #[must_use]
-    pub fn parse(operator: &str) -> Option<Self> {
-        match operator {
-            "lt" => Some(Self::Lt),
-            "le" => Some(Self::Le),
-            "eq" => Some(Self::Eq),
-            "ne" => Some(Self::Ne),
-            "ge" => Some(Self::Ge),
-            "gt" => Some(Self::Gt),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(all(test, not(hax)))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn rejects_zero_denominator() {
-        assert_eq!(compare_fraction_u64(1, 0, 1, 1), None);
-        assert_eq!(compare_fraction_u64(1, 1, 1, 0), None);
-        assert_eq!(check_fraction_threshold(1, 0, CmpOp::Ge, 1, 1), None);
+        assert!(compare_fraction_u64(1, 0, 1, 1).is_none());
+        assert!(compare_fraction_u64(1, 1, 1, 0).is_none());
+        assert!(check_fraction_threshold(1, 0, CmpOp::Ge, 1, 1).is_none());
     }
 
     #[test]
     fn exact_boundary_and_u64_max_no_overflow() {
-        assert_eq!(compare_fraction_u64(4, 5, 80, 100), Some(CmpOrder::Equal));
-        assert_eq!(compare_fraction_u64(79, 100, 4, 5), Some(CmpOrder::Less));
-        assert_eq!(compare_fraction_u64(81, 100, 4, 5), Some(CmpOrder::Greater));
-        assert_eq!(
+        assert!(matches!(
+            compare_fraction_u64(4, 5, 80, 100),
+            Some(CmpOrder::Equal)
+        ));
+        assert!(matches!(
+            compare_fraction_u64(79, 100, 4, 5),
+            Some(CmpOrder::Less)
+        ));
+        assert!(matches!(
+            compare_fraction_u64(81, 100, 4, 5),
+            Some(CmpOrder::Greater)
+        ));
+        assert!(matches!(
             compare_fraction_u64(u64::MAX, u64::MAX, 1, 1),
             Some(CmpOrder::Equal)
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             compare_fraction_u64(u64::MAX - 1, u64::MAX, 1, 1),
             Some(CmpOrder::Less)
-        );
+        ));
         assert_eq!(
             check_fraction_threshold(u64::MAX, 1, CmpOp::Gt, u64::MAX - 1, 1),
             Some(true)
@@ -162,29 +139,32 @@ mod tests {
 
     #[test]
     fn operator_complements_and_len_lex_order() {
-        for order in [CmpOrder::Less, CmpOrder::Equal, CmpOrder::Greater] {
+        for make_order in [|| CmpOrder::Less, || CmpOrder::Equal, || CmpOrder::Greater] {
             assert_eq!(
-                eval_cmp_op(order, CmpOp::Lt),
-                !eval_cmp_op(order, CmpOp::Ge)
+                eval_cmp_op(make_order(), CmpOp::Lt),
+                !eval_cmp_op(make_order(), CmpOp::Ge)
             );
             assert_eq!(
-                eval_cmp_op(order, CmpOp::Le),
-                !eval_cmp_op(order, CmpOp::Gt)
+                eval_cmp_op(make_order(), CmpOp::Le),
+                !eval_cmp_op(make_order(), CmpOp::Gt)
             );
             assert_eq!(
-                eval_cmp_op(order, CmpOp::Eq),
-                !eval_cmp_op(order, CmpOp::Ne)
+                eval_cmp_op(make_order(), CmpOp::Eq),
+                !eval_cmp_op(make_order(), CmpOp::Ne)
             );
         }
-        assert_eq!(
+        assert!(matches!(
             order_from_len_and_lex(2, 3, CmpOrder::Greater),
             CmpOrder::Less
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             order_from_len_and_lex(3, 2, CmpOrder::Less),
             CmpOrder::Greater
-        );
-        assert_eq!(order_from_len_and_lex(3, 3, CmpOrder::Less), CmpOrder::Less);
+        ));
+        assert!(matches!(
+            order_from_len_and_lex(3, 3, CmpOrder::Less),
+            CmpOrder::Less
+        ));
     }
 
     #[test]

@@ -297,9 +297,9 @@
         "quality-core/ratchet.rs",
         "quality-core/replay.rs",
         "quality-core/schema.rs",
-        "verified-kernels/src/comparison.rs",
-        "verified-kernels/src/lib.rs",
-        "verified-kernels/src/verdict.rs"
+        "quality-core/verified-kernels/src/comparison.rs",
+        "quality-core/verified-kernels/src/lib.rs",
+        "quality-core/verified-kernels/src/verdict.rs"
       ]
     },
     "service-adapters": {
@@ -584,7 +584,7 @@
       "sha256": "d45f89de1720fd10a4e4f7b49d0913efd80e97d57f0d2f5f4fc8814596ce5fc3"
     },
     {
-      "path": "verified-kernels/src/lib.rs",
+      "path": "quality-core/verified-kernels/src/lib.rs",
       "reason": "Module declarations only; no executable LLVM mapping. All kernel implementation files remain production-owned and measured.",
       "sha256": "f935f7f3b581cb58a794f28385296f253587423f2de34ddff61dc978fd1b23a2"
     }
@@ -592,7 +592,6 @@
   "source_roots": [
     "src",
     "quality-core",
-    "runtime-protocol/src",
-    "verified-kernels/src"
+    "runtime-protocol/src"
   ]
 }

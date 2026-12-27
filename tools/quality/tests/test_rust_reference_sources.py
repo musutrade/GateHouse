@@ -26,8 +26,7 @@ class SourceRootsTests(unittest.TestCase):
 
     def test_projection_and_extraction_agree_for_all_allowed_roots(self):
         sources = ['process/adapter.rs', '../quality-core/policy.rs',
-                   '../runtime-protocol/src/lib.rs', '../runtime-protocol/src/wire.rs',
-                   '../verified-kernels/src/comparison.rs', '../verified-kernels/src/verdict.rs']
+                   '../runtime-protocol/src/lib.rs', '../runtime-protocol/src/wire.rs']
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             rows = [(reference.source_path(source), tarfile.REGTYPE) for source in sources]

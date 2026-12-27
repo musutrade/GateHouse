@@ -109,9 +109,13 @@ SOURCE_FILES = sorted({"report_history/dashboard.rs", "report_history/dashboard/
     # GH-196: measure the audit path filter on BOTH commits with this additive
     # selection; retain the earlier inventory, analyzer and quality thresholds.
     {"audit/scanner/filter.rs"} |
-    # GH-198: measure waiver enforcement on BOTH commits with this additive
-    # selection; retain the earlier inventory, analyzer and quality thresholds.
-    {"verify/waiver.rs"})
+    # GH-198: measure waiver enforcement and the Lean 4 verified comparison/verdict
+    # kernels on BOTH commits with this additive selection; retain the earlier
+    # inventory, analyzer and quality thresholds.
+    {"verify/waiver.rs",
+     "../quality-core/verified-kernels/src/lib.rs",
+     "../quality-core/verified-kernels/src/comparison.rs",
+     "../quality-core/verified-kernels/src/verdict.rs"})
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()

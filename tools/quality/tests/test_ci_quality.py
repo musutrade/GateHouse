@@ -98,6 +98,8 @@ class RiskScopeTests(unittest.TestCase):
             for path, supported in (
                 ('tools/harness-gate/src/audit/scanner/filter.rs', True),
                 ('tools/harness-gate/src/verify/waiver.rs', True),
+                ('tools/harness-gate/quality-core/verified-kernels/src/comparison.rs', True),
+                ('tools/harness-gate/quality-core/verified-kernels/src/verdict.rs', True),
                 ('tools/harness-gate/src/audit/tests.rs', True),
                 ('tools/harness-gate/src/audit/unknown.rs', False),
                 ('tools/harness-gate/src/audit/tests/unknown.rs', False),

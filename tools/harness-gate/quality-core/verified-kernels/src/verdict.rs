@@ -9,7 +9,6 @@
 //! - Incomplete evidence (`!evidence_complete`) always forces `Fail`.
 
 /// Evaluation outcome of a policy waiver's eligibility.
-#[cfg_attr(not(hax), derive(Debug, Clone, Copy, PartialEq, Eq))]
 pub enum WaiverDecision {
     Valid,
     Revoked,
@@ -19,7 +18,6 @@ pub enum WaiverDecision {
 }
 
 /// Authoritative outcome of a single required verification step.
-#[cfg_attr(not(hax), derive(Debug, Clone, Copy, PartialEq, Eq))]
 pub enum StepOutcome {
     Pass,
     Waived,
@@ -28,7 +26,6 @@ pub enum StepOutcome {
 }
 
 /// Authoritative top-level verification gate verdict.
-#[cfg_attr(not(hax), derive(Debug, Clone, Copy, PartialEq, Eq))]
 pub enum GateVerdict {
     Pass,
     Waived,
@@ -222,60 +219,32 @@ pub fn finalize_gate_verdict(steps_verdict: GateVerdict, evidence_complete: bool
     }
 }
 
-#[cfg(not(hax))]
-impl StepOutcome {
-    /// Returns GateHouse's canonical report status string for a step outcome.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Pass => "PASS",
-            Self::Waived => "WAIVED",
-            Self::Cancelled => "CANCELLED",
-            Self::Fail => "FAIL",
-        }
-    }
-}
-
-#[cfg(not(hax))]
-impl GateVerdict {
-    /// Returns GateHouse's canonical report status string for a gate verdict.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Pass => "PASS",
-            Self::Waived => "WAIVED",
-            Self::Cancelled => "CANCELLED",
-            Self::Fail => "FAIL",
-        }
-    }
-}
-
-#[cfg(all(test, not(hax)))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn waiver_boundary_and_self_approval_checks() {
-        assert_eq!(
+        assert!(matches!(
             evaluate_waiver(false, true, false, 100, 0, 100, 1),
             WaiverDecision::Valid
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             evaluate_waiver(false, true, false, 100, 1, 100, 1),
             WaiverDecision::Expired
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             evaluate_waiver(false, true, true, 90, 0, 100, 0),
             WaiverDecision::SelfApproved
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             evaluate_waiver(true, true, false, 90, 0, 100, 0),
             WaiverDecision::Revoked
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             evaluate_waiver(false, false, false, 90, 0, 100, 0),
             WaiverDecision::ScopeMismatch
-        );
+        ));
     }
 
     #[test]
@@ -293,29 +262,29 @@ mod tests {
 
     #[test]
     fn required_step_and_gate_verdict_fail_closed() {
-        assert_eq!(
+        assert!(matches!(
             evaluate_required_step(true, false, false, true, true, 3, 4, false),
             StepOutcome::Fail
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             evaluate_required_step(true, false, false, true, true, 3, 4, true),
             StepOutcome::Waived
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             evaluate_required_step(true, false, true, false, true, 4, 4, true),
             StepOutcome::Cancelled
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             decide_gate_verdict(false, true, false, false),
             GateVerdict::Fail
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             decide_gate_verdict(true, true, true, false),
             GateVerdict::Waived
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             finalize_gate_verdict(GateVerdict::Pass, false),
             GateVerdict::Fail
-        );
+        ));
     }
 }

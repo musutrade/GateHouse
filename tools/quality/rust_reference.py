@@ -286,13 +286,12 @@ SOURCE_ROOTS = (
     'tools/harness-gate/src/',
     'tools/harness-gate/quality-core/',
     'tools/harness-gate/runtime-protocol/src/',
-    'tools/harness-gate/verified-kernels/src/',
 )
 
 
 def source_path(source):
-    # Only these reviewed sibling roots may escape the primary src root.
-    if source.startswith(('../quality-core/', '../runtime-protocol/src/', '../verified-kernels/src/')):
+    # Only these two reviewed sibling roots may escape the primary src root.
+    if source.startswith(('../quality-core/', '../runtime-protocol/src/')):
         path = 'tools/harness-gate/' + source.removeprefix('../')
     else:
         path = 'tools/harness-gate/src/' + source

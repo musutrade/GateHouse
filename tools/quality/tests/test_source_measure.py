@@ -324,28 +324,39 @@ pub fn plain() {}
                                           *original_point(mapped[2:], edits)),
                                          byte_span(source, original[field]))
 
-    def test_waiver_inventory_and_instrumentation_across_targets(self):
-        path = 'verify/waiver.rs'
-        self.assertIn(path, SOURCE_FILES)
+    def test_waiver_and_verified_kernels_inventory_and_instrumentation_across_targets(self):
         self.assertEqual(SERIES['selection'], 'gh198-verified-kernels/1')
-        source = (ROOT / 'tools/harness-gate/src' / path).read_text(encoding='utf-8')
-        for target in ('x86_64-unknown-linux-gnu', 'aarch64-apple-darwin', 'x86_64-pc-windows-msvc'):
-            with self.subTest(target=target):
-                inventory = self.inventory(source, target)
-                names = {row['name'] for row in inventory['symbols'] if row['kind'] == 'function'}
-                self.assertEqual(names, {'validate_plan_waivers', 'apply', 'scope_matches'})
-                self.assertFalse(any(row['test'] for row in inventory['symbols']))
-                transformed, edits = instrument(source, inventory)
-                reparsed = self.inventory(transformed, target)
-                self.assertEqual([row['kind'] for row in reparsed['symbols']],
-                                 [row['kind'] for row in inventory['symbols']])
-                for original, inserted in zip(inventory['symbols'], reparsed['symbols']):
-                    self.assertEqual(complexity(original['raw']), complexity(inserted['raw']))
-                    for field in ('span', 'body'):
-                        mapped = byte_span(transformed, inserted[field])
-                        self.assertEqual((*original_point(mapped[:2], edits),
-                                          *original_point(mapped[2:], edits)),
-                                         byte_span(source, original[field]))
+        cases = (
+            ('verify/waiver.rs', {'validate_plan_waivers', 'apply', 'scope_matches'}, False),
+            ('../quality-core/verified-kernels/src/comparison.rs',
+             {'eval_cmp_op', 'order_from_len_and_lex', 'compare_fraction_u64',
+              'check_fraction_threshold', 'ratio_within_total'}, True),
+            ('../quality-core/verified-kernels/src/verdict.rs',
+             {'parser_count_meets_minimum', 'evaluate_waiver', 'waiver_is_valid',
+              'can_apply_waiver', 'evaluate_required_step', 'decide_gate_verdict',
+              'combine_step_verdict', 'finalize_gate_verdict'}, True),
+        )
+        for path, expected_names, has_tests in cases:
+            self.assertIn(path, SOURCE_FILES)
+            source = (ROOT / 'tools/harness-gate/src' / path).read_text(encoding='utf-8')
+            for target in ('x86_64-unknown-linux-gnu', 'aarch64-apple-darwin', 'x86_64-pc-windows-msvc'):
+                with self.subTest(path=path, target=target):
+                    inventory = self.inventory(source, target)
+                    prod = [row for row in inventory['symbols'] if not row['test']]
+                    names = {row['name'] for row in prod if row['kind'] == 'function'}
+                    self.assertEqual(names, expected_names)
+                    self.assertEqual(bool(inventory['excluded']), has_tests)
+                    transformed, edits = instrument(source, inventory)
+                    reparsed = self.inventory(transformed, target)
+                    self.assertEqual([row['kind'] for row in reparsed['symbols']],
+                                     [row['kind'] for row in inventory['symbols']])
+                    for original, inserted in zip(inventory['symbols'], reparsed['symbols']):
+                        self.assertEqual(complexity(original['raw']), complexity(inserted['raw']))
+                        for field in ('span', 'body'):
+                            mapped = byte_span(transformed, inserted[field])
+                            self.assertEqual((*original_point(mapped[:2], edits),
+                                              *original_point(mapped[2:], edits)),
+                                             byte_span(source, original[field]))
 
     def test_scope_detection_inventory_and_instrumentation(self):
         path = 'scope/detection.rs'

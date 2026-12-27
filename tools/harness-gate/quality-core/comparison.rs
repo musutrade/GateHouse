@@ -70,6 +70,26 @@ pub(super) fn validate(v: &Value) -> Result<()> {
     Ok(())
 }
 
+fn parse_cmp_op(operator: &str) -> Option<CmpOp> {
+    match operator {
+        "lt" => Some(CmpOp::Lt),
+        "le" => Some(CmpOp::Le),
+        "eq" => Some(CmpOp::Eq),
+        "ne" => Some(CmpOp::Ne),
+        "ge" => Some(CmpOp::Ge),
+        "gt" => Some(CmpOp::Gt),
+        _ => None,
+    }
+}
+
+fn cmp_order_from_std(order: std::cmp::Ordering) -> CmpOrder {
+    match order {
+        std::cmp::Ordering::Less => CmpOrder::Less,
+        std::cmp::Ordering::Equal => CmpOrder::Equal,
+        std::cmp::Ordering::Greater => CmpOrder::Greater,
+    }
+}
+
 pub fn compare(observed: &Value, operator: &str, limit: &Value) -> Result<bool> {
     validate(observed)?;
     validate(limit)?;
@@ -80,7 +100,7 @@ pub fn compare(observed: &Value, operator: &str, limit: &Value) -> Result<bool> 
     if observed["type"] == "boolean" {
         require(matches!(operator, "eq" | "ne"), "boolean requires eq or ne")?;
     }
-    let op = CmpOp::parse(operator).ok_or_else(|| error("unknown comparison operator"))?;
+    let op = parse_cmp_op(operator).ok_or_else(|| error("unknown comparison operator"))?;
     let (a, b) = fraction(observed);
     let (c, d) = fraction(limit);
     if let (Ok(obs_num), Ok(obs_den), Ok(lim_num), Ok(lim_den)) = (
@@ -97,7 +117,7 @@ pub fn compare(observed: &Value, operator: &str, limit: &Value) -> Result<bool> 
     let order = order_from_len_and_lex(
         left.len() as u64,
         right.len() as u64,
-        CmpOrder::from_std(left.cmp(&right)),
+        cmp_order_from_std(left.cmp(&right)),
     );
     Ok(eval_cmp_op(order, op))
 }
