@@ -465,7 +465,8 @@ def _stage_legacy_cargo_test_binary(crate: Path, nextest_argv: list[str],
     clean_argv = ['cargo', 'llvm-cov', 'clean', '--workspace',
                   '--manifest-path', str(crate / 'Cargo.toml')]
     subprocess.run(clean_argv, cwd=ROOT, env=env, check=True)
-    subprocess.run([*nextest_argv, '--no-clean', '--no-run'],
+    # --no-run implies --no-clean in cargo-llvm-cov and rejects explicit --no-clean.
+    subprocess.run([*nextest_argv, '--no-run'],
                    cwd=ROOT, env=env, check=True)
     effective_env = os.environ if env is None else env
     base_target = Path(effective_env.get('CARGO_TARGET_DIR') or (ROOT / 'target'))
@@ -1461,9 +1462,10 @@ class Collector:
         cargo_manifest = str(crate / 'Cargo.toml')
         nextest = ['cargo', 'llvm-cov', 'nextest', '--workspace', '--locked', *features,
                    '--manifest-path', cargo_manifest, '--target', target]
-        staged = _stage_legacy_cargo_test_binary(crate, nextest, target, env)
-        no_clean = ['--no-clean'] if staged else []
-        partition = [*nextest, *no_clean, '--partition', f'hash:{shard}/{partitions}', '--no-report']
+        # --no-report already implies --no-clean in cargo-llvm-cov, so staged
+        # binaries survive into both partition and extra_tests runs.
+        _stage_legacy_cargo_test_binary(crate, nextest, target, env)
+        partition = [*nextest, '--partition', f'hash:{shard}/{partitions}', '--no-report']
         if excluded_tests:
             partition.extend(['-E', f'not ({excluded_tests})'])
         self.command(f'{side}-coverage-{shard}', partition, env=env)
@@ -1471,7 +1473,7 @@ class Collector:
         if extra_tests:
             self.command(
                 f'{side}-coverage-extra-{shard}',
-                [*nextest, *no_clean, '--no-report', '-E', extra_tests], env=env
+                [*nextest, '--no-report', '-E', extra_tests], env=env
             )
 
         # Generate one report after both invocations so all retained profiles
