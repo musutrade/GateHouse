@@ -22,12 +22,15 @@ pub(crate) fn resolve_repo_path(
         bail!("{label} may not escape the repository: {}", path.display());
     }
 
+    let canonical_root = root
+        .canonicalize()
+        .with_context(|| format!("resolve repository root {}", root.display()))?;
     let candidate = root.join(path);
     if fs::symlink_metadata(&candidate).is_ok() {
         let resolved = candidate
             .canonicalize()
             .with_context(|| format!("resolve {label} {}", candidate.display()))?;
-        if !resolved.starts_with(root) {
+        if !resolved.starts_with(&canonical_root) {
             bail!("{label} escapes the repository: {}", candidate.display());
         }
         return Ok(resolved);
@@ -45,8 +48,8 @@ pub(crate) fn resolve_repo_path(
     let resolved_ancestor = ancestor
         .canonicalize()
         .with_context(|| format!("resolve {label} parent {}", ancestor.display()))?;
-    if !resolved_ancestor.starts_with(root) {
+    if !resolved_ancestor.starts_with(&canonical_root) {
         bail!("{label} escapes the repository: {}", candidate.display());
     }
-    Ok(candidate)
+    Ok(canonical_root.join(path))
 }

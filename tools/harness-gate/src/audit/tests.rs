@@ -1072,3 +1072,61 @@ fn dependency_graph_source_digest_cache_reuses_metadata_and_enforces_size_limit(
         "{smaller_limit_err:#}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn noncanonical_symlink_repo_root_accepts_inside_paths_and_rejects_escape() {
+    use std::os::unix::fs::symlink;
+
+    // Simulate macOS /var -> /private/var or Windows 8.3 short paths by passing a
+    // symlink alias as repository root while keeping outside-repo symlink escape blocked.
+    let real_root = TestDir::new("noncanonical-real");
+    let alias_holder = TestDir::new("noncanonical-alias");
+    let outside = TestDir::new("noncanonical-outside");
+    let alias_root = alias_holder.0.join("repo-alias");
+    symlink(&*real_root.0, &alias_root).expect("create repo root symlink alias");
+
+    let pages = real_root.child("pages");
+    fs::write(pages.join("page.ts"), "export const ok = 1;\n").expect("write page");
+    fs::write(real_root.0.join("Cargo.lock"), b"version = 3\n").expect("write Cargo.lock");
+    fs::write(outside.0.join("secret.txt"), b"outside").expect("write outside file");
+    symlink(
+        outside.0.join("secret.txt"),
+        real_root.0.join("escape.lock"),
+    )
+    .expect("create escaping symlink");
+
+    let config = Config {
+        version: AUDIT_CONFIG_VERSION,
+        engine: configured_audit().engine,
+        paths: PathsConfig::default(),
+        hard_rules: Vec::new(),
+        arch_rules: vec![ArchRule {
+            name: "component-rule".into(),
+            layer: "component".into(),
+            paths: vec!["pages".into()],
+            extensions: vec!["ts".into()],
+            forbidden_patterns: vec!["HttpClient".into()],
+            allowed_patterns: Vec::new(),
+            suggestion: "use service".into(),
+            exclude_patterns: Vec::new(),
+            allowlist: Vec::new(),
+        }],
+        dependency_rules: Vec::new(),
+    };
+    validate_audit_config(&alias_root, &config)
+        .expect("non-canonical root alias must validate inside paths");
+
+    let (_len, first, second, _limit_err) =
+        super::graph::exercise_source_digest_cache_for_test(&alias_root, "Cargo.lock")
+            .expect("non-canonical root alias must hash inside source inputs");
+    assert_eq!(first, second);
+
+    let escape_err =
+        super::graph::exercise_source_digest_cache_for_test(&alias_root, "escape.lock")
+            .expect_err("symlink pointing outside repo must still fail closed");
+    assert!(
+        escape_err.to_string().contains("escapes the repository"),
+        "{escape_err:#}"
+    );
+}

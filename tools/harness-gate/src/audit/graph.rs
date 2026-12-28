@@ -231,7 +231,10 @@ fn is_wildcard_token(value: &str) -> bool {
 }
 
 fn path_hits_exclude(project_root: &Path, relative: &str, exclude_dirs: &[PathBuf]) -> bool {
-    let candidate = project_root.join(relative);
+    let base = project_root
+        .canonicalize()
+        .unwrap_or_else(|_| project_root.to_path_buf());
+    let candidate = base.join(relative);
     exclude_dirs.iter().any(|dir| candidate.starts_with(dir))
 }
 

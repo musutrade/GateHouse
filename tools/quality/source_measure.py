@@ -138,7 +138,8 @@ SOURCE_FILES = sorted({"report_history/dashboard.rs", "report_history/dashboard/
      "audit/config.rs",
      "audit/graph.rs",
      "audit/mod.rs",
-     "audit/report.rs"})
+     "audit/report.rs",
+     "project/paths.rs"})
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()

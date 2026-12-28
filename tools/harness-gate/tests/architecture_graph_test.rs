@@ -135,6 +135,7 @@ timeout_secs = 20
             ".harness-gate/secrets.toml",
             include_str!("../presets/default.secrets.toml"),
         );
+        ctx.write_file(".harness-gate/.gitignore", "reports/\n");
         Self {
             ctx,
             graph_rel: ".harness-gate/dependency-graph.json".into(),
@@ -275,6 +276,7 @@ to = "domain"
         for args in [
             vec!["config", "user.name", "Test"],
             vec!["config", "user.email", "test@example.com"],
+            vec!["config", "core.autocrlf", "false"],
             vec!["add", "."],
             vec!["commit", "-q", "-m", "initial"],
         ] {
@@ -1105,7 +1107,10 @@ to = "domain"
     );
 
     // Unchanged inputs/graph/pin + real producer timeout (exit 124): chain aborts, consumer never starts.
-    let chain_timeout = run_controlled_chain("timeout 0.05 sleep 1");
+    // Use POSIX sh background-process watchdog instead of GNU `timeout` (absent by default on macOS).
+    let chain_timeout = run_controlled_chain(
+        "sleep 5 & pid=$!; sleep 0.1; if kill -0 \"$pid\" 2>/dev/null; then kill \"$pid\" 2>/dev/null || true; wait \"$pid\" 2>/dev/null || true; exit 124; fi; wait \"$pid\"",
+    );
     assert_eq!(chain_timeout.status.code(), Some(124));
     assert!(
         !consumer_sentinel.exists(),
