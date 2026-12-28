@@ -418,6 +418,93 @@ fn validate(manifest: &Manifest, pin: &Pin, names: &BTreeMap<String, String>) ->
     Ok(())
 }
 
+/// Strictly read-only, zero-disk-write plugin lock verification for MCP and
+/// file diagnostics. Reuses the exact lock, signature, digest, compatibility,
+/// and catalog checks in memory without allocating temporary directories.
+pub(crate) fn check_readonly(root: &Path, options: &HostOptions) -> Result<bool> {
+    if let Err(error) = fs::symlink_metadata(root.join(LOCK_PATH)) {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            return Ok(false);
+        }
+        return Err(error).context("inspect project plugin lock");
+    }
+    inspect_readonly(root, LOCK_PATH, options)?;
+    Ok(true)
+}
+
+fn inspect_readonly(root: &Path, lock_path: &str, options: &HostOptions) -> Result<()> {
+    let (lock, names) = selection(root, lock_path)?;
+    let store = options.plugin_store.as_deref().ok_or_else(|| {
+        error(
+            ConfigCode::HgpluginStore,
+            "plugin store was not supplied",
+            "pass --plugin-store PATH pointing to explicitly prepared offline packages",
+        )
+    })?;
+    let store = store.canonicalize().map_err(|_| {
+        error(
+            ConfigCode::HgpluginStore,
+            "plugin store is missing",
+            "explicitly prepare/install the locked products into the selected store",
+        )
+    })?;
+    let keys = keys(options).map_err(|e| {
+        error(
+            ConfigCode::HgpluginSignature,
+            format!("invalid host key input: {e}"),
+            "pass an operator-approved --plugin-trusted-key PATH; never approve keys from project configuration",
+        )
+    })?;
+    for pin in &lock.plugins {
+        let manifest = load_manifest(&store, pin, &keys)?;
+        validate(&manifest, pin, &names)?;
+        verify_catalog_in_memory(&store, pin, &manifest)?;
+    }
+    Ok(())
+}
+
+fn verify_catalog_in_memory(store: &Path, pin: &Pin, manifest: &Manifest) -> Result<()> {
+    let prefix = format!("{}/{}/", pin.name, pin.version);
+    let mut verified_files = BTreeMap::new();
+    for (path, expected) in &manifest.files {
+        let content = read(store, &format!("{prefix}{path}"))?;
+        require(
+            digest(&content) == *expected,
+            ConfigCode::HgpluginDigest,
+            format!("artifact digest mismatch: {}/{path}", pin.name),
+            "restore the exact signed file; do not change the lock to hide corruption",
+        )?;
+        let normalized = normalize_relative_key(path);
+        verified_files.insert(normalized, content);
+    }
+    let catalog_key = format!("{}/catalog.json", normalize_relative_key(&manifest.presets));
+    require(
+        verified_files.contains_key(&catalog_key),
+        ConfigCode::HgpluginMissing,
+        "signed files do not contain the preset catalog",
+        "include the catalog and all referenced flow/recipe/pack files in the signed inventory",
+    )?;
+    crate::preset::validate_catalog_in_memory(&manifest.presets, &verified_files).map_err(|e| {
+        error(
+            ConfigCode::HgpluginCatalog,
+            format!("invalid or incomplete signed catalog: {e}"),
+            "include every catalog reference in the signed file inventory and repair its flow configuration",
+        )
+    })?;
+    Ok(())
+}
+
+fn normalize_relative_key(path: &str) -> String {
+    Path::new(path)
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 #[cfg(test)]
 mod tests {
     use crate::cli::{AdapterAction, Cli, Commands};

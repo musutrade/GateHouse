@@ -1,4 +1,7 @@
+mod agent_guidance;
 mod commands;
+mod diagnose;
+mod mcp;
 mod output;
 mod plan;
 pub(crate) mod quality;
@@ -103,6 +106,15 @@ fn run_standalone_report_or_explain(cli: &Cli) -> Option<Result<bool, CliError>>
             code, search, json, ..
         } => Some(run_explain(code.as_deref(), search.as_deref(), *json)),
         Commands::Findings { action } => Some(crate::findings::run(action).map_err(Into::into)),
+        Commands::Mcp => Some(mcp::run(cli)),
+        Commands::AgentGuidance { target, dry_run } => {
+            Some(agent_guidance::run(cli, *target, *dry_run))
+        }
+        Commands::Diagnose {
+            files,
+            profile,
+            json,
+        } => Some(diagnose::run(cli, files, profile.as_deref(), *json)),
         _ => None,
     }
 }
@@ -136,6 +148,7 @@ fn run_standalone_config_or_init(cli: &Cli) -> Option<Result<bool, CliError>> {
             interactive,
             project_name,
             preset,
+            execution_only,
             force,
             plugin,
         } => Some(run_init_dispatch(
@@ -145,6 +158,7 @@ fn run_standalone_config_or_init(cli: &Cli) -> Option<Result<bool, CliError>> {
             plugin.as_deref(),
             *interactive,
             project_name.as_deref(),
+            *execution_only,
         )),
         Commands::Presets => Some(run_presets(cli.presets_dir.clone())),
         Commands::Schema {
@@ -268,13 +282,21 @@ fn run_init(
     force: bool,
     plugin: Option<&str>,
     project_name: Option<&str>,
+    execution_only: bool,
 ) -> Result<bool, CliError> {
     let root = standalone_root(cli)?;
     let prepared = crate::plugins::check(&root, &cli.plugins)?;
     if let Some(name) = plugin {
         let prepared = prepared.as_ref().context("HGPLUGIN-LOCK: init --plugin requires .harness-gate/plugins.lock.json; explicitly prepare and lock the product first")?;
         let catalog = prepared.catalogs.get(name).context("HGPLUGIN-SELECTION: selected plugin is absent from lock; review and explicitly add the exact pin")?;
-        crate::preset::init_named(&root, preset, force, Some(catalog), project_name)?;
+        crate::preset::init_with_options(
+            &root,
+            preset,
+            force,
+            Some(catalog),
+            project_name,
+            execution_only,
+        )?;
         return Ok(true);
     }
     if prepared.is_some() && preset != "generic" {
@@ -288,9 +310,16 @@ fn run_init(
         .clone()
         .or_else(|| std::env::var_os("HARNESS_GATE_PRESETS_DIR").map(std::path::PathBuf::from));
     if let Some(directory) = directory {
-        crate::preset::init_named(&root, preset, force, Some(&directory), project_name)?;
+        crate::preset::init_with_options(
+            &root,
+            preset,
+            force,
+            Some(&directory),
+            project_name,
+            execution_only,
+        )?;
     } else {
-        crate::preset::init_named(&root, preset, force, None, project_name)?;
+        crate::preset::init_with_options(&root, preset, force, None, project_name, execution_only)?;
     }
     Ok(true)
 }
@@ -302,11 +331,12 @@ fn run_init_dispatch(
     plugin: Option<&str>,
     interactive: bool,
     project_name: Option<&str>,
+    execution_only: bool,
 ) -> Result<bool, CliError> {
     if interactive {
-        run_init_interactive(cli, force, plugin, project_name)
+        run_init_interactive(cli, force, plugin, project_name, execution_only)
     } else {
-        run_init(cli, preset, force, plugin, project_name)
+        run_init(cli, preset, force, plugin, project_name, execution_only)
     }
 }
 
@@ -317,6 +347,7 @@ fn run_init_interactive(
     force: bool,
     plugin: Option<&str>,
     project_name: Option<&str>,
+    execution_only: bool,
 ) -> Result<bool, CliError> {
     let root = standalone_root(cli)?;
     let prepared = crate::plugins::check(&root, &cli.plugins)?;
@@ -344,13 +375,20 @@ fn run_init_interactive(
             directory
         }
     };
-    match crate::preset::interactive(&root, force, catalog.as_deref(), project_name)? {
+    match crate::preset::interactive(
+        &root,
+        force,
+        catalog.as_deref(),
+        project_name,
+        execution_only,
+    )? {
         Some(selection) => run_init(
             cli,
             &selection.preset,
             force,
             plugin,
             Some(&selection.project_name),
+            execution_only,
         ),
         None => Ok(false),
     }

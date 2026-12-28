@@ -217,19 +217,45 @@ harness-gate --version
 harness-gate presets --presets-dir /path/to/GateProbes/presets
 ```
 
-Initialize in an existing Git project (run `git init` first for a new directory):
+### Step 1: Execution-only quick start (flow-only; no quality result)
+
+Start in an existing Git project (run `git init` first for a new directory) with either
+built-in `generic` (Git whitespace check + mandatory secret scan and architecture audit;
+no language toolchain) or a reviewed external preset with `--execution-only` (generates
+only `flow.toml`, `audit.toml`, `secrets.toml`, and `.gitignore`; omits `quality.toml`,
+packs, and `QUALITY.md`):
 
 ```bash
-harness-gate --project-root /path/to/new-project init --preset rust-api --presets-dir /path/to/GateProbes/presets
+# Built-in generic (Git whitespace + mandatory built-in gates only)
+harness-gate --project-root /path/to/new-project init --preset generic
+
+# Or an external ecosystem preset in execution-only (flow-only) mode:
+harness-gate --project-root /path/to/new-project init --preset rust-api --presets-dir /path/to/GateProbes/presets --execution-only
+
+harness-gate --project-root /path/to/new-project config check
+harness-gate --project-root /path/to/new-project verify --plan --all
+harness-gate --project-root /path/to/new-project verify --all
 ```
+
+Flow-only runs have no quality result (`machine-result/v1` omits `quality`;
+`verification-result-summary/v1` reports `quality.enabled = false` and
+`full_quality_status = "not_configured"`) and **never** establish certified quality PASS.
+`init --execution-only` refuses to run on a project that already has `.harness-gate/quality.toml`
+(even with `--force`), and locked plugins still verify every signed digest.
 
 Invalid interactive preset selections or project names can be corrected at the same
 prompt. Input errors or oversized responses stop initialization; no project files
 change before final confirmation. Noninteractive validation still fails directly.
 
-### Validate configuration and provision quality inputs
+### Step 2: Enable trusted quality gates (full preset + host-provisioned inputs)
+
+When ready to enforce certified quality policy (`quality.toml`, policy/capability packs,
+trusted collector state, signed requests and keys), initialize a full reference preset
+(do not blindly run `--force` on an existing project; review and migrate explicitly per
+[quality presets and migration](docs/quality-presets.md)):
 
 ```bash
+harness-gate --project-root /path/to/new-project init --preset rust-api --presets-dir /path/to/GateProbes/presets
 harness-gate --project-root /path/to/new-project config check
 harness-gate --project-root /path/to/new-project doctor
 # Review generated QUALITY.md; provision trusted state, signed requests and keys.
@@ -287,8 +313,11 @@ Presets are starting points, not runtime branches. After initialization is compl
 | Command                                                      | Purpose                                   |
 | ------------------------------------------------------------ | ----------------------------------------- |
 | `harness-gate presets`                                       | List generic and the explicitly selected external catalog             |
-| `harness-gate init --preset <name>`                          | Generate execution configuration and reference quality packs |
-| `harness-gate init --interactive`                           | Select an available preset by number and confirm initialization |
+| `harness-gate init --preset <name> [--execution-only]`       | Generate execution configuration (and reference quality packs unless `--execution-only`) |
+| `harness-gate init --interactive [--execution-only]`         | Select an available preset by number and confirm initialization |
+| `harness-gate mcp`                                           | Strictly read-only MCP stdio server (5 query tools; zero writes, subprocesses, or nonces) |
+| `harness-gate agent-guidance --target AGENTS.md\|CLAUDE.md`  | Preview and interactively write a managed Agent guardrail block (`--dry-run` previews only) |
+| `harness-gate diagnose --file <rel-path> --json`             | Non-authoritative partial file-level diagnostic (`file-diagnostic/v1`; never replaces CI) |
 | `harness-gate doctor [--strict] [--json]`                    | Execute environment checks declared in config |
 | `harness-gate cleanup [--dry-run] [--json]`                 | Inspect or reclaim stale resource leases  |
 | `harness-gate scope [--staged\|--base REF\|--all] [--json]`  | List changes and selected components      |

@@ -201,15 +201,30 @@ harness-gate --version
 harness-gate presets --presets-dir /path/to/GateProbes/presets
 ```
 
-在已有 Git 项目中初始化（新目录先运行 `git init`）：
+### 第一步：纯执行快速上手（flow-only；无质量结果）
+
+在已有 Git 项目中初始化（新目录先运行 `git init`）：可先用内置 `generic`（仅含 Git 空白检查与必选内建门禁，不承诺语言工具链），或用审阅过的外部预设加 `--execution-only`（仅生成 `flow.toml`、`audit.toml`、`secrets.toml` 与 `.gitignore`，省略 `quality.toml`、packs 与 `QUALITY.md`）：
+
+```bash
+# 内置 generic（仅 Git 检查与必选内建门禁）
+harness-gate --project-root /path/to/new-project init --preset generic
+
+# 或外部生态预设的纯执行模式（flow-only）：
+harness-gate --project-root /path/to/new-project init --preset rust-api --presets-dir /path/to/GateProbes/presets --execution-only
+
+harness-gate --project-root /path/to/new-project config check
+harness-gate --project-root /path/to/new-project verify --plan --all
+harness-gate --project-root /path/to/new-project verify --all
+```
+
+flow-only 运行没有质量结果（`machine-result/v1` 省略 `quality`；`verification-result-summary/v1` 输出 `quality.enabled = false` 与 `full_quality_status = "not_configured"`），**严禁**冒充已认证的质量 PASS。若项目已存在 `.harness-gate/quality.toml`，显式 `--execution-only`（即使带 `--force`）也会拒绝并保留原件；锁定插件的签名与摘要校验仍完整执行。
+
+### 第二步：启用可信质量门禁（完整预设 + 宿主可信输入）
+
+需要启用质量策略（`quality.toml`、策略 pack、可信 state、签名请求与密钥）时，使用完整参考预设并按生成的 `QUALITY.md` 准备宿主输入（升级已有项目不可盲目使用 `--force`，详见[质量预设与迁移](docs/quality-presets.md)）：
 
 ```bash
 harness-gate --project-root /path/to/new-project init --preset rust-api --presets-dir /path/to/GateProbes/presets
-```
-
-### 检查配置并准备质量输入
-
-```bash
 harness-gate --project-root /path/to/new-project config check
 harness-gate --project-root /path/to/new-project doctor
 # 阅读生成的 QUALITY.md；由可信 host 配置 state、签名请求和密钥。
@@ -259,7 +274,10 @@ Core 构建；已发布的 0.4.8 仍使用旧版内置预设。
 | 命令                                                         | 用途                                  |
 | ------------------------------------------------------------ | ------------------------------------- |
 | `harness-gate presets`                                       | 列出 generic 及显式指定目录中的生态预设                      |
-| `harness-gate init --preset <name>`                          | 生成执行配置及参考质量 pack；generic 仅生成执行配置 |
+| `harness-gate init --preset <name> [--execution-only]`       | 生成执行配置（默认附带参考质量 pack；`--execution-only` 仅生成执行层配置） |
+| `harness-gate mcp`                                           | 严格无副作用只读 MCP stdio 服务（5 项只读查询工具，零写盘/零子进程/零 nonce 消费） |
+| `harness-gate agent-guidance --target AGENTS.md\|CLAUDE.md`  | 预览并交互式写入受管 Agent 守则块（`--dry-run` 仅预览不写入） |
+| `harness-gate diagnose --file <rel-path> --json`             | 独立非权威文件级局部诊断（`file-diagnostic/v1`，严禁替代正式 CI） |
 | `harness-gate doctor [--strict] [--json]`                    | 执行配置声明的环境检查                |
 | `harness-gate cleanup [--dry-run] [--json]`                 | 检查或回收过期的 Harness-Gate 资源租约 |
 | `harness-gate scope [--staged\|--base REF\|--all] [--json]`  | 列出变更和选择的 components           |

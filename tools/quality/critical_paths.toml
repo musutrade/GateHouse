@@ -483,14 +483,14 @@ path = "src/plugins.rs"
 symbol = "verify_payload"
 start = 310
 end = 324
-sha256 = "ee274fd1e4570012f898488d14160ce2bfc018df96998f84af5bec677d34abe9"
+sha256 = "71357fd94409df0bc8d221569cea7df296daa0d8cf7f6f086565660a42972fc3"
 
 [paths.test_source]
 path = "tests/plugin_lock_test.rs"
 symbol = "invalid_signature_blocks_execution"
 start = 351
 end = 374
-sha256 = "28e33e552b20df2e79bde074090d86a8d840ffa1663b576ef83ccc48ccfe3ce5"
+sha256 = "a93d144ad392dd51ea0f6a966c1ffca3f8b26b409930a0b5b46f3bffdd32444f"
 
 [[paths.probes]]
 line = 322

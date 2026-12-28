@@ -481,3 +481,132 @@ fn signed_v1_plugin_cannot_smuggle_a_v2_catalog() {
     );
     assert!(!fixture.root().join(".harness-gate/flow.toml").exists());
 }
+
+#[test]
+fn locked_plugin_with_recipe_and_pack_supports_execution_only_without_skipping_digest_checks() {
+    let compat = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/preset-compat");
+    let flow = fs::read(compat.join("rust-api.flow.toml")).unwrap();
+    let recipe = fs::read(compat.join("rust-api.packs.json")).unwrap();
+    let pack = fs::read(compat.join("packs/rust.json")).unwrap();
+    let catalog = br#"{"schema":"harness-preset-catalog/v1","presets":{"rust-api":{"description":"Locked Rust API","flow":"rust-api.flow.toml","recipe":"rust-api.packs.json"}},"packs":{"rust":"packs/rust.json"}}"#;
+
+    let build_fixture = || {
+        let temp = tempfile::tempdir().unwrap();
+        let key = SigningKey::from_bytes(&[55; 32]);
+        let manifest = json!({
+            "schema": "harness-plugin/v1",
+            "name": "locked-rust",
+            "version": "1.0.0",
+            "source": "https://example.invalid/locked-rust",
+            "core_versions": [env!("CARGO_PKG_VERSION")],
+            "protocol": "harness-preset-catalog/v1",
+            "platforms": [format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)],
+            "presets": "presets",
+            "programs": ["git"],
+            "dependencies": {},
+            "files": {
+                "presets/catalog.json": hash(catalog),
+                "presets/rust-api.flow.toml": hash(&flow),
+                "presets/rust-api.packs.json": hash(&recipe),
+                "presets/packs/rust.json": hash(&pack),
+            }
+        });
+        let pkg = temp.path().join("store/locked-rust/1.0.0/presets");
+        write(&pkg.join("catalog.json"), catalog);
+        write(&pkg.join("rust-api.flow.toml"), &flow);
+        write(&pkg.join("rust-api.packs.json"), &recipe);
+        write(&pkg.join("packs/rust.json"), &pack);
+        write(
+            &temp.path().join("operator.json"),
+            serde_json::to_vec(&json!({
+                "key_id": "operator",
+                "public_key": BASE64.encode(key.verifying_key().as_bytes())
+            }))
+            .unwrap(),
+        );
+        let lock = json!({
+            "schema": "harness-plugin-lock/v1",
+            "plugins": [{
+                "name": "locked-rust",
+                "version": "1.0.0",
+                "source": "https://example.invalid/locked-rust",
+                "manifest_sha256": "",
+                "signer": "operator"
+            }]
+        });
+        let mut f = Fixture {
+            temp,
+            key,
+            manifest,
+            lock,
+        };
+        let bytes = serde_json::to_vec(&f.manifest).unwrap();
+        f.lock["plugins"][0]["manifest_sha256"] = json!(hash(&bytes));
+        let payload = [b"harness-gate/plugin-manifest/v1\0".as_slice(), &bytes].concat();
+        let sig = f.key.sign(&payload);
+        write(
+            &f.temp.path().join("store/locked-rust/1.0.0/plugin.json"),
+            bytes,
+        );
+        write(
+            &f.temp.path().join("store/locked-rust/1.0.0/plugin.sig"),
+            serde_json::to_vec(
+                &json!({"key_id":"operator","signature":BASE64.encode(sig.to_bytes())}),
+            )
+            .unwrap(),
+        );
+        f.save_lock();
+        f
+    };
+
+    // 1. Default init writes flow + quality.toml + QUALITY.md + packs.
+    let full = build_fixture();
+    success(&full.run(&["init", "--plugin", "locked-rust", "--preset", "rust-api"]));
+    assert!(full.root().join(".harness-gate/quality.toml").is_file());
+    assert!(full.root().join(".harness-gate/QUALITY.md").is_file());
+
+    // 2. --execution-only writes ONLY the 4 execution files and passes config check & plan.
+    let exec_only = build_fixture();
+    success(&exec_only.run(&[
+        "init",
+        "--plugin",
+        "locked-rust",
+        "--preset",
+        "rust-api",
+        "--execution-only",
+    ]));
+    assert!(exec_only.root().join(".harness-gate/flow.toml").is_file());
+    assert!(exec_only.root().join(".harness-gate/audit.toml").is_file());
+    assert!(exec_only
+        .root()
+        .join(".harness-gate/secrets.toml")
+        .is_file());
+    assert!(exec_only.root().join(".harness-gate/.gitignore").is_file());
+    assert!(!exec_only.root().join(".harness-gate/quality.toml").exists());
+    assert!(!exec_only.root().join(".harness-gate/QUALITY.md").exists());
+    assert!(!exec_only.root().join(".harness-gate/packs").exists());
+    success(&exec_only.run(&["config", "check"]));
+    success(&exec_only.run(&["verify", "--plan", "--all", "--json"]));
+
+    // 3. Tampering with the signed recipe STILL fails HGPLUGIN-DIGEST even under --execution-only!
+    let tampered = build_fixture();
+    write(
+        &tampered
+            .temp
+            .path()
+            .join("store/locked-rust/1.0.0/presets/rust-api.packs.json"),
+        b"tampered-recipe",
+    );
+    failure(
+        &tampered.run(&[
+            "init",
+            "--plugin",
+            "locked-rust",
+            "--preset",
+            "rust-api",
+            "--execution-only",
+        ]),
+        "HGPLUGIN-DIGEST",
+    );
+    assert!(!tampered.root().join(".harness-gate/flow.toml").exists());
+}

@@ -56,6 +56,9 @@ harness-gate --plugin-store /host/plugins --plugin-trusted-key /host/operator.js
   plugins --lock /project/.harness-gate/plugins.lock.json --json
 harness-gate --project-root /project --plugin-store /host/plugins \
   --plugin-trusted-key /host/operator.json init --plugin publisher-defined --preset preset-name
+# Or omit quality.toml/packs for flow-only execution (signed recipe/pack digests are still verified):
+harness-gate --project-root /project --plugin-store /host/plugins \
+  --plugin-trusted-key /host/operator.json init --plugin publisher-defined --preset preset-name --execution-only
 harness-gate --project-root /project --plugin-store /host/plugins \
   --plugin-trusted-key /host/operator.json config check --format json
 harness-gate --project-root /project --plugin-store /host/plugins \

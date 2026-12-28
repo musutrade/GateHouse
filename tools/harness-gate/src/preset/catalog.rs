@@ -46,7 +46,7 @@ fn identifier(value: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-fn read(root: &Path, relative: &str) -> Result<String> {
+fn validate_relative_path(relative: &str) -> Result<()> {
     ensure!(
         !relative.is_empty()
             && !relative.contains(['\\', ':'])
@@ -55,6 +55,11 @@ fn read(root: &Path, relative: &str) -> Result<String> {
                 .all(|part| matches!(part, Component::Normal(_))),
         "preset file must be a relative path inside the catalog: {relative}"
     );
+    Ok(())
+}
+
+fn read(root: &Path, relative: &str) -> Result<String> {
+    validate_relative_path(relative)?;
     let mut path = root.to_path_buf();
     for part in Path::new(relative).components() {
         path.push(part);
@@ -78,12 +83,8 @@ fn read(root: &Path, relative: &str) -> Result<String> {
     Ok(source)
 }
 
-fn load(directory: &Path) -> Result<(std::path::PathBuf, Catalog)> {
-    let root = directory
-        .canonicalize()
-        .context("resolve external presets directory")?;
-    let source = read(&root, "catalog.json").context("read external preset catalog")?;
-    let value = harness_gate::quality::parse(&source)?;
+fn decode_catalog(source: &str) -> Result<Catalog> {
+    let value = harness_gate::quality::parse(source)?;
     validate_detection_metadata(&value)?;
     let catalog: Catalog =
         serde_json::from_value(value).context("decode external preset catalog")?;
@@ -112,6 +113,15 @@ fn load(directory: &Path) -> Result<(std::path::PathBuf, Catalog)> {
         catalog.packs.keys().all(|name| identifier(name)),
         "invalid pack name"
     );
+    Ok(catalog)
+}
+
+fn load(directory: &Path) -> Result<(std::path::PathBuf, Catalog)> {
+    let root = directory
+        .canonicalize()
+        .context("resolve external presets directory")?;
+    let source = read(&root, "catalog.json").context("read external preset catalog")?;
+    let catalog = decode_catalog(&source)?;
     Ok((root, catalog))
 }
 
@@ -141,6 +151,55 @@ pub(crate) fn validate(directory: &Path) -> Result<()> {
         read(&root, pack)?;
     }
     Ok(())
+}
+
+/// Validate every reference against an in-memory verified file map (zero disk writes).
+pub(crate) fn validate_in_memory(
+    presets_prefix: &str,
+    files: &BTreeMap<String, Vec<u8>>,
+) -> Result<()> {
+    let read_entry = |relative: &str| -> Result<&str> {
+        validate_relative_path(relative)?;
+        let key = join_normalized(presets_prefix, relative);
+        let bytes = files
+            .get(&key)
+            .with_context(|| format!("missing signed preset input: {relative}"))?;
+        ensure!(
+            bytes.len() as u64 <= MAX_FILE_BYTES,
+            "preset input exceeds 1 MiB: {relative}"
+        );
+        std::str::from_utf8(bytes)
+            .with_context(|| format!("preset input is not valid UTF-8: {relative}"))
+    };
+    let source = read_entry("catalog.json").context("read external preset catalog")?;
+    let catalog = decode_catalog(source)?;
+    ensure!(
+        catalog.schema == "harness-preset-catalog/v1",
+        "locked plugin catalogs require harness-preset-catalog/v1; v2 recommendation metadata is supported only by explicitly selected external directories"
+    );
+    for entry in catalog.presets.values() {
+        crate::config::FlowConfig::from_source(read_entry(&entry.flow)?)?;
+        if let Some(recipe) = &entry.recipe {
+            read_entry(recipe)?;
+        }
+    }
+    for pack in catalog.packs.values() {
+        read_entry(pack)?;
+    }
+    Ok(())
+}
+
+fn join_normalized(prefix: &str, relative: &str) -> String {
+    let mut parts = Vec::new();
+    for segment in Path::new(prefix)
+        .components()
+        .chain(Path::new(relative).components())
+    {
+        if let Component::Normal(part) = segment {
+            parts.push(part.to_string_lossy().into_owned());
+        }
+    }
+    parts.join("/")
 }
 
 pub(super) fn find(name: &str, directory: Option<&Path>) -> Result<Preset> {

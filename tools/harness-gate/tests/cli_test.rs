@@ -26,6 +26,19 @@ fn test_help_command() {
     assert!(secrets_stdout.contains("Scan file contents for high-confidence credential patterns"));
     assert!(secrets_stdout.contains("without printing matched values"));
     assert!(secrets_stdout.contains("ACMR"));
+
+    assert!(stdout.contains("Step 1 - Execution-only quick start"));
+    assert!(stdout.contains("Step 2 - Trusted quality gates"));
+    assert!(stdout.contains("--execution-only"));
+
+    let init_help = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .args(["init", "--help"])
+        .output()
+        .expect("Failed to execute init --help");
+    assert_success(&init_help);
+    let init_stdout = stdout_str(&init_help);
+    assert!(init_stdout.contains("--execution-only"));
+    assert!(init_stdout.contains("quality.toml"));
 }
 
 #[test]

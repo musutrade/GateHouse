@@ -115,7 +115,15 @@ SOURCE_FILES = sorted({"report_history/dashboard.rs", "report_history/dashboard/
     {"verify/waiver.rs",
      "../quality-core/verified-kernels/src/lib.rs",
      "../quality-core/verified-kernels/src/comparison.rs",
-     "../quality-core/verified-kernels/src/verdict.rs"})
+     "../quality-core/verified-kernels/src/verdict.rs"} |
+    # GH-205 / GH-206 Wave 3: measure read-only MCP stdio server, interactive
+    # agent guidance generator, non-authoritative file diagnostic, and pure
+    # file scope classification on BOTH commits; thresholds unchanged.
+    {"app/mcp.rs",
+     "app/mcp/tools.rs",
+     "app/agent_guidance.rs",
+     "app/diagnose.rs",
+     "scope/classify.rs"})
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()

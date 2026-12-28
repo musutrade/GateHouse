@@ -13,6 +13,27 @@ interfaces; they do not replace the complete project verification command.
 
 ## Quick start
 
+### Step 1: Execution-only quick start (flow-only)
+
+For immediate local execution gates (without Ed25519 keys or signed quality state),
+initialize either `generic` or a reviewed external preset with `--execution-only`:
+
+```bash
+harness-gate init --preset rust-api --presets-dir /path/to/GateProbes/presets --execution-only
+harness-gate config check
+harness-gate verify --plan --all
+harness-gate verify --all
+```
+
+`--execution-only` writes only `.harness-gate/{flow.toml,audit.toml,secrets.toml,.gitignore}`
+and omits `quality.toml`, packs, and `QUALITY.md`. Flow-only verification produces no
+quality result (`quality` omitted in `machine-result/v1`; `enabled=false` and
+`full_quality_status="not_configured"` in `verification-result-summary/v1`) and never
+claims full quality PASS. Running `--execution-only` on a repository that already has
+`.harness-gate/quality.toml` is refused even with `--force`.
+
+### Step 2: Trusted quality gates
+
 Run in an existing Git project with the project's build tools available:
 
 ```bash

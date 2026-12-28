@@ -388,3 +388,201 @@ fn initialization_guidance_escapes_paths_and_does_not_execute_declared_commands(
     assert!(!denied.status.success());
     assert!(denied.stdout.is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn execution_only_init_omits_quality_protects_existing_quality_and_runs_flow_only_verify() {
+    let catalog = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/preset-compat");
+    let binary = env!("CARGO_BIN_EXE_harness-gate");
+
+    // 1. External preset with recipe + --execution-only writes ONLY the 4 execution files
+    //    and preserves an existing .harness-gate/.gitignore.
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join(".harness-gate")).unwrap();
+    std::fs::write(
+        project.path().join(".harness-gate/.gitignore"),
+        "# custom ignore\nreports/\n",
+    )
+    .unwrap();
+    let out = Command::new(binary)
+        .arg("--project-root")
+        .arg(project.path())
+        .args([
+            "init",
+            "--preset",
+            "rust-api",
+            "--execution-only",
+            "--presets-dir",
+        ])
+        .arg(&catalog)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains("Execution-only (flow-only) mode"));
+    assert!(stdout.contains("does not establish quality PASS"));
+    assert!(project.path().join(".harness-gate/flow.toml").is_file());
+    assert!(project.path().join(".harness-gate/audit.toml").is_file());
+    assert!(project.path().join(".harness-gate/secrets.toml").is_file());
+    assert_eq!(
+        std::fs::read_to_string(project.path().join(".harness-gate/.gitignore")).unwrap(),
+        "# custom ignore\nreports/\n"
+    );
+    assert!(!project.path().join(".harness-gate/quality.toml").exists());
+    assert!(!project.path().join(".harness-gate/QUALITY.md").exists());
+    assert!(!project.path().join(".harness-gate/packs").exists());
+
+    // 2. config check and verify --plan --all succeed on execution-only project.
+    for args in [
+        vec!["config", "check"],
+        vec!["verify", "--plan", "--all", "--json"],
+    ] {
+        let res = Command::new(binary)
+            .arg("--project-root")
+            .arg(project.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            res.status.success(),
+            "stderr={}",
+            String::from_utf8_lossy(&res.stderr)
+        );
+    }
+
+    // 3. Flow-only generic project runs full verify --all --json cleanly and reports
+    //    quality.enabled=false / not_configured while disk machine-result omits quality.
+    let generic_repo = tempfile::tempdir().unwrap();
+    let init_g = Command::new(binary)
+        .arg("--project-root")
+        .arg(generic_repo.path())
+        .args(["init", "--preset", "generic", "--execution-only"])
+        .output()
+        .unwrap();
+    assert!(init_g.status.success());
+    for git_args in [
+        &["init", "--quiet"][..],
+        &["config", "user.name", "Init Test"],
+        &["config", "user.email", "init@example.invalid"],
+        &["config", "commit.gpgsign", "false"],
+        &["add", "."],
+        &["commit", "--quiet", "-m", "init"],
+    ] {
+        assert!(Command::new("git")
+            .args(git_args)
+            .current_dir(generic_repo.path())
+            .output()
+            .unwrap()
+            .status
+            .success());
+    }
+    let verify_json = Command::new(binary)
+        .arg("--project-root")
+        .arg(generic_repo.path())
+        .args(["verify", "--all", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        verify_json.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&verify_json.stderr)
+    );
+    let summary: serde_json::Value = serde_json::from_slice(&verify_json.stdout).unwrap();
+    assert_eq!(summary["passed"], true);
+    assert_eq!(summary["quality"]["enabled"], false);
+    assert_eq!(summary["quality"]["status"], "not_configured");
+    assert_eq!(summary["quality"]["full_quality_status"], "not_configured");
+    let machine: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(
+            generic_repo
+                .path()
+                .join(".harness-gate/reports/test_result.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(machine.get("quality").is_none());
+
+    // 4. Existing quality.toml MUST block init --execution-only EVEN WITH --force,
+    //    preserving original flow.toml and quality.toml bytes!
+    let quality_project = tempfile::tempdir().unwrap();
+    assert!(Command::new(binary)
+        .arg("--project-root")
+        .arg(quality_project.path())
+        .args(["init", "--preset", "rust-api", "--presets-dir"])
+        .arg(&catalog)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let orig_quality =
+        std::fs::read(quality_project.path().join(".harness-gate/quality.toml")).unwrap();
+    let orig_flow = std::fs::read(quality_project.path().join(".harness-gate/flow.toml")).unwrap();
+    let blocked = Command::new(binary)
+        .arg("--project-root")
+        .arg(quality_project.path())
+        .args([
+            "init",
+            "--preset",
+            "rust-api",
+            "--execution-only",
+            "--force",
+            "--presets-dir",
+        ])
+        .arg(&catalog)
+        .output()
+        .unwrap();
+    assert!(!blocked.status.success());
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("quality.toml"));
+    assert_eq!(
+        std::fs::read(quality_project.path().join(".harness-gate/quality.toml")).unwrap(),
+        orig_quality
+    );
+    assert_eq!(
+        std::fs::read(quality_project.path().join(".harness-gate/flow.toml")).unwrap(),
+        orig_flow
+    );
+
+    // 5. Dangling symlink at quality.toml MUST also block init --execution-only --force!
+    let dangling_proj = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dangling_proj.path().join(".harness-gate")).unwrap();
+    std::os::unix::fs::symlink(
+        dangling_proj.path().join("nonexistent-target"),
+        dangling_proj.path().join(".harness-gate/quality.toml"),
+    )
+    .unwrap();
+    let blocked_link = Command::new(binary)
+        .arg("--project-root")
+        .arg(dangling_proj.path())
+        .args(["init", "--preset", "generic", "--execution-only", "--force"])
+        .output()
+        .unwrap();
+    assert!(!blocked_link.status.success());
+    assert!(!dangling_proj
+        .path()
+        .join(".harness-gate/flow.toml")
+        .exists());
+
+    // 6. Non-Git directory initialized with generic fails on Git-dependent verify step.
+    let nogit = tempfile::tempdir().unwrap();
+    assert!(Command::new(binary)
+        .arg("--project-root")
+        .arg(nogit.path())
+        .args(["init", "--preset", "generic", "--execution-only"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let nogit_verify = Command::new(binary)
+        .arg("--project-root")
+        .arg(nogit.path())
+        .args(["verify", "--all"])
+        .output()
+        .unwrap();
+    assert!(!nogit_verify.status.success());
+}

@@ -8,6 +8,10 @@ still embeds the ecosystem presets and does not accept `--presets-dir`; use
 `init --presets-dir /path/to/GateProbes/presets --preset rust-api` and `angular-only` write
 coherent flow + quality configuration, policy/series files under
 `.harness-gate/packs/`, security configuration and `.harness-gate/QUALITY.md`.
+Passing `--execution-only` to `init` writes only `.harness-gate/{flow.toml,audit.toml,secrets.toml,.gitignore}`
+(omitting `quality.toml`, packs, and `QUALITY.md`) for flow-only execution without
+quality results; it refuses to run if `.harness-gate/quality.toml` already exists
+(even with `--force`), and locked plugin catalogs still verify every signed digest.
 Full and CI participate in quality. Hook omits expensive collection with partial
 assurance; it cannot claim full-quality PASS.
 
@@ -121,7 +125,8 @@ Existing flow-only repositories retain their current verification semantics.
 `config migrate` rejects legacy v1 database recipes with GateProbes migration help.
 `gateprobes-postgres migrate` creates the new execution flow and does not add or
 replace quality configuration.
-`init --force` explicitly replaces generated files; it is not a migration helper.
+`init --force` explicitly replaces generated files; it is not a migration helper
+(and `init --execution-only --force` refuses to run when `.harness-gate/quality.toml` already exists).
 `generic` neither creates nor deletes quality configuration.
 
 1. Generate the chosen reference into a separate temporary directory, for example

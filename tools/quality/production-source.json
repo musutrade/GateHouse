@@ -7,7 +7,11 @@
     "app": {
       "blocking": true,
       "files": [
+        "src/app/agent_guidance.rs",
         "src/app/commands.rs",
+        "src/app/diagnose.rs",
+        "src/app/mcp.rs",
+        "src/app/mcp/tools.rs",
         "src/app/mod.rs",
         "src/app/output.rs",
         "src/app/plan.rs",
@@ -212,6 +216,7 @@
     "scope": {
       "blocking": true,
       "files": [
+        "src/scope/classify.rs",
         "src/scope/detection.rs",
         "src/scope/errors.rs",
         "src/scope/mod.rs",
@@ -536,7 +541,7 @@
     {
       "path": "src/preset/mod.rs",
       "reason": "Module/type declarations and re-exports have no executable LLVM mapping on this target.",
-      "sha256": "4270e354c161cac988d24ad06591691b0d6c5951e272e6ecddcef0c3362fb1e7"
+      "sha256": "c7901bb80eb3c101bf1997edab3816984aabc4869ac639f5b9fd737bc798fb43"
     },
     {
       "path": "src/process/mod.rs",
@@ -546,7 +551,7 @@
     {
       "path": "src/scope/mod.rs",
       "reason": "Module/type declarations and re-exports have no executable LLVM mapping on this target.",
-      "sha256": "cc89124f4c9efc4f22f8bb640db23d6908317bd50906d2cd38a60e6b0a4df0c4"
+      "sha256": "0d0d48feff603135a5a9261f5fd56b7c82ccc2846d8b79ddcafef12f0a7b68fd"
     },
     {
       "path": "src/utils/mod.rs",

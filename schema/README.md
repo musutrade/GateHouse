@@ -15,6 +15,7 @@ editor validation, CI checks, and downstream integrations.
 | [machine-result.schema.json](machine-result.schema.json) | test_result.json verification result | Machine result schema version 1. |
 | [verification-result-summary.schema.json](verification-result-summary.schema.json) | Stdout execution summary for verify/step/hook --json | verification-result-summary/v1; projected from finalized in-memory invocation state, independent from disk machine-result. |
 | [verification-plan.schema.json](verification-plan.schema.json) | Read-only verify --plan --json selection explanation | verification-plan/v1; always has a null verification_result. |
+| [file-diagnostic.schema.json](file-diagnostic.schema.json) | Non-authoritative partial file-level diagnostic (`diagnose --file --json`) | file-diagnostic/v1; always `authoritative=false`, `partial=true`, `ci_eligible=false`, `verification_result=null`. |
 | [artifact-manifest.schema.json](artifact-manifest.schema.json) | Invocation artifact manifest | Manifest schema version 1. |
 | [artifact-registry.schema.json](artifact-registry.schema.json) | Invocation artifact registry | Registry schema version 1. |
 | [adapter-request.schema.json](adapter-request.schema.json) | Signed out-of-process adapter request | Adapter protocol version 2; result schema version 1. |
