@@ -9,12 +9,6 @@ use anyhow::Context;
 
 pub(super) fn run(project: &Project, command: Commands) -> Result<bool, CliError> {
     match command {
-        Commands::Quality { .. } => {
-            unreachable!("generic evaluation is handled before project discovery")
-        }
-        Commands::PodmanCapture(_) | Commands::Adapter { .. } => {
-            unreachable!("adapter execution is handled before project discovery")
-        }
         Commands::Compat {
             action:
                 CompatAction::Run {
@@ -23,9 +17,6 @@ pub(super) fn run(project: &Project, command: Commands) -> Result<bool, CliError
                     old_result,
                 },
         } => run_compat(project, &input, &output, old_result.as_deref()),
-        Commands::Compat { .. } => {
-            unreachable!("compatibility maintenance actions handled before project discovery")
-        }
         Commands::Doctor { json, strict } => run_doctor(project, json, strict),
         Commands::Cleanup { dry_run, json } => run_cleanup(project, dry_run, json),
         Commands::LifecycleCleanup {
@@ -96,19 +87,7 @@ pub(super) fn run(project: &Project, command: Commands) -> Result<bool, CliError
                 failure_tail_lines,
             },
         ),
-        Commands::Init { .. }
-        | Commands::Presets
-        | Commands::Schema { .. }
-        | Commands::Plugins { .. }
-        | Commands::ReportVerify { .. }
-        | Commands::ReportDashboard { .. }
-        | Commands::ReportHistory { .. }
-        | Commands::ReportExport { .. } => {
-            unreachable!("handled before project discovery")
-        }
-        Commands::Explain { .. } | Commands::Findings { .. } | Commands::CacheClear { .. } => {
-            unreachable!("handled before project discovery")
-        }
+        _ => unreachable!("handled before project discovery"),
     }
 }
 

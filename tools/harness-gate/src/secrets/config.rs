@@ -166,87 +166,7 @@ impl SecretScanner {
             {
                 bail!("secret scan rule IDs must be non-empty, portable, and unique: {id:?}");
             }
-            let pattern = Regex::new(rule.pattern())
-                .with_context(|| format!("secret scan rule {id:?} has an invalid regex"))?;
-            let capture_count = pattern.captures_len();
-            let compiled = match rule {
-                SecretRule::Direct { .. } => CompiledRule::Direct { pattern },
-                SecretRule::Value {
-                    capture,
-                    minimum_length,
-                    ..
-                } => {
-                    validate_capture(&id, capture, capture_count)?;
-                    validate_minimum(&id, minimum_length)?;
-                    CompiledRule::Value {
-                        pattern,
-                        capture,
-                        minimum_length,
-                    }
-                }
-                SecretRule::PostgresUrl {
-                    username_capture,
-                    password_capture,
-                    host_capture,
-                    database_capture,
-                    minimum_length,
-                    local_test_policy,
-                    ..
-                } => {
-                    let captures = [
-                        username_capture,
-                        password_capture,
-                        host_capture,
-                        database_capture,
-                    ];
-                    for capture in captures {
-                        validate_capture(&id, capture, capture_count)?;
-                    }
-                    if captures.into_iter().collect::<HashSet<_>>().len() != captures.len() {
-                        bail!("secret scan rule {id:?} requires distinct PostgreSQL captures");
-                    }
-                    validate_minimum(&id, minimum_length)?;
-                    let local_test_policy = local_test_policy
-                        .map(|policy| compile_local_test_policy(&id, policy))
-                        .transpose()?;
-                    CompiledRule::PostgresUrl {
-                        pattern,
-                        username_capture,
-                        password_capture,
-                        host_capture,
-                        database_capture,
-                        minimum_length,
-                        local_test_policy,
-                    }
-                }
-                SecretRule::WebhookUrl {
-                    capture,
-                    query_parameters,
-                    query_minimum_length,
-                    path_minimum_length,
-                    ..
-                } => {
-                    validate_capture(&id, capture, capture_count)?;
-                    validate_minimum(&id, query_minimum_length)?;
-                    validate_minimum(&id, path_minimum_length)?;
-                    if query_parameters.is_empty()
-                        || query_parameters.iter().any(|value| value.trim().is_empty())
-                    {
-                        bail!("secret scan rule {id:?} requires query parameters");
-                    }
-                    CompiledRule::WebhookUrl {
-                        pattern,
-                        capture,
-                        query_parameters: query_parameters
-                            .into_iter()
-                            .map(|value| value.to_ascii_lowercase())
-                            .collect(),
-                        query_minimum_length,
-                        path_minimum_length,
-                    }
-                }
-            };
-            rules.push(CompiledRuleEntry { id, rule: compiled });
+            rules.push(compile_secret_rule(id, rule)?);
         }
 
         Ok(Self {
@@ -309,6 +229,121 @@ impl SecretScanner {
             .collect();
         (matched_any, details, truncated)
     }
+}
+
+fn compile_secret_rule(id: String, rule: SecretRule) -> Result<CompiledRuleEntry> {
+    let pattern = Regex::new(rule.pattern())
+        .with_context(|| format!("secret scan rule {id:?} has an invalid regex"))?;
+    let capture_count = pattern.captures_len();
+    let compiled = match rule {
+        SecretRule::Direct { .. } => CompiledRule::Direct { pattern },
+        SecretRule::Value {
+            capture,
+            minimum_length,
+            ..
+        } => {
+            validate_capture(&id, capture, capture_count)?;
+            validate_minimum(&id, minimum_length)?;
+            CompiledRule::Value {
+                pattern,
+                capture,
+                minimum_length,
+            }
+        }
+        SecretRule::PostgresUrl {
+            username_capture,
+            password_capture,
+            host_capture,
+            database_capture,
+            minimum_length,
+            local_test_policy,
+            ..
+        } => compile_postgres_rule(
+            &id,
+            pattern,
+            [
+                username_capture,
+                password_capture,
+                host_capture,
+                database_capture,
+            ],
+            capture_count,
+            minimum_length,
+            local_test_policy,
+        )?,
+        SecretRule::WebhookUrl {
+            capture,
+            query_parameters,
+            query_minimum_length,
+            path_minimum_length,
+            ..
+        } => compile_webhook_rule(
+            &id,
+            pattern,
+            capture,
+            capture_count,
+            query_parameters,
+            query_minimum_length,
+            path_minimum_length,
+        )?,
+    };
+    Ok(CompiledRuleEntry { id, rule: compiled })
+}
+
+fn compile_postgres_rule(
+    id: &str,
+    pattern: Regex,
+    captures: [usize; 4],
+    capture_count: usize,
+    minimum_length: usize,
+    local_test_policy: Option<LocalTestDatabasePolicy>,
+) -> Result<CompiledRule> {
+    for capture in captures {
+        validate_capture(id, capture, capture_count)?;
+    }
+    if captures.into_iter().collect::<HashSet<_>>().len() != captures.len() {
+        bail!("secret scan rule {id:?} requires distinct PostgreSQL captures");
+    }
+    validate_minimum(id, minimum_length)?;
+    let local_test_policy = local_test_policy
+        .map(|policy| compile_local_test_policy(id, policy))
+        .transpose()?;
+    Ok(CompiledRule::PostgresUrl {
+        pattern,
+        username_capture: captures[0],
+        password_capture: captures[1],
+        host_capture: captures[2],
+        database_capture: captures[3],
+        minimum_length,
+        local_test_policy,
+    })
+}
+
+fn compile_webhook_rule(
+    id: &str,
+    pattern: Regex,
+    capture: usize,
+    capture_count: usize,
+    query_parameters: Vec<String>,
+    query_minimum_length: usize,
+    path_minimum_length: usize,
+) -> Result<CompiledRule> {
+    validate_capture(id, capture, capture_count)?;
+    validate_minimum(id, query_minimum_length)?;
+    validate_minimum(id, path_minimum_length)?;
+    if query_parameters.is_empty() || query_parameters.iter().any(|value| value.trim().is_empty()) {
+        bail!("secret scan rule {id:?} requires query parameters");
+    }
+    Ok(CompiledRule::WebhookUrl {
+        pattern,
+        capture,
+        query_parameters: query_parameters
+            .into_iter()
+            .map(|value| value.to_ascii_lowercase())
+            .collect(),
+        query_minimum_length,
+        path_minimum_length,
+    })
 }
 
 /// Compute 1-based line number from raw source bytes by counting `0x0A` (`\n`)

@@ -54,98 +54,25 @@ fn run_report(command: &Commands) -> Result<bool, CliError> {
 
 pub(crate) fn run_cli(cli: Cli) -> Result<bool, CliError> {
     crate::ui::configure(cli.color);
-    match &cli.command {
-        Commands::PodmanCapture(args) => run_podman_capture(&cli, args),
-        Commands::ReportVerify { .. }
-        | Commands::ReportDashboard { .. }
-        | Commands::ReportHistory { .. }
-        | Commands::ReportExport { .. } => run_report(&cli.command),
-        Commands::Explain {
-            code, search, json, ..
-        } => match code {
-            Some(code) => crate::failure::explain(code, *json),
-            None => crate::failure::discover(search.as_deref(), *json),
-        }
-        .map_err(Into::into),
-        Commands::Findings { action } => crate::findings::run(action).map_err(Into::into),
-        Commands::CacheClear { json } => run_cache_clear(&cli, *json),
-        Commands::Plugins { lock, json } => run_plugin_check(lock, *json, &cli.plugins),
-        Commands::Quality { action } => {
-            quality::run(action, cli.replay_state_dir.as_deref()).map_err(Into::into)
-        }
-        Commands::Init {
-            interactive,
-            project_name,
-            preset,
-            force,
-            plugin,
-        } => run_init_dispatch(
-            &cli,
-            preset,
-            *force,
-            plugin.as_deref(),
-            *interactive,
-            project_name.as_deref(),
-        ),
-        Commands::Presets => run_presets(cli.presets_dir.clone()),
-        Commands::Adapter { action } => run_adapter(action, cli.replay_state_dir.as_deref()),
-        Commands::Compat {
-            action: CompatAction::Compare { old, new, output },
-        } => compare_files(old, new, output),
-        Commands::Schema {
-            action: SchemaAction::Export { output, quality },
-        } => export_schema(standalone_root(&cli)?, output.as_deref(), *quality),
-        Commands::Config {
-            action: ConfigAction::Suggest { format, apply },
-        } => run_suggestions(&cli, format, *apply),
-        Commands::Config {
-            action:
-                ConfigAction::Import {
-                    input,
-                    output,
-                    execution_only,
-                },
-        } => {
-            crate::preset::import_arc_flow(
-                &standalone_root(&cli)?,
-                input,
-                output,
-                *execution_only,
-            )?;
-            Ok(true)
-        }
-        Commands::Config {
-            action:
-                ConfigAction::Migrate {
-                    input,
-                    output,
-                    force,
-                },
-        } => {
-            crate::preset::migrate(
-                &standalone_root(&cli)?,
-                input.clone().or_else(|| cli.config.clone()),
-                output.clone(),
-                *force,
-            )?;
-            Ok(true)
-        }
-        Commands::Config {
-            action: ConfigAction::Check {
-                format: ConfigFormat::Json,
-            },
-        } => check_config_json(cli.project_root.clone(), cli.config.clone(), &cli.plugins),
-        Commands::Verify {
-            snapshot: _,
-            snapshot_source: _,
-            snapshot_destination: _,
-            plan: true,
-            scope,
-            components,
-            profile,
-            json,
-            failure_tail_lines: _,
-        } => plan::run(
+    if let Some(result) = run_standalone_report_or_explain(&cli) {
+        return result;
+    }
+    if let Some(result) = run_standalone_tools(&cli) {
+        return result;
+    }
+    if let Some(result) = run_standalone_config_or_init(&cli) {
+        return result;
+    }
+    if let Commands::Verify {
+        plan: true,
+        scope,
+        components,
+        profile,
+        json,
+        ..
+    } = &cli.command
+    {
+        return plan::run(
             cli.project_root.clone(),
             cli.config.clone(),
             scope.mode(),
@@ -153,15 +80,118 @@ pub(crate) fn run_cli(cli: Cli) -> Result<bool, CliError> {
             profile.as_deref(),
             *json,
             &cli.plugins,
+        );
+    }
+    run_project(
+        cli.project_root,
+        cli.config,
+        cli.command,
+        cli.replay_state_dir,
+        cli.plugins,
+        cli.step_cache_dir,
+    )
+}
+
+fn run_standalone_report_or_explain(cli: &Cli) -> Option<Result<bool, CliError>> {
+    match &cli.command {
+        Commands::PodmanCapture(args) => Some(run_podman_capture(cli, args)),
+        Commands::ReportVerify { .. }
+        | Commands::ReportDashboard { .. }
+        | Commands::ReportHistory { .. }
+        | Commands::ReportExport { .. } => Some(run_report(&cli.command)),
+        Commands::Explain {
+            code, search, json, ..
+        } => Some(run_explain(code.as_deref(), search.as_deref(), *json)),
+        Commands::Findings { action } => Some(crate::findings::run(action).map_err(Into::into)),
+        _ => None,
+    }
+}
+
+fn run_explain(code: Option<&str>, search: Option<&str>, json: bool) -> Result<bool, CliError> {
+    match code {
+        Some(code) => crate::failure::explain(code, json),
+        None => crate::failure::discover(search, json),
+    }
+    .map_err(Into::into)
+}
+
+fn run_standalone_tools(cli: &Cli) -> Option<Result<bool, CliError>> {
+    match &cli.command {
+        Commands::CacheClear { json } => Some(run_cache_clear(cli, *json)),
+        Commands::Plugins { lock, json } => Some(run_plugin_check(lock, *json, &cli.plugins)),
+        Commands::Quality { action } => {
+            Some(quality::run(action, cli.replay_state_dir.as_deref()).map_err(Into::into))
+        }
+        Commands::Adapter { action } => Some(run_adapter(action, cli.replay_state_dir.as_deref())),
+        Commands::Compat {
+            action: CompatAction::Compare { old, new, output },
+        } => Some(compare_files(old, new, output)),
+        _ => None,
+    }
+}
+
+fn run_standalone_config_or_init(cli: &Cli) -> Option<Result<bool, CliError>> {
+    match &cli.command {
+        Commands::Init {
+            interactive,
+            project_name,
+            preset,
+            force,
+            plugin,
+        } => Some(run_init_dispatch(
+            cli,
+            preset,
+            *force,
+            plugin.as_deref(),
+            *interactive,
+            project_name.as_deref(),
+        )),
+        Commands::Presets => Some(run_presets(cli.presets_dir.clone())),
+        Commands::Schema {
+            action: SchemaAction::Export { output, quality },
+        } => Some(
+            standalone_root(cli).and_then(|root| export_schema(root, output.as_deref(), *quality)),
         ),
-        _ => run_project(
-            cli.project_root,
-            cli.config,
-            cli.command,
-            cli.replay_state_dir,
-            cli.plugins,
-            cli.step_cache_dir,
-        ),
+        Commands::Config { action } => run_standalone_config_action(cli, action),
+        _ => None,
+    }
+}
+
+fn run_standalone_config_action(
+    cli: &Cli,
+    action: &ConfigAction,
+) -> Option<Result<bool, CliError>> {
+    match action {
+        ConfigAction::Suggest { format, apply } => Some(run_suggestions(cli, format, *apply)),
+        ConfigAction::Import {
+            input,
+            output,
+            execution_only,
+        } => Some(standalone_root(cli).and_then(|root| {
+            crate::preset::import_arc_flow(&root, input, output, *execution_only)?;
+            Ok(true)
+        })),
+        ConfigAction::Migrate {
+            input,
+            output,
+            force,
+        } => Some(standalone_root(cli).and_then(|root| {
+            crate::preset::migrate(
+                &root,
+                input.clone().or_else(|| cli.config.clone()),
+                output.clone(),
+                *force,
+            )?;
+            Ok(true)
+        })),
+        ConfigAction::Check {
+            format: ConfigFormat::Json,
+        } => Some(check_config_json(
+            cli.project_root.clone(),
+            cli.config.clone(),
+            &cli.plugins,
+        )),
+        _ => None,
     }
 }
 
@@ -569,6 +599,25 @@ fn emit_pre_invocation_json(
     Ok(false)
 }
 
+fn discover_project_for_command(
+    root: Option<std::path::PathBuf>,
+    config: Option<std::path::PathBuf>,
+    command: &Commands,
+) -> anyhow::Result<Project> {
+    match command {
+        Commands::Verify {
+            snapshot_source: Some(crate::cli::SnapshotSource::Index),
+            snapshot_destination,
+            ..
+        } => Project::discover_index_content(root, config, snapshot_destination.as_deref()),
+        Commands::Verify { snapshot: true, .. } => {
+            // Directory snapshots do not consult optional Git context at all.
+            Project::discover_for_plan(root, config)
+        }
+        _ => Project::discover(root, config),
+    }
+}
+
 fn run_project(
     root: Option<std::path::PathBuf>,
     config: Option<std::path::PathBuf>,
@@ -584,28 +633,7 @@ fn run_project(
             action: ConfigAction::Check { .. }
         }
     );
-    let discovered = if matches!(
-        &command,
-        Commands::Verify {
-            snapshot_source: Some(crate::cli::SnapshotSource::Index),
-            ..
-        }
-    ) {
-        let destination = match &command {
-            Commands::Verify {
-                snapshot_destination,
-                ..
-            } => snapshot_destination.as_deref(),
-            _ => None,
-        };
-        Project::discover_index_content(root, config, destination)
-    } else if matches!(&command, Commands::Verify { snapshot: true, .. }) {
-        // Directory snapshots do not consult optional Git context at all.
-        Project::discover_for_plan(root, config)
-    } else {
-        Project::discover(root, config)
-    };
-    let mut project = match discovered {
+    let mut project = match discover_project_for_command(root, config, &command) {
         Ok(project) => project,
         Err(error) if is_config_check => {
             print_human_config_error(&error);

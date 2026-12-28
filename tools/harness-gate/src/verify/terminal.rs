@@ -1075,10 +1075,7 @@ fn read_verified_regular_bytes(
     if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
         return Err("unverified_log_artifact");
     }
-    if metadata.len() > max_bytes {
-        return Err("exceeds_safe_read_budget");
-    }
-    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    let mut bytes = Vec::with_capacity(artifact.size_bytes as usize);
     let file = fs::File::open(&full_path).map_err(|_| "unverified_log_artifact")?;
     file.take(max_bytes + 1)
         .read_to_end(&mut bytes)

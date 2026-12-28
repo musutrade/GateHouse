@@ -228,6 +228,29 @@ fn verification_result_summary_v1_covers_core_execution_scenarios_and_strict_sch
     assert_eq!(hook_sum["status"], "PASS");
     assert_ne!(hook_sum["quality"]["full_quality_status"], "pass");
 
+    // `hook --json` pre-invocation failure (unmatched staged file with unmatched=fail)
+    let hook_fail_root = git_fixture("exit 0");
+    let narrowed_flow = fs::read_to_string(hook_fail_root.path().join(".harness-gate/flow.toml"))
+        .unwrap()
+        .replace("patterns = [\"**\"]", "patterns = [\"src/**\"]");
+    fs::write(
+        hook_fail_root.path().join(".harness-gate/flow.toml"),
+        narrowed_flow,
+    )
+    .unwrap();
+    fs::write(hook_fail_root.path().join("outside.txt"), "staged\n").unwrap();
+    git_in(
+        hook_fail_root.path(),
+        &["add", ".harness-gate/flow.toml", "outside.txt"],
+    );
+    let hook_pre = run_gate(hook_fail_root.path(), &["hook", "--json"]);
+    assert_eq!(hook_pre.status.code(), Some(1));
+    let hook_pre_sum: Value = serde_json::from_slice(&hook_pre.stdout).unwrap();
+    schema_validator::validate_verification_result_summary(&hook_pre_sum).unwrap();
+    assert_eq!(hook_pre_sum["command"], "hook");
+    assert_eq!(hook_pre_sum["invocation_state"], "pre_invocation_failed");
+    assert_eq!(hook_pre_sum["command_error"]["code"], "E1303");
+
     // 3. Step failure: default `--failure-tail-lines 0` emits NO excerpts, suggests `step`
     let fail_root = git_fixture("echo fail-detail-line\nexit 1");
     let fail_out = run_gate(fail_root.path(), &["verify", "--all", "--json"]);

@@ -444,4 +444,19 @@ mod detail_tests {
             ]
         );
     }
+
+    #[test]
+    fn scanner_config_validation_rejects_bad_version_ids_and_rule_shapes() {
+        let base_placeholders = "[placeholders]\nminimum_unique_characters = 4\nmaximum_nonalphanumeric_characters = 2\nprefixes = [\"${\"]\nmarkers = [\"change-me\"]\nexact = [\"password\"]\n";
+        for bad in [
+            format!("version = 1\n{base_placeholders}\n[[rules]]\nid='a'\nkind='direct'\npattern='x'\n"),
+            "version = 2\n[placeholders]\nminimum_unique_characters = 0\nmaximum_nonalphanumeric_characters = 2\nprefixes = []\nmarkers = []\nexact = []\n[[rules]]\nid='a'\nkind='direct'\npattern='x'\n".to_string(),
+            format!("version = 2\n{base_placeholders}\n[[rules]]\nid='bad id!'\nkind='direct'\npattern='x'\n"),
+            format!("version = 2\n{base_placeholders}\n[[rules]]\nid='dup'\nkind='direct'\npattern='x'\n[[rules]]\nid='dup'\nkind='direct'\npattern='y'\n"),
+            format!("version = 2\n{base_placeholders}\n[[rules]]\nid='pg'\nkind='postgres-url'\npattern='(a)(b)(c)(d)'\nusername_capture=1\npassword_capture=1\nhost_capture=3\ndatabase_capture=4\nminimum_length=8\n"),
+            format!("version = 2\n{base_placeholders}\n[[rules]]\nid='wh'\nkind='webhook-url'\npattern='(https://x)'\ncapture=1\nquery_parameters=[]\nquery_minimum_length=8\npath_minimum_length=8\n"),
+        ] {
+            assert!(SecretScanner::from_source(&bad).is_err(), "{bad}");
+        }
+    }
 }
