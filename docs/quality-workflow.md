@@ -72,7 +72,7 @@ policy bindings. Certification must retain actual collector/series/toolchain
 evidence, equivalence and failure cases. Arbitrary identity is accepted as data;
 unsupported metric semantics still fail closed and require separate contract work.
 
-The [unknown-ecosystem closure fixture](quality/gh-187/validation.md) demonstrates
+The [unknown-ecosystem closure fixture](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-187/validation.md) demonstrates
 composition, validation, compilation, signed collection, baselines, profile
 selection, direct/verify report parity and the shared CI acceptance runner. It
 does not certify a real Nebula language, collector or application.
@@ -179,7 +179,7 @@ execution where authorized, or revert to the previous accepted integration.
 Flow-only success is reduced assurance and cannot satisfy a required quality gate.
 Keep required CI evidence evaluation through the released Rust evaluator while
 repairing integration. Never fall back to Python or collector-owned approval,
-reset debt, or promote stale/reference evidence. The [closure record](quality/gh-187/validation.md)
+reset debt, or promote stale/reference evidence. The [closure record](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-187/validation.md)
 retains compatibility and fail-closed tests plus this rollback boundary.
 
 ## Troubleshooting

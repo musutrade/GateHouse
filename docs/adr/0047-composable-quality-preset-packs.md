@@ -42,4 +42,4 @@ branches and policy constants in generic preset plumbing. Other tests pin native
 series/policies, unsupported boundaries, full/CI producer requirements, migration
 opt-in behavior, output conflicts and every generated preset's config check.
 See [preset and migration guidance](../quality-presets.md) and
-[validation evidence](../quality/gh-185/validation.md).
+[validation evidence](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-185/validation.md).

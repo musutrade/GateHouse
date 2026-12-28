@@ -166,7 +166,7 @@ and hit validation; `store_ms` includes post-execution binding and publication;
 promised wall-clock gain. Compare repeated end-to-end timings with matching
 source/toolchain/profile and report cold initialization separately. Very cheap
 commands or large input trees can cost more to hash than to execute. The optional
-[measurement record](quality/issue-32/README.md) reports the measured boundary.
+[measurement record](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/issue-32/README.md) reports the measured boundary.
 
 Rollback: omit the host flag first, then remove cache declarations and update
 strict validators with the matching report/schema revision. No evidence,

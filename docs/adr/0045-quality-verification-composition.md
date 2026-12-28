@@ -41,5 +41,5 @@ The risk source selection advances from `gh182-trusted-baselines/1` to
 `gh183-quality-verification/1`, adding `verify/quality.rs` to the shared base/head
 inventory and the blocking production coverage boundary. This retains all
 existing selected functions, thresholds, historical debt and certification
-rules. Local validation is recorded in [GH-183](../quality/gh-183/validation.md).
+rules. Local validation is recorded in [GH-183](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-183/validation.md).
 Hosted Required Quality Aggregate remains pending.

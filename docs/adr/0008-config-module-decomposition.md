@@ -49,4 +49,4 @@ private implementation details.
 ## Related
 
 - [ADR-0007](0007-audit-module-decomposition.md)
-- [OpenSpec: split-config-module](../../openspec/changes/split-config-module/proposal.md)
+- [OpenSpec: split-config-module](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/split-config-module/proposal.md)

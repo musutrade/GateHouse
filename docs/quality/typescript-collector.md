@@ -89,6 +89,6 @@ rejects response provenance mismatch, omission, output tampering, undeclared
 output, final decision fields, subprocess failure, timeout and malformed stdout.
 Diagnostics left after failure never become policy input.
 
-[GH-131 validation](gh-131/README.md) includes replay through both transports,
+[GH-131 validation](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-131/README.md) includes replay through both transports,
 the exact native counter oracle, explicit unavailable states and adversarial
 tests. No second-ecosystem certification or required-gate migration is claimed.

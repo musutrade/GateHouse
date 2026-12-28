@@ -212,7 +212,7 @@ audit selection was subsequently corrected in
 cross-platform quality run is [33217867592](https://github.com/musutrade/Harness-Gate/actions/runs/33217867592).
 
 The existing report-template rendering surface is deliberately tracked by the
-separate [confined report-template rendering proposal](../../openspec/changes/report-template-renderer/proposal.md).
+separate [confined report-template rendering proposal](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/report-template-renderer/proposal.md).
 That proposal must settle the schema, migration, compatibility, and loader
 decisions before additional renderer-specific fields are added. The closeout
 review and green CI evidence are recorded in

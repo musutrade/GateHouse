@@ -106,7 +106,7 @@ future bundled-product revival. Shared governance sources remain Core-owned.
 Core 0.4.9 has actual GateHouse signing/provenance and Linux install acceptance,
 followed by completed crates.io delivery; see the
 [public receipt](../releases/0.4.9-public-verification.md). The active measurer
-consumer now uses the separately verified [GateProbes pin](issue-11/README.md),
+consumer now uses the separately verified [GateProbes pin](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/issue-11/README.md),
 with explicit old-identity rollback. Original release acceptance is unchanged.
 
 Native RC8 remains published, prerelease and mutable at the asset layer. Its
@@ -114,7 +114,7 @@ protected tag and verified exact signatures do not imply immutable assets.
 Merged GateProbes [PR #19](https://github.com/musutrade/GateProbes/pull/19) records the
 legacy limitation and enforces actual future-publication protection with a
 machine receipt. It does not modify RC8 or promote it to stable. The
-[Issue 15 reconciliation](issue-15/README.md) records the accepted closure evidence.
+[Issue 15 reconciliation](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/issue-15/README.md) records the accepted closure evidence.
 
 ## Follow-up ownership correction — 2026-10-15
 
@@ -124,12 +124,12 @@ before downloading and point to the full-commit, checksum-verified GateProbes
 installer. The compatibility execution bridge is retired, and GateProbes owns
 the sole editable native installation implementation, version/asset/signing
 selection, upgrade and rollback. Historical tagged Core installers keep their
-original behavior and identities. The [Issue 28 receipt](issue-28/README.md)
+original behavior and identities. The [Issue 28 receipt](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/issue-28/README.md)
 records real public RC8 verification and distinguishes fixture rollback from
 published-version/runtime certification.
 
 Postgres now also has independently signed public delivery with compatible Core
 0.5.0; see the [public receipt](../releases/postgres-service-0.1.1-acceptance.md).
-The [Issue 34 reconciliation](issue-34/README.md) records subsequent source-only
+The [Issue 34 reconciliation](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/issue-34/README.md) records subsequent source-only
 features, cross-repository handoffs and scope limits. Shared governance ownership,
 frozen legacy bytes, required gates and release authority remain unchanged.

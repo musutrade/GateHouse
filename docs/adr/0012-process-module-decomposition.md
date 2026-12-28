@@ -48,4 +48,4 @@ unchanged. Child modules remain private implementation details.
 ## Related
 
 - [ADR-0011](0011-service-module-decomposition.md)
-- [OpenSpec: split-process-module](../../openspec/changes/split-process-module/proposal.md)
+- [OpenSpec: split-process-module](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/split-process-module/proposal.md)

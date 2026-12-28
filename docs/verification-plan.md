@@ -101,7 +101,7 @@ evidence and baselines must not be reset during rollback.
 
 Git-backed previews require Git with --no-lazy-fetch support. Missing partial-clone objects fail with diagnostics instead of launching remote helpers, fetching data or writing Git objects. Existing execution commands retain their normal Git behavior. Preview also omits the optional HEAD object probe because it does not produce an execution source identity.
 
-Core self-measurement selection expands to gh29-verify-plan/1, with fresh base/head collection under the same expanded inventory; see the [measurement migration](quality/issue-29/README.md). Historical reports, thresholds and debt/ratchet rules are preserved.
+Core self-measurement selection expands to gh29-verify-plan/1, with fresh base/head collection under the same expanded inventory; see the [measurement migration](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/issue-29/README.md). Historical reports, thresholds and debt/ratchet rules are preserved.
 
 Component impact version 1 adds `impact_chain` (a deterministic shortest witness),
 `impact_sources` (original changed paths and rule indices), and

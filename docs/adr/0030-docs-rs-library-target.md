@@ -47,4 +47,4 @@ new patch release rather than changing the already-published `0.3.0` package.
 
 - [ADR-0007: Decompose the audit module by responsibility](0007-audit-module-decomposition.md)
 - [ADR-0008: Decompose the workflow configuration module by responsibility](0008-config-module-decomposition.md)
-- [OpenSpec: Fix the docs.rs build target](../../openspec/changes/fix-docs-rs-build/proposal.md)
+- [OpenSpec: Fix the docs.rs build target](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/fix-docs-rs-build/proposal.md)

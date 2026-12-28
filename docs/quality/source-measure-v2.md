@@ -1,10 +1,10 @@
 # GH-94 source measurement series 2
 
 This development-only series resolves the missing closure observations recorded
-in [the preserved draft](gh-94-draft-validation.md). It does not alter shipped
+in [the preserved draft](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-94-draft-validation.md). It does not alter shipped
 instrumentation or replace the reproducible version 1 reports. The operator
 authorized the analyzer, mapping, instrumentation and specification changes for
-GH-94 on 2026-09-07. The [acceptance record](gh-94-validation.md) identifies the
+GH-94 on 2026-09-07. The [acceptance record](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-94-validation.md) identifies the
 measured source trees and results.
 
 ## Versioned contract

@@ -40,5 +40,5 @@ the authoritative baseline evidence for this package.
 The pre-migration candidate from Harness-Gate PR #346 was reviewed and rejected
 for adoption because its timed nextest workload changed without a series
 transition. The accepted record above is retained. See the
-[GateHouse #2 review](../../quality/retained-baseline-review/README.md) for original
+[GateHouse #2 review](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/retained-baseline-review/README.md) for original
 provenance, raw-evidence validation and the decision.

@@ -46,4 +46,4 @@ explicit.
 ## Related
 
 - [ADR-0005](0005-phase-2-optimization-strategy.md)
-- [OpenSpec change: improve-test-fixtures-and-boundaries](../../openspec/changes/improve-test-fixtures-and-boundaries/proposal.md)
+- [OpenSpec change: improve-test-fixtures-and-boundaries](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/improve-test-fixtures-and-boundaries/proposal.md)

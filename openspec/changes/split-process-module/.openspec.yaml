@@ -1,4 +1,0 @@
-schema: spec-driven
-created: 2026-08-27
-goal: Decompose process execution into private responsibility-based modules without changing behavior
-skip_specs: true

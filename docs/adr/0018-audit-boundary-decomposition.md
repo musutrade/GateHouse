@@ -48,4 +48,4 @@ scanner, report, and log-parser modules remain unchanged.
 
 - [ADR-0007](0007-audit-module-decomposition.md)
 - [ADR-0017](0017-scope-module-decomposition.md)
-- [OpenSpec: complete-audit-module-decomposition](../../openspec/changes/complete-audit-module-decomposition/proposal.md)
+- [OpenSpec: complete-audit-module-decomposition](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/complete-audit-module-decomposition/proposal.md)

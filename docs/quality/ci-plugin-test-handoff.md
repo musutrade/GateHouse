@@ -13,7 +13,7 @@ The accepted candidate is `a762f0c4c7da3945367b870bccc39aac8069132f`;
 succeeded. Its required compatibility job ran **103 tests, zero failures/errors/
 skips**, proved Core fixture parity against the original Angular/V8 producer,
 and reported eleven held bundled-runtime methods separately.
-[The original result](issue-10/legacy-compatibility.json) lists every inherited
+[The original result](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/issue-10/legacy-compatibility.json) lists every inherited
 method, owner, scope and execution/hold reason. GateProbes' frozen
 [inventory](https://github.com/musutrade/GateProbes/blob/a762f0c4c7da3945367b870bccc39aac8069132f/compatibility/legacy-core/inventory.json)
 binds each imported test/helper/fixture to its original bytes and owner.
@@ -82,7 +82,7 @@ One GateProbes Linux job restores two checksum/member-verified historical data
 archives (about 36 MB), executes the original compatibility scope and uploads a
 bounded JSON result for seven days. It has a 15-minute timeout. The accepted
 result records 44.317 seconds of execution and 62 seconds of hosted job time;
-[the hosted cost record](issue-10/hosted-cost.json) retains every selected job; no duplicate complete plugin matrix
+[the hosted cost record](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/issue-10/hosted-cost.json) retains every selected job; no duplicate complete plugin matrix
 runs inside Core. The current Core 0.4.9 five-plugin matrix was required once to
 renew cross-repository acceptance, preserving its existing platform selection.
 Superseded failed/cancelled runs remain visible in GitHub.

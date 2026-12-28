@@ -3,7 +3,7 @@
 Status: **pass**, 2026-10-13. All four remaining collectors published from
 GateProbes commit `f9834a988e9e55ec99b7ebe81fb67a9ca16b2928`, after its
 [exact main CI](https://github.com/musutrade/GateProbes/actions/runs/38337521708)
-passed. The [machine receipt](independent-plugin-release-acceptance.json)
+passed. The [machine receipt](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/independent-plugin-release-acceptance.json)
 records the source, tags, public assets, digests, signing identities, verification
 commands and installation results.
 

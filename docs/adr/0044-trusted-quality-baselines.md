@@ -43,4 +43,4 @@ coverage inventory. Both commits use this exact selection; new source absence at
 base remains explicitly verified by the existing measurement machinery. Existing
 selected functions, 80% coverage thresholds, CRAP <=30, historical debt and
 certification requirements remain unchanged. Validation evidence is recorded in
-[GH-182](../quality/gh-182/validation.md); hosted aggregation remains pending.
+[GH-182](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-182/validation.md); hosted aggregation remains pending.

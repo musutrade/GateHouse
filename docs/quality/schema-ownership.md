@@ -2,7 +2,7 @@
 
 This note assigns a single editable source to every JSON Schema used by
 Harness-Gate. It implements decision D4 of
-[the core/plugin split](../../openspec/changes/split-core-and-plugins/design.md):
+[the core/plugin split](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/split-core-and-plugins/design.md):
 schemas are not merged by filename; each role has exactly one owner.
 
 | Role | Owner | Editable root | Contents |

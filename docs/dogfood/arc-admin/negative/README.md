@@ -48,4 +48,4 @@ The CLI runner creates fixtures under `target/quality/gh-205`, checks frozen `so
 
 Both live fixture runners execute in Linux `cargo nextest`; the Python suite also checks retained evidence and rejects rehashed false PASS, fabricated Angular CRAP and reset debt. Hosted **Required Quality Aggregate remains CI pending at submission**; local validation is not its result.
 
-Related records: [OpenSpec design](../../../../openspec/changes/dogfood-harness-gate-on-arc-admin/design.md), [tasks](../../../../openspec/changes/dogfood-harness-gate-on-arc-admin/tasks.md), [ADR-0049](../../../adr/0049-project-owned-validation-extension-boundary.md), [ADR-0044](../../../adr/0044-trusted-quality-baselines.md).
+Related records: [OpenSpec design](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/dogfood-harness-gate-on-arc-admin/design.md), [tasks](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/dogfood-harness-gate-on-arc-admin/tasks.md), [ADR-0049](../../../adr/0049-project-owned-validation-extension-boundary.md), [ADR-0044](../../../adr/0044-trusted-quality-baselines.md).

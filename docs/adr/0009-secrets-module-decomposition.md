@@ -47,4 +47,4 @@ implementation details.
 ## Related
 
 - [ADR-0008](0008-config-module-decomposition.md)
-- [OpenSpec: split-secrets-module](../../openspec/changes/split-secrets-module/proposal.md)
+- [OpenSpec: split-secrets-module](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/split-secrets-module/proposal.md)

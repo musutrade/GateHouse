@@ -48,4 +48,4 @@ codes are not changed.
 ## Related
 
 - [ADR-0006](0006-test-fixtures-and-internal-boundaries.md)
-- [OpenSpec: split-large-modules](../../openspec/changes/split-large-modules/proposal.md)
+- [OpenSpec: split-large-modules](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/split-large-modules/proposal.md)

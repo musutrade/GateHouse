@@ -29,7 +29,7 @@ was true when recorded; use the current guides below for installation and use.
 | Maintain Core boundaries / Core 接口与安全不变量 | [Internal API contracts](core-api-contracts.md) |
 | Build and test from source / 源码开发与数据准备 | [Contributing](../CONTRIBUTING.md), [pinned regression data and offline cache](../test-data/README.md) |
 | Keep the checkout small / 仓库与本地产物整理 | [Incremental size limits](repository-size-policy.md), [Local storage preview and cleanup](local-storage.md) |
-| Review delivered work / 验收与待办 | [Current release and issue status](release-status.md), [Arc Admin native acceptance](quality/arc-native-20260913/README.md), [historical specifications](specs/README.md), [decisions](adr/README.md) |
+| Review delivered work / 验收与待办 | [Current release and issue status](release-status.md), [Arc Admin native acceptance](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/arc-native-20260913/README.md), [historical specifications](specs/README.md), [decisions](adr/README.md) |
 | Restore historical evidence / 历史证据恢复 | [Archive index, scope and verified restoration](quality/archived-evidence.md) |
 
 Core installation, collector installation, native measurement certification and

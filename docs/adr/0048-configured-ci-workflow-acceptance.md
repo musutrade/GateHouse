@@ -3,7 +3,7 @@
 **Status:** Accepted through GH-198 hosted reconciliation: GH-186 run 34419625673,
 attempt 1, Required Quality Aggregate job 102695650692 succeeded. The original
 submission's timing/aggregate prerequisites are resolved by the
-[final retained evidence](../quality/gh-187/hosted-closure.md).
+[final retained evidence](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-187/hosted-closure.md).
 
 **Date:** 2026-09-09
 
@@ -45,4 +45,4 @@ Receipt elapsed time measures the acceptance test only. Completed hosted run/job
 records must establish total runner work and critical path before accepting cost
 claims. Retained historical cohorts inform the decision to keep ineffective
 compiled-cache/build-once experiments reverted; they do not measure this change.
-No reduction is claimed. See [validation and hosted handoff](../quality/gh-186/validation.md).
+No reduction is claimed. See [validation and hosted handoff](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-186/validation.md).

@@ -151,7 +151,7 @@ and the workflow baseline request. Removing quality.toml explicitly restores
 flow-only behavior; retain policy and evidence for review and rollback.
 
 This change adds no hosted collection job or duplicate collection owner. Required Quality Aggregate and hosted integration acceptance remain controller/CI owned;
-The [workflow closure record](quality/gh-187/validation.md) separates retained
+The [workflow closure record](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-187/validation.md) separates retained
 prerequisite hosted success from submitted-head acceptance. A green configuration
 check is not a quality PASS or a claim of hosted acceptance.
 

@@ -39,7 +39,7 @@ single-owner measurement and the lightweight Required Quality Aggregate.
 
 This decision covers configuration only. Compilation, signed request orchestration,
 loaded baseline trust, evidence evaluation and project verify/report integration
-remain later [OpenSpec tasks](../../openspec/changes/integrate-generic-quality-into-project-workflow/tasks.md).
+remain later [OpenSpec tasks](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/integrate-generic-quality-into-project-workflow/tasks.md).
 Configuration validation cannot certify a collector or replace the existing Rust
 release gate. It does not amend CRAP, coverage, debt, ratchet, fail-closed or
 measurement-series semantics.

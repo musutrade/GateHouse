@@ -11,7 +11,7 @@
 The Rust quality path already retains coverage, risk, source and critical-path
 evidence. Future components and cross-component contracts need common identity,
 provenance and policy interfaces without losing the meaning of those measurements.
-The [OpenSpec design](../../openspec/changes/language-agnostic-evidence-policy-architecture/design.md)
+The [OpenSpec design](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/language-agnostic-evidence-policy-architecture/design.md)
 and [ADR-0039](0039-required-risk-and-traceability-gates.md) establish the existing
 required gate as the migration oracle.
 
@@ -63,14 +63,14 @@ results, not independently reimplemented generic collectors.
 The acceptance window covers two retained Linux Rust runs and explicit negative
 fixtures. It does not certify future series, other platforms, hosted shadow
 execution, or a second ecosystem. GH-119 task 10.5 creates the separate
-[TypeScript/Angular proposal](../../openspec/changes/typescript-angular-reference-adapter/proposal.md).
+[TypeScript/Angular proposal](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/typescript-angular-reference-adapter/proposal.md).
 The adapter remains unimplemented and uncertified; final architecture closure
 awaits GH-119 required CI and controller acceptance. Cross-ecosystem stability
 requires real second-ecosystem evidence.
 
 ## TypeScript/Angular follow-up review (GH-136)
 
-The [bounded acceptance review](../quality/gh-136/README.md) supersedes the
+The [bounded acceptance review](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-136/README.md) supersedes the
 implementation status above for this independent adapter follow-up: tasks
 1.1–4.2 have merged PR and required CI evidence, and task 4.3 review is recorded
 with final CI/controller closure pending. Only the retained fixture, exact
@@ -84,7 +84,7 @@ authority migration needs a future independent accepted change.
 
 ## Generic-core consolidation freeze (GH-146)
 
-The [Python product-boundary inventory](../quality/gh-146/python-boundary.md)
+The [Python product-boundary inventory](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-146/python-boundary.md)
 and [shared compatibility corpus](../../tools/quality/fixtures/generic-core/README.md)
 freeze the migration oracle for OpenSpec `consolidate-generic-quality-core-into-rust`
 tasks 1.1–1.2. Generic semantics still run in Python shadow/reference paths.
@@ -96,7 +96,7 @@ this record does not accept the later Rust implementation or authority transfer.
 The independent Rust candidate now implements policy validation, exact typed
 comparison, scope selection, policy-owned requiredness and aggregation, baseline
 lineage, debt/trend ratchets and exception review. The
-[GH-148 compatibility evidence](../quality/gh-148/README.md) covers OpenSpec tasks
+[GH-148 compatibility evidence](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-148/README.md) covers OpenSpec tasks
 3.1–3.2 against the frozen Python oracle. Exception review cannot waive quality
 failures. Cross-component provenance validation remains a separate task 4.1
 boundary that fails closed without a validator. The CLI has no dependency on the
@@ -109,7 +109,7 @@ OpenSpec tasks 4.1–4.2 replace the temporary contract callback above with Rust
 provenance validation over normalized evidence. Rust also constructs the lossless
 project gate table, participant/subject/policy/status/relationship indexes and
 component/local/cross-component aggregates using existing policy requiredness.
-[GH-149 evidence](../quality/gh-149/README.md) compares complete reports with the
+[GH-149 evidence](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-149/README.md) compares complete reports with the
 Python reference and confirms that green local gates cannot hide a breaking
 provider/consumer contract. This is candidate-library implementation only;
 replay acceptance and authority transfer remain separate tasks.
@@ -118,7 +118,7 @@ replay acceptance and authority transfer remain separate tasks.
 
 OpenSpec tasks 5.1–5.4 add an explicit-context Rust replay/comparator and exercise
 the retained Rust, TypeScript/Angular and contract corpora without native
-recollection. [GH-150 evidence](../quality/gh-150/README.md) retains field-level
+recollection. [GH-150 evidence](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-150/README.md) retains field-level
 comparison results and the consolidated fail-closed matrix. The entry point is a
 candidate-library Cargo example, outside the installed CLI. Existing Rust required
 gates and release authority remain unchanged. Hosted shadow integration, authority
@@ -159,6 +159,6 @@ A-class CI/dev tooling and B-class ecosystem adapters, and defines C/D freeze,
 repair, replacement and retirement evidence. The release binary contains all
 generic decision semantics; Python references cannot approve release or provide
 automatic fallback. Required release checks remain unchanged. No new ecosystem
-certification follows from runtime consolidation. [GH-152 closure evidence](../quality/gh-152/README.md)
+certification follows from runtime consolidation. [GH-152 closure evidence](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-152/README.md)
 records local validation and leaves final task 7.3 acceptance to successful
 required CI and controller merge; historical stage records above remain intact.

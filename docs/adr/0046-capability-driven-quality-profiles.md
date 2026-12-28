@@ -36,4 +36,4 @@ and reuse compatibility. Tests cover omission, selected-policy failure, referenc
 series parity, mixed fresh/retained producers and tamper rejection. The accepted
 single-owner CI topology and lightweight Required Quality Aggregate are unchanged.
 Preset generation and hosted integration remain subsequent OpenSpec tasks.
-See [validation evidence](../quality/gh-184/validation.md).
+See [validation evidence](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-184/validation.md).

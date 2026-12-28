@@ -10,7 +10,7 @@ modules remain explicitly informational and cannot improve that aggregate.
 
 This is a new candidate series, `production-location-1`, under the
 [measurement contract](measurement-contract.md) and
-[OpenSpec design](../../openspec/changes/strict-json-results-and-risk-based-quality-gates/design.md).
+[OpenSpec design](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/strict-json-results-and-risk-based-quality-gates/design.md).
 It does not replace the historical measurements in
 [ADR-0025](../adr/0025-phase-1-quality-baseline-gates.md).
 GH-96 task 8.1 adds the production gate alongside the preserved six-module gate

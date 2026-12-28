@@ -88,7 +88,7 @@ coverage is reviewed; do not delete native evidence or baselines during migratio
 
 Tasks 5.1–5.4 add `differential.py`, which verifies this same frozen oracle before
 passing explicit context and retained bytes to the Rust candidate example.
-See [commands, comparator rules and acceptance evidence](../../../../docs/quality/gh-150/README.md).
+See [commands, comparator rules and acceptance evidence](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-150/README.md).
 The original Python replay above remains available. No golden/schema bytes,
 required gates or release authority change. Both the Rust replay and the Python
 reference remain non-authoritative; authority transfer is still tasks 6–7.

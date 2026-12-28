@@ -53,4 +53,4 @@ implementation details.
 ## Related
 
 - [ADR-0015](0015-main-module-decomposition.md)
-- [OpenSpec: split-project-module](../../openspec/changes/split-project-module/proposal.md)
+- [OpenSpec: split-project-module](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/split-project-module/proposal.md)

@@ -38,4 +38,4 @@ native file/function/method counters. Three same-named methods and two anonymous
 arrows have distinct original-source subjects. The native missing-map case,
 templates, generated sources and adversarial provenance are tested separately.
 
-See [GH-130 validation evidence](../../../../../docs/quality/gh-130/README.md).
+See [GH-130 validation evidence](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-130/README.md).

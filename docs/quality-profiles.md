@@ -90,5 +90,5 @@ Critical Paths remains the collection owner and Required Quality Aggregate stays
 lightweight. This change adds no hosted job or duplicate measurement. Actual
 workflow wiring and hosted timing capture remain OpenSpec section 8; the local
 implementation and cost boundaries are recorded in
-[GH-184 validation](quality/gh-184/validation.md) and
+[GH-184 validation](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-184/validation.md) and
 [ADR-0046](adr/0046-capability-driven-quality-profiles.md).

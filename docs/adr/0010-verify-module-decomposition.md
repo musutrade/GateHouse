@@ -45,4 +45,4 @@ implementation details.
 ## Related
 
 - [ADR-0009](0009-secrets-module-decomposition.md)
-- [OpenSpec: split-verify-module](../../openspec/changes/split-verify-module/proposal.md)
+- [OpenSpec: split-verify-module](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/split-verify-module/proposal.md)

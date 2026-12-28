@@ -142,12 +142,12 @@ OpenSpec 的“实现完成”不等于真实 DevRail 流量已经切换。
 
 | 编号 | 记录 | 当前不一致 | 收口动作 |
 | --- | --- | --- | --- |
-| **D-01** | [Phase 1 OpenSpec tasks](../openspec/changes/phase-1-quality-baseline-gates/tasks.md) 与 [ADR-0025](adr/0025-phase-1-quality-baseline-gates.md) | 已收口：task 5.2 已勾选，ADR 已 Accepted，规则集适用范围和收口 green evidence 已记录。 | 已完成；故意失败 PR 若需要，作为独立运维演练跟踪。 |
-| **D-02** | [DevRail capability OpenSpec](../openspec/changes/harness-gate-devrail-capability-contracts/.openspec.yaml) 与 [ADR-0032](adr/0032-harness-gate-devrail-capability-contracts.md) | metadata 为 `implemented-pending-ci`，proposal/ADR 仍是 `Proposed`；真实 release/canary 证据尚未完成。 | 先完成 G-02 至 G-04，再统一更新 proposal、tasks、metadata 和 ADR 状态。 |
-| **D-03** | [parallel-scheduling metadata](../openspec/changes/parallel-scheduling/.openspec.yaml) | 已收口：metadata 为 `implemented`，ADR-0028、PR #36 和 green CI 证据保持关联。 | 已完成；未重新实现 scheduler。 |
-| **D-04** | [project-scoped-configuration proposal/tasks](../openspec/changes/project-scoped-configuration/proposal.md) | 已收口：proposal/tasks 均标记为 Implemented，并记录 PR #38 与 green CI。 | 已完成；运行时行为未改变。 |
-| **D-05** | [close-refactor-documentation README](../openspec/changes/close-refactor-documentation/README.md) 与 [ADR-0021](adr/0021-refactor-documentation-closeout.md) | 已收口：README/OpenSpec 标记为 implemented，ADR-0021 为 Accepted，并记录 PR #28/#32、CI 及 PR #57 的 Phase 2 观察证据。 | 已完成。 |
-| **D-06** | [report-template-renderer proposal](../openspec/changes/report-template-renderer/proposal.md) | `Proposed` 是有意保留的设计状态，不应误标为完成。 | 由产品/维护者决定渲染模式、schema、兼容性和 sandbox 约束；决定前不扩大配置契约。 |
+| **D-01** | [Phase 1 OpenSpec tasks](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/phase-1-quality-baseline-gates/tasks.md) 与 [ADR-0025](adr/0025-phase-1-quality-baseline-gates.md) | 已收口：task 5.2 已勾选，ADR 已 Accepted，规则集适用范围和收口 green evidence 已记录。 | 已完成；故意失败 PR 若需要，作为独立运维演练跟踪。 |
+| **D-02** | [DevRail capability OpenSpec](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/harness-gate-devrail-capability-contracts/.openspec.yaml) 与 [ADR-0032](adr/0032-harness-gate-devrail-capability-contracts.md) | metadata 为 `implemented-pending-ci`，proposal/ADR 仍是 `Proposed`；真实 release/canary 证据尚未完成。 | 先完成 G-02 至 G-04，再统一更新 proposal、tasks、metadata 和 ADR 状态。 |
+| **D-03** | [parallel-scheduling metadata](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/parallel-scheduling/.openspec.yaml) | 已收口：metadata 为 `implemented`，ADR-0028、PR #36 和 green CI 证据保持关联。 | 已完成；未重新实现 scheduler。 |
+| **D-04** | [project-scoped-configuration proposal/tasks](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/project-scoped-configuration/proposal.md) | 已收口：proposal/tasks 均标记为 Implemented，并记录 PR #38 与 green CI。 | 已完成；运行时行为未改变。 |
+| **D-05** | [close-refactor-documentation README](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/close-refactor-documentation/README.md) 与 [ADR-0021](adr/0021-refactor-documentation-closeout.md) | 已收口：README/OpenSpec 标记为 implemented，ADR-0021 为 Accepted，并记录 PR #28/#32、CI 及 PR #57 的 Phase 2 观察证据。 | 已完成。 |
+| **D-06** | [report-template-renderer proposal](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/report-template-renderer/proposal.md) | `Proposed` 是有意保留的设计状态，不应误标为完成。 | 由产品/维护者决定渲染模式、schema、兼容性和 sandbox 约束；决定前不扩大配置契约。 |
 
 ## 5. 已解决项
 
@@ -164,7 +164,7 @@ OpenSpec 的“实现完成”不等于真实 DevRail 流量已经切换。
 
 适配器协议本身也已经作为独立的 P2 设计/实现记录在
 [ADR-0033](adr/0033-signed-out-of-process-adapter-protocol.md) 和
-[harness-gate-adapter-protocol](../openspec/changes/harness-gate-adapter-protocol/proposal.md)；
+[harness-gate-adapter-protocol](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/harness-gate-adapter-protocol/proposal.md)；
 R-06/R-07 是对其信任边界和文案的后续强化，不是重新开启协议实现。
 
 ## 6. 推荐执行顺序
@@ -196,7 +196,7 @@ R-06/R-07 是对其信任边界和文案的后续强化，不是重新开启协�
 - [ADR-0034：Fail-Closed Trust Boundaries](adr/0034-fail-closed-trust-boundaries.md)
 - [ADR-0032：Harness-Gate 与 DevRail 能力边界](adr/0032-harness-gate-devrail-capability-contracts.md)
 - [ADR-0025：Phase 1 Quality Baseline Gates](adr/0025-phase-1-quality-baseline-gates.md)
-- [Fail-Closed OpenSpec](../openspec/changes/fail-closed-trust-boundaries/proposal.md)
-- [DevRail Capability Contracts OpenSpec](../openspec/changes/harness-gate-devrail-capability-contracts/proposal.md)
+- [Fail-Closed OpenSpec](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/fail-closed-trust-boundaries/proposal.md)
+- [DevRail Capability Contracts OpenSpec](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/harness-gate-devrail-capability-contracts/proposal.md)
 - [Release workflow](../.github/workflows/release.yml)
 - [CI workflow](../.github/workflows/ci.yml)

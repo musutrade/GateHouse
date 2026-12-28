@@ -1,6 +1,6 @@
 # Arc-Admin assurance before state
 
-> Historical source/evidence snapshot: recorded file hashes in this directory are preserved. For the completed current native integration, released Core fixes and scoped cost observation, see the [2026-09-13 acceptance](../../quality/arc-native-20260913/README.md) and [release status](../../release-status.md).
+> Historical source/evidence snapshot: recorded file hashes in this directory are preserved. For the completed current native integration, released Core fixes and scoped cost observation, see the [2026-09-13 acceptance](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/arc-native-20260913/README.md) and [release status](../../release-status.md).
 
 GH-208 [final recommendation and rollback boundary](decision/README.md): **no
 authority transfer**. Retain `cargo flow` and bounded shadow mode; native quality,
@@ -11,7 +11,7 @@ Follow-on records: [execution import (GH-202)](import/README.md), [generic quali
 
 This freezes OpenSpec `dogfood-harness-gate-on-arc-admin` tasks 2.1–2.4 for GH-201, before import, shadow execution or transfer of authority. The source is **musutrade/arc-admin at `9982ed556eaf997910824d7b682946147c81a16a`**, the main-branch merge of PR #30 on 2026-08-24. Evidence was captured read-only through GitHub on 2026-09-10. No Arc-Admin checkout was executed or modified. Source inspection confirms execution semantics; historical Actions records provide observed CI outcomes and timing. This is not a fresh local Arc-Admin verification or parity claim.
 
-The assurance boundary includes every selected command, both prelude checks, environment isolation, scope selection and all three CI workflows. Nothing here authorizes removing a blocker. Harness-Gate's CRAP, coverage, debt, ratchet, fail-closed behavior and Rust policy authority are unchanged. See [ADR-0049](../../adr/0049-project-owned-validation-extension-boundary.md), [Engineering Policy §7](../../engineering-policy.md#7-project-owned-validation-and-extension-boundaries) and the [OpenSpec tasks](../../../openspec/changes/dogfood-harness-gate-on-arc-admin/tasks.md).
+The assurance boundary includes every selected command, both prelude checks, environment isolation, scope selection and all three CI workflows. Nothing here authorizes removing a blocker. Harness-Gate's CRAP, coverage, debt, ratchet, fail-closed behavior and Rust policy authority are unchanged. See [ADR-0049](../../adr/0049-project-owned-validation-extension-boundary.md), [Engineering Policy §7](../../engineering-policy.md#7-project-owned-validation-and-extension-boundaries) and the [OpenSpec tasks](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/dogfood-harness-gate-on-arc-admin/tasks.md).
 
 ## Reproduce and inspect
 

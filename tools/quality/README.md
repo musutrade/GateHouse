@@ -1,7 +1,7 @@
 # Quality evidence and required CI gates
 
 This directory contains Python CI tooling, ecosystem adapters, generic shadow
-semantics and migration references. The [frozen product-boundary inventory](../../docs/quality/gh-146/python-boundary.md)
+semantics and migration references. The [frozen product-boundary inventory](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-146/python-boundary.md)
 classifies every production module and records its callers, authority and final
 disposition. These modules are not linked into, packaged with, or executed by
 the `harness-gate` release binary. After GH-151 hosted acceptance, `harness-gate quality evaluate` owns authoritative

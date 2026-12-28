@@ -50,7 +50,7 @@ CI_PARALLEL_RISK=1 python3 tools/quality/ci_quality.py collect \
 
 当时结论：代码修复与第一组诊断完成，保留默认关闭，不修改 CI workflow。没有证据支持原先节省约 240 秒的预估，也不把本机单组结果外推为 GitHub CI 收益。当时没有启动额外重复测量、提交或推送。
 
-[结构化结果](ci-parallel-risk-local-result.json) 保留指标、差异摘要及证据摘要哈希。原始日志和报告位于本地 `/mnt/dev-ssd/gatehouse-ci-parallel-20261015-r3/`；测量脚本及审查证据位于 `~/.local/state/herdr-issue-flow/musutrade-GateHouse/ci-parallel-risk-20261015/`。
+[结构化结果](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/ci-parallel-risk-local-result.json) 保留指标、差异摘要及证据摘要哈希。原始日志和报告位于本地 `/mnt/dev-ssd/gatehouse-ci-parallel-20261015-r3/`；测量脚本及审查证据位于 `~/.local/state/herdr-issue-flow/musutrade-GateHouse/ci-parallel-risk-20261015/`。
 
 ## GitHub runner 配对实测与启用
 
@@ -69,4 +69,4 @@ PR #71 合并（`33d780541e083499a643efcbcb1348836ab39a0b`）后，在同一窗�
 - 噪声说明：单配对观测，且 legacy（232.8 与 197.7 秒）存在与开关无关的波动；Risk 阶段差值超过该波动。串行基线本身可复现（PR #71 为 759 秒、PR #72 为 761 秒）。
 - 合并后基线收益：base 侧测试优化使 base-coverage 从 260.13 秒降至 188.48 秒（-71.65 秒），与并行开关相互独立。
 
-据此在 `.github/workflows/ci.yml` 的质量收集步骤显式设置 `CI_PARALLEL_RISK: '1'`。建议对随后的 1-2 个 PR run 观察稳定性，再将该收益视为已确立。结构化证据见 [hosted 结果](ci-parallel-risk-hosted-result.json)。
+据此在 `.github/workflows/ci.yml` 的质量收集步骤显式设置 `CI_PARALLEL_RISK: '1'`。建议对随后的 1-2 个 PR run 观察稳定性，再将该收益视为已确立。结构化证据见 [hosted 结果](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/ci-parallel-risk-hosted-result.json)。
