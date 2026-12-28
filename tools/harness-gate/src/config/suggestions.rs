@@ -56,6 +56,17 @@ struct StepView {
     log: Option<toml::Spanned<String>>,
 }
 
+pub(crate) fn compute_plan_value(
+    root: &Path,
+    override_path: Option<PathBuf>,
+) -> Result<serde_json::Value> {
+    let root = root.canonicalize().context("resolve project root")?;
+    let path = resolve_config_path(&root, override_path)?;
+    let source = read_config_source(&path)?;
+    let plan = plan(&source, &path, &root);
+    serde_json::to_value(&plan).context("encode workflow suggestion plan")
+}
+
 pub(crate) fn run(
     root: &Path,
     override_path: Option<PathBuf>,

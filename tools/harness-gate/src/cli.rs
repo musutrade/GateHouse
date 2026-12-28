@@ -9,7 +9,7 @@ use std::path::PathBuf;
     version,
     about = "Configuration-driven project verification: init -> verify -> one project decision",
     arg_required_else_help = true,
-    after_help = "Project workflow:\n  harness-gate init --preset rust-api --presets-dir /path/to/GateProbes/presets\n  harness-gate config check\n  harness-gate verify --profile ci --all\n\nReference presets generate flow + quality configuration. Provision trusted collector\nstate, signed requests and keys before verify; see generated QUALITY.md.\nEcosystem identity is configuration/pack data; collectors measure, Rust decides.\nAdvanced interfaces: quality evaluate and adapter run (explicit trusted inputs)."
+    after_help = "Step 1 - Execution-only quick start (flow-only; no quality result, never quality PASS):\n  harness-gate init --preset generic\n  # Or with a reviewed external preset without quality.toml/packs:\n  harness-gate init --preset rust-api --presets-dir /path/to/GateProbes/presets --execution-only\n  harness-gate config check\n  harness-gate verify --plan --all\n  harness-gate verify --all\n\nStep 2 - Trusted quality gates (requires quality.toml + host-provisioned inputs):\n  harness-gate init --preset rust-api --presets-dir /path/to/GateProbes/presets\n  harness-gate config check && harness-gate doctor\n  # Review generated QUALITY.md; provision trusted state, signed requests and keys.\n  harness-gate verify --profile ci --all\n\n`generic` checks Git whitespace and mandatory built-in gates (no language toolchain).\nEcosystem identity is configuration/pack data; collectors measure, Rust decides.\nAdvanced interfaces: quality evaluate and adapter run (explicit trusted inputs)."
 )]
 pub(crate) struct Cli {
     #[command(flatten)]
@@ -266,7 +266,7 @@ pub(crate) enum Commands {
         #[arg(long, default_value_t = 0, value_name = "N")]
         failure_tail_lines: usize,
     },
-    /// Initialize flow and reference quality packs; provision trusted inputs before verify.
+    /// Initialize flow and optional reference quality packs; use --execution-only for flow-only setup.
     Init {
         /// Choose a preset and confirm initialization in a terminal.
         #[arg(long, conflicts_with = "preset")]
@@ -279,12 +279,46 @@ pub(crate) enum Commands {
         plugin: Option<String>,
         #[arg(long, default_value = "generic")]
         preset: String,
-        /// Replace existing .harness-gate configuration files.
+        /// Generate execution-only configuration (flow.toml, audit.toml, secrets.toml, .gitignore) without quality.toml, packs, or QUALITY.md.
+        #[arg(long)]
+        execution_only: bool,
+        /// Replace existing .harness-gate configuration files (never removes or downgrades an existing quality.toml under --execution-only).
         #[arg(long)]
         force: bool,
     },
     /// List the generic preset and an explicitly selected external catalog.
     Presets,
+    /// Run the strictly read-only MCP stdio server (zero writes, subprocesses, network, or nonce consumption).
+    Mcp,
+    /// Preview and interactively write a managed Harness-Gate guidance block to AGENTS.md or CLAUDE.md.
+    AgentGuidance {
+        /// Target root-level guidance file (AGENTS.md or CLAUDE.md).
+        #[arg(long, value_enum)]
+        target: AgentGuidanceTarget,
+        /// Print the exact preview diff without prompting or writing any file.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Run a non-authoritative, partial file-level diagnostic without executing steps or writing reports.
+    Diagnose {
+        /// Repository-relative file path(s) to diagnose (repeat --file for multiple files).
+        #[arg(long = "file", value_name = "REL_PATH", required = true)]
+        files: Vec<PathBuf>,
+        /// Select a declared profile (defaults to project.default_profile).
+        #[arg(long, value_name = "PROFILE")]
+        profile: Option<String>,
+        /// Emit the versioned file-diagnostic/v1 JSON envelope on stdout.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum AgentGuidanceTarget {
+    #[value(name = "AGENTS.md")]
+    AgentsMd,
+    #[value(name = "CLAUDE.md")]
+    ClaudeMd,
 }
 
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]

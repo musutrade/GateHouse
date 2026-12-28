@@ -3,7 +3,12 @@
 主流程为 **`init -> verify -> one project decision`**。先阅读[质量快速开始与架构](quality-workflow.md)，了解 capability 状态、认证范围、baseline/profile、artifact 信任、迁移与故障排查。生态/语言/框架名称属于配置与 pack 数据，通用层不需要为新增语言名称修改核心代码；`quality evaluate` 和 `adapter run` 保留为高级接口。
 
 可选的 `.harness-gate/quality.toml` v1 配置、采集器权限和跨配置校验见
-[质量配置参考](quality-configuration.md)。没有该文件时保留原有 flow 行为。
+[质量配置参考](quality-configuration.md)。没有该文件时保留原有 flow 行为；可用
+`harness-gate init --preset <name> --execution-only` 显式初始化纯执行配置（遇到已有
+`quality.toml` 即使带 `--force` 也会拒绝降级）。面向 AI Agent 集成，Core 还提供严格
+只读无副作用的 `harness-gate mcp` stdio 服务、可预览幂等受管块守则生成
+`harness-gate agent-guidance --target AGENTS.md|CLAUDE.md`，以及非权威文件级局部诊断
+`harness-gate diagnose --file <rel-path> --json`（`file-diagnostic/v1`，严禁替代正式 CI）。
 
 
 本文档说明 `.harness-gate/flow.toml` 和审计规则文件的完整配置模型。首次接入请先阅读上一级的 [操作手册](../README.md)，再按需查阅本参考。

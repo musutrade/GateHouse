@@ -53,6 +53,19 @@ pub fn validate_verification_result_summary(instance: &Value) -> Result<(), Stri
     validate_document(&load_verification_result_summary_schema(), instance)
 }
 
+#[allow(dead_code)]
+pub fn load_file_diagnostic_schema() -> Value {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../schema/file-diagnostic.schema.json");
+    serde_json::from_slice(&std::fs::read(path).expect("read file-diagnostic schema"))
+        .expect("parse file-diagnostic schema")
+}
+
+#[allow(dead_code)]
+pub fn validate_file_diagnostic(instance: &Value) -> Result<(), String> {
+    validate_document(&load_file_diagnostic_schema(), instance)
+}
+
 pub fn validate_document(schema: &Value, instance: &Value) -> Result<(), String> {
     check_schema(schema, "#")?;
     validate(schema, instance, schema, "$")

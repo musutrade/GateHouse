@@ -6,8 +6,14 @@ capability states, certification, baseline/profile behavior, artifact trust and
 troubleshooting. Execution mechanics below compose with quality policy;
 `quality evaluate` and `adapter run` are advanced interfaces.
 
-For generated quality defaults, composable packs and flow-only adoption, see
-[quality presets and migration](quality-presets.md).
+For generated quality defaults, composable packs and flow-only adoption (including
+`harness-gate init --preset <name> --execution-only`, which writes only execution files
+and refuses to downgrade an existing `.harness-gate/quality.toml`), see
+[quality presets and migration](quality-presets.md). For AI coding agent integration,
+Core also provides the strictly read-only `harness-gate mcp` stdio server, previewable
+managed guardrails (`harness-gate agent-guidance --target AGENTS.md|CLAUDE.md`), and
+non-authoritative partial file diagnostics (`harness-gate diagnose --file <rel-path> --json`,
+schema `file-diagnostic/v1`).
 
 For compatible Arc-Flow v2 execution declarations, `harness-gate config import --execution-only`
 generates configuration and a deterministic parity/UX report. See

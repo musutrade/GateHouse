@@ -10,9 +10,10 @@ pub fn init(target: &Path, name: &str, force: bool) -> Result<()> {
 }
 
 pub fn init_from(target: &Path, name: &str, force: bool, directory: Option<&Path>) -> Result<()> {
-    initialize(target, name, force, directory, None)
+    initialize(target, name, force, directory, None, false)
 }
 
+#[cfg(test)]
 pub fn init_named(
     target: &Path,
     name: &str,
@@ -20,10 +21,57 @@ pub fn init_named(
     directory: Option<&Path>,
     project_name: Option<&str>,
 ) -> Result<()> {
-    match (directory, project_name) {
-        (None, None) => init(target, name, force),
-        (Some(directory), None) => init_from(target, name, force, Some(directory)),
-        (_, Some(_)) => initialize(target, name, force, directory, project_name),
+    init_with_options(target, name, force, directory, project_name, false)
+}
+
+pub fn init_with_options(
+    target: &Path,
+    name: &str,
+    force: bool,
+    directory: Option<&Path>,
+    project_name: Option<&str>,
+    execution_only: bool,
+) -> Result<()> {
+    match (directory, project_name, execution_only) {
+        (None, None, false) => init(target, name, force),
+        (Some(directory), None, false) => init_from(target, name, force, Some(directory)),
+        _ => initialize(target, name, force, directory, project_name, execution_only),
+    }
+}
+
+fn ensure_no_existing_quality_config(root: &Path) -> Result<()> {
+    let state_dir = root.join(".harness-gate");
+    match fs::symlink_metadata(&state_dir) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            anyhow::bail!(
+                "cannot run init --execution-only because {} is a symbolic link",
+                state_dir.display()
+            );
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(error).with_context(|| {
+                format!(
+                    "inspect state directory {} before init --execution-only",
+                    state_dir.display()
+                )
+            });
+        }
+    }
+    let quality_path = root.join(crate::config::quality::QUALITY_CONFIG_PATH);
+    match fs::symlink_metadata(&quality_path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Ok(_) => anyhow::bail!(
+            "cannot run init --execution-only because {} already exists (refusing to downgrade or overwrite a quality-configured project, even with --force)",
+            quality_path.display()
+        ),
+        Err(error) => Err(error).with_context(|| {
+            format!(
+                "inspect existing quality configuration {} before init --execution-only",
+                quality_path.display()
+            )
+        }),
     }
 }
 
@@ -33,6 +81,7 @@ fn initialize(
     force: bool,
     directory: Option<&Path>,
     project_name: Option<&str>,
+    execution_only: bool,
 ) -> Result<()> {
     if let Some(name) = project_name {
         validate_project_name(name)?;
@@ -43,6 +92,9 @@ fn initialize(
     let root = target
         .canonicalize()
         .with_context(|| format!("resolve project directory {}", target.display()))?;
+    if execution_only {
+        ensure_no_existing_quality_config(&root)?;
+    }
     let flow_path = resolve_inside(&root, PathBuf::from(DEFAULT_CONFIG_PATH))?;
     let audit_path = resolve_inside(&root, PathBuf::from(".harness-gate/audit.toml"))?;
     let secrets_path = resolve_inside(&root, PathBuf::from(".harness-gate/secrets.toml"))?;
@@ -57,33 +109,12 @@ fn initialize(
     config.validate()?;
     let directory = flow_path.parent().context("flow config has no parent")?;
     let flow_content = toml::to_string_pretty(&config)?;
-    let mut extra_files = Vec::new();
-    if let Some(recipe) = &preset.recipe {
-        let composition = super::composition::compose(
-            recipe,
-            &preset
-                .packs
-                .iter()
-                .map(|(id, text)| (id.as_str(), text.as_str()))
-                .collect::<Vec<_>>(),
-            &config.project.name,
-        )?;
-        crate::config::quality::validate_project_identifier(&composition.quality.project.id)?;
-        let mut files = composition.files;
-        files.insert(
-            crate::config::quality::QUALITY_CONFIG_PATH.into(),
-            toml::to_string_pretty(&composition.quality)?,
-        );
-        files.insert(
-            ".harness-gate/QUALITY.md".into(),
-            include_str!("../../presets/QUALITY.md").into(),
-        );
-        for (path, content) in files {
-            let path = resolve_inside(&root, PathBuf::from(path))?;
-            ensure_writable(&path, force)?;
-            extra_files.push((path, content));
-        }
-    }
+    let quality_generated = !execution_only && preset.recipe.is_some();
+    let extra_files = if quality_generated {
+        compose_quality_files(&root, &preset, &config.project.name, force)?
+    } else {
+        Vec::new()
+    };
     let gitignore = resolve_inside(&root, PathBuf::from(".harness-gate/.gitignore"))?;
     let mut flow_entries = vec![
         (audit_path.as_path(), AUDIT_TEMPLATE.as_bytes()),
@@ -113,6 +144,71 @@ fn initialize(
         })?;
     }
 
+    let existing_quality_preserved =
+        has_preserved_quality_config(&root, execution_only, quality_generated);
+    print_init_guidance(
+        name,
+        directory,
+        &root,
+        execution_only,
+        quality_generated,
+        existing_quality_preserved,
+    );
+    Ok(())
+}
+
+fn compose_quality_files(
+    root: &Path,
+    preset: &catalog::Preset,
+    project_name: &str,
+    force: bool,
+) -> Result<Vec<(PathBuf, String)>> {
+    let Some(recipe) = preset.recipe.as_deref() else {
+        return Ok(Vec::new());
+    };
+    let packs = preset
+        .packs
+        .iter()
+        .map(|(id, text)| (id.as_str(), text.as_str()))
+        .collect::<Vec<_>>();
+    let composition = super::composition::compose(recipe, &packs, project_name)?;
+    crate::config::quality::validate_project_identifier(&composition.quality.project.id)?;
+    let mut files = composition.files;
+    files.insert(
+        crate::config::quality::QUALITY_CONFIG_PATH.into(),
+        toml::to_string_pretty(&composition.quality)?,
+    );
+    files.insert(
+        ".harness-gate/QUALITY.md".into(),
+        include_str!("../../presets/QUALITY.md").into(),
+    );
+    let mut extra_files = Vec::with_capacity(files.len());
+    for (path, content) in files {
+        let path = resolve_inside(root, PathBuf::from(path))?;
+        ensure_writable(&path, force)?;
+        extra_files.push((path, content));
+    }
+    Ok(extra_files)
+}
+
+fn has_preserved_quality_config(
+    root: &Path,
+    execution_only: bool,
+    quality_generated: bool,
+) -> bool {
+    !execution_only
+        && !quality_generated
+        && fs::symlink_metadata(root.join(crate::config::quality::QUALITY_CONFIG_PATH)).is_ok()
+}
+
+fn print_init_guidance(
+    name: &str,
+    directory: &Path,
+    root: &Path,
+    execution_only: bool,
+    quality_generated: bool,
+    existing_quality_preserved: bool,
+) {
     println!(
         "Initialized preset {name:?} in {}",
         directory.display().to_string().escape_debug()
@@ -130,13 +226,16 @@ fn initialize(
     println!(
         "    Inspect the configured default-profile plan without running gates, commands or collectors."
     );
-    if preset.recipe.is_some() {
+    if quality_generated {
         println!("Quality enabled: review .harness-gate/QUALITY.md and provision signed workflow inputs before verify.");
+    } else if existing_quality_preserved {
+        println!("Existing .harness-gate/quality.toml was preserved; no quality policy was generated by this preset. Review .harness-gate/quality.toml and provision signed workflow inputs before verify.");
+    } else if execution_only {
+        println!("Execution-only (flow-only) mode: quality.toml, packs, and QUALITY.md were omitted (no quality result; does not establish quality PASS).");
     } else {
-        println!("Quality remains opt-in; no quality policy was generated.");
+        println!("Flow-only mode: quality remains opt-in; no quality policy was generated (no quality result; does not establish quality PASS).");
     }
     println!("After reviewing the configuration and prerequisites, run harness-gate verify --all to execute verification.");
-    Ok(())
 }
 
 pub(super) fn project_id(root: &Path) -> String {
@@ -179,6 +278,7 @@ pub fn interactive(
     force: bool,
     directory: Option<&Path>,
     project_name: Option<&str>,
+    execution_only: bool,
 ) -> Result<Option<InitSelection>> {
     use std::io::{self, IsTerminal};
     anyhow::ensure!(io::stdin().is_terminal() && io::stderr().is_terminal(),
@@ -198,6 +298,7 @@ pub fn interactive(
         target,
         force,
         &default_name,
+        execution_only,
         &mut io::stdin().lock(),
         &mut io::stderr().lock(),
     )
@@ -218,12 +319,14 @@ fn read_answer(reader: &mut impl std::io::BufRead, limit: u64) -> Result<Option<
     Ok((read != 0).then(|| answer.trim_end_matches(['\r', '\n']).to_owned()))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn select(
     choices: &[(String, String)],
     recommendation: Option<&catalog::Recommendation>,
     target: &Path,
     force: bool,
     default_name: &str,
+    execution_only: bool,
     reader: &mut impl std::io::BufRead,
     output: &mut impl std::io::Write,
 ) -> Result<Option<InitSelection>> {
@@ -233,11 +336,17 @@ fn select(
     let Some(project_name) = select_project_name(default_name, reader, output)? else {
         return Ok(None);
     };
+    let mode_label = if execution_only {
+        "execution-only (flow-only, omitting quality.toml/packs)"
+    } else {
+        "standard"
+    };
     writeln!(
         output,
-        "Project {}: initialize {:?} in {} (replace existing files: {})?",
+        "Project {}: initialize {:?} [mode: {}] in {} (replace existing files: {})?",
         project_name.escape_debug(),
         preset,
+        mode_label,
         target.display().to_string().escape_debug(),
         force
     )?;
@@ -348,6 +457,7 @@ mod interactive_tests {
             root.path(),
             false,
             "project",
+            false,
             &mut "2\ncustom-name\ny\n".as_bytes(),
             &mut Vec::new(),
         )
@@ -516,6 +626,7 @@ mod interactive_tests {
                 Path::new("project"),
                 false,
                 "project",
+                false,
                 &mut input.as_bytes(),
                 &mut Vec::new()
             )
@@ -529,6 +640,7 @@ mod interactive_tests {
                 Path::new("project"),
                 false,
                 "project",
+                false,
                 &mut input.as_bytes(),
                 &mut Vec::new()
             )
@@ -543,6 +655,7 @@ mod interactive_tests {
                 Path::new("project"),
                 false,
                 "project",
+                false,
                 &mut "1\n\ny\n".as_bytes(),
                 &mut output
             )

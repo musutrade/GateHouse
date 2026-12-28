@@ -984,3 +984,27 @@ timeout_secs = 10
         hyphen_sum["suggested_next_commands"]
     );
 }
+
+#[test]
+fn file_diagnostic_schema_accepts_real_output_and_rejects_authoritative_or_extra_fields() {
+    let root = git_fixture("exit 0");
+    let out = run_gate(root.path(), &["diagnose", "--file", "input", "--json"]);
+    assert!(out.status.success(), "{out:?}");
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    schema_validator::validate_file_diagnostic(&doc).unwrap();
+
+    let mut extra = doc.clone();
+    extra
+        .as_object_mut()
+        .unwrap()
+        .insert("unexpected".into(), json!(true));
+    assert!(schema_validator::validate_file_diagnostic(&extra).is_err());
+
+    let mut auth = doc.clone();
+    auth["authoritative"] = json!(true);
+    assert!(schema_validator::validate_file_diagnostic(&auth).is_err());
+
+    let mut non_null_verdict = doc.clone();
+    non_null_verdict["verification_result"] = json!({"status": "PASS"});
+    assert!(schema_validator::validate_file_diagnostic(&non_null_verdict).is_err());
+}

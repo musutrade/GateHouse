@@ -1,0 +1,291 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/musutrade/GateHouse/blob/main/schema/file-diagnostic.schema.json",
+  "title": "Harness-Gate Non-Authoritative File Diagnostic (file-diagnostic/v1)",
+  "description": "Read-only, partial, non-authoritative file-level incremental diagnostic envelope emitted by `harness-gate diagnose --file <rel-path> --json`. Never executes steps, writes reports, updates cache/baselines, or consumes nonces, and never establishes CI PASS.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "authoritative",
+    "partial",
+    "ci_eligible",
+    "verification_result",
+    "status",
+    "notice",
+    "profile",
+    "unmatched_policy",
+    "requested_files",
+    "evaluated_files",
+    "file_matches",
+    "affected_components",
+    "impact_chains",
+    "selected_steps",
+    "not_executed",
+    "reasons",
+    "omissions",
+    "recommended_commands",
+    "diagnostics"
+  ],
+  "properties": {
+    "schema": {
+      "const": "file-diagnostic/v1"
+    },
+    "authoritative": {
+      "const": false
+    },
+    "partial": {
+      "const": true
+    },
+    "ci_eligible": {
+      "const": false
+    },
+    "verification_result": {
+      "type": "null"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "bounded",
+        "expanded",
+        "undecidable",
+        "invalid_request"
+      ]
+    },
+    "notice": {
+      "type": "string",
+      "minLength": 1
+    },
+    "profile": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "unmatched_policy": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "fail",
+            "all",
+            "ignore"
+          ]
+        }
+      ]
+    },
+    "requested_files": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "evaluated_files": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "file_matches": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/FileMatch"
+      }
+    },
+    "affected_components": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "impact_chains": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/ImpactChain"
+      }
+    },
+    "selected_steps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/SelectedStep"
+      }
+    },
+    "not_executed": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "reasons": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/Reason"
+      }
+    },
+    "omissions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/Reason"
+      }
+    },
+    "recommended_commands": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Reason"
+      }
+    }
+  },
+  "definitions": {
+    "Reason": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "FileMatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "matched",
+        "rules",
+        "direct_components",
+        "status"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "matched": {
+          "type": "boolean"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "direct_components": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "matched",
+            "unmatched_fail",
+            "unmatched_all",
+            "unmatched_ignored"
+          ]
+        }
+      }
+    },
+    "ImpactChain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "component",
+        "chain"
+      ],
+      "properties": {
+        "component": {
+          "type": "string",
+          "minLength": 1
+        },
+        "chain": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "SelectedStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "kind",
+        "component",
+        "depends_on",
+        "reason"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "builtin-gate",
+            "external-step"
+          ]
+        },
+        "component": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

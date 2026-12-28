@@ -435,7 +435,7 @@ fn detailed_explanation(code: &str) -> Option<&'static str> {
         .map(|entry| entry.1)
 }
 
-pub(crate) fn explain(code: &str, json: bool) -> anyhow::Result<bool> {
+pub(crate) fn lookup_explanation(code: &str) -> anyhow::Result<Explanation> {
     let (_, title, help) = EXPLANATIONS
         .iter()
         .copied()
@@ -443,7 +443,7 @@ pub(crate) fn explain(code: &str, json: bool) -> anyhow::Result<bool> {
         .chain(config_explanations())
         .find(|entry| entry.0 == code)
         .ok_or_else(|| anyhow::anyhow!("unknown machine failure code or CLI error code or configuration diagnostic code; see docs/failure-codes.md for supported codes"))?;
-    let explanation = Explanation {
+    Ok(Explanation {
         code: code.to_owned(),
         details: detailed_explanation(code),
         title,
@@ -452,7 +452,11 @@ pub(crate) fn explain(code: &str, json: bool) -> anyhow::Result<bool> {
             "https://github.com/musutrade/GateHouse/blob/main/docs/failure-codes.md#{}",
             code.to_ascii_lowercase().replace('_', "-")
         ),
-    };
+    })
+}
+
+pub(crate) fn explain(code: &str, json: bool) -> anyhow::Result<bool> {
+    let explanation = lookup_explanation(code)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&explanation)?);
     } else {
@@ -468,7 +472,7 @@ pub(crate) fn explain(code: &str, json: bool) -> anyhow::Result<bool> {
 }
 
 /// Catalog discovery never loads project configuration or evaluates policy.
-pub(crate) fn discover(search: Option<&str>, json: bool) -> anyhow::Result<bool> {
+pub(crate) fn discover_explanations(search: Option<&str>) -> anyhow::Result<Vec<Explanation>> {
     let query = search.unwrap_or("").trim().to_ascii_lowercase();
     anyhow::ensure!(
         search.is_none() || !query.is_empty(),
@@ -496,6 +500,12 @@ pub(crate) fn discover(search: Option<&str>, json: bool) -> anyhow::Result<bool>
         })
         .collect();
     entries.sort_by(|left, right| left.code.cmp(&right.code));
+    Ok(entries)
+}
+
+/// Catalog discovery never loads project configuration or evaluates policy.
+pub(crate) fn discover(search: Option<&str>, json: bool) -> anyhow::Result<bool> {
+    let entries = discover_explanations(search)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&entries)?);
     } else if entries.is_empty() {
