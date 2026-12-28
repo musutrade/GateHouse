@@ -3,7 +3,7 @@
 This page records the locked development complexity analyzer and the
 machine-readable evidence it emits. It is the written contract behind
 OpenSpec tasks 1.2 and 1.3 in
-[`strict-json-results-and-risk-based-quality-gates`](../../openspec/changes/strict-json-results-and-risk-based-quality-gates/proposal.md):
+[`strict-json-results-and-risk-based-quality-gates`](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/strict-json-results-and-risk-based-quality-gates/proposal.md):
 the analyzer choice, license, syntax limits, and frozen fixture are fixed so
 that raw complexity evidence can be reproduced, compared, and reviewed. This
 contract changes quality tooling only; it does not change Harness-Gate

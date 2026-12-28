@@ -59,7 +59,7 @@ service runtimes still require a reviewed Rust change rather than a plugin API.
 
 ## Related
 
-- [OpenSpec: Harden Gate Boundaries and Delivery Contracts](../../openspec/changes/harden-gate-review-findings/proposal.md)
+- [OpenSpec: Harden Gate Boundaries and Delivery Contracts](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/harden-gate-review-findings/proposal.md)
 - [ADR-0025: Phase 1 Quality Baseline Gates](0025-phase-1-quality-baseline-gates.md)
 - [ADR-0028: Dependency-Aware Parallel Scheduling](0028-parallel-scheduling.md)
 

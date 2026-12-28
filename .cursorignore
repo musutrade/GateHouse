@@ -1,0 +1,13 @@
+# Exclude historical evidence, dogfood snapshots, frozen legacy trees, and
+# large regression fixtures from default AI IDE indexing.
+
+docs/dogfood/
+docs/benchmarks/
+docs/quality/issue-*/
+docs/quality/gh-*/
+docs/quality/ci-topology/
+docs/quality/archived-evidence-index.json
+docs/quality/ci-plugin-test-handoff.json
+retired/
+tools/quality/fixtures/
+tools/harness-gate/fixtures/

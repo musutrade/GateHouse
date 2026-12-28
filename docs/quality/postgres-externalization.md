@@ -111,4 +111,4 @@ three installed presets with preserved execution/quality gates. GateHouse PR #38
 closed #24. The original 0.1.0 failed publication and immutable tags remain intact.
 This closes the compatible-public-pair condition; it does not certify another
 platform or change requiredness, thresholds, baseline/debt/ratchet or authority.
-The [umbrella reconciliation](issue-34/README.md) records the wider follow-up.
+The [umbrella reconciliation](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/issue-34/README.md) records the wider follow-up.

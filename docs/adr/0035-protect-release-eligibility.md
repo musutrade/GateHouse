@@ -115,7 +115,7 @@ and policy artifacts are retained for diagnosis.
 
 - [ADR-0034: Enforce Fail-Closed Trust Boundaries](0034-fail-closed-trust-boundaries.md)
 - [ADR-0032: Harness-Gate and DevRail Capability Contracts](0032-harness-gate-devrail-capability-contracts.md)
-- [Release governance OpenSpec](../../openspec/changes/release-governance-hardening/proposal.md)
+- [Release governance OpenSpec](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/release-governance-hardening/proposal.md)
 - [Release governance operations](../release-governance.md)
 
 ## Acceptance Evidence

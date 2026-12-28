@@ -53,4 +53,4 @@ semantics unchanged. Child modules remain private implementation details.
 ## Related
 
 - [ADR-0010](0010-verify-module-decomposition.md)
-- [OpenSpec: split-service-module](../../openspec/changes/split-service-module/proposal.md)
+- [OpenSpec: split-service-module](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/split-service-module/proposal.md)

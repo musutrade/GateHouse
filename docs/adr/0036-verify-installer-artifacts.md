@@ -89,7 +89,7 @@ version whose metadata is still available.
 
 - [ADR-0035: Protect Release Eligibility and Publication](0035-protect-release-eligibility.md)
 - [ADR-0034: Enforce Fail-Closed Trust Boundaries](0034-fail-closed-trust-boundaries.md)
-- [Installer integrity OpenSpec](../../openspec/changes/installer-integrity/proposal.md)
+- [Installer integrity OpenSpec](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/installer-integrity/proposal.md)
 - [Release governance operations](../release-governance.md)
 
 ## Acceptance Evidence

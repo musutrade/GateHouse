@@ -18,7 +18,7 @@ GateProbes revision `a762f0c4c7da3945367b870bccc39aac8069132f` and accepted
 carry the continuing native, TypeScript, HTTP, source-risk and measurer products
 and historical compatibility scope. The original
 [handoff](../ci-plugin-test-handoff.md), [independent release acceptance](../independent-plugin-release-acceptance.md)
-and [measurer review](../issue-11/README.md) provide execution/signature evidence.
+and [measurer review](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/issue-11/README.md) provide execution/signature evidence.
 The inventory records Git blob matches against that exact GateProbes tree;
 an empty match list is explicitly not a byte-parity claim. Native packaging/path
 adaptations use the existing native handoff, while unused documentation and

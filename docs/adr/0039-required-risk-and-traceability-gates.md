@@ -97,7 +97,7 @@ Stage/command wall times quantify collection cost on the actual runner. Local
 reproduction of CI commands is identified as local; it is not a hosted runner
 timing claim. Performance uses the existing uninstrumented fixture, five samples
 and its unchanged 15% regression policy. Closure-instrumented builds must not be
-used for product performance claims. See the [validation record](../quality/gh-96-validation.md).
+used for product performance claims. See the [validation record](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-96-validation.md).
 
 If collection is broken, retain raw failed evidence and block acceptance while
 repairing the tool. A reviewed revert may restore the previous workflow and
@@ -109,7 +109,7 @@ mandatory rows, auto-accept a new series or change branch protection as rollback
 
 GH-115 implements generic baseline, debt and exception review in the standalone
 [shadow policy engine](../quality/policy-engine.md), with
-[local validation evidence](../quality/gh-115-validation.md). Legacy debt remains
+[local validation evidence](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-115-validation.md). Legacy debt remains
 explicit and exception metadata does not waive quality failures. This does not
 accept a production baseline or replace the required gates decided here; Rust
 adapter equivalence and migration remain separate OpenSpec tasks.

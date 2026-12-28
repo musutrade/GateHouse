@@ -603,7 +603,7 @@ inputs fail closed. Limits are 1024 components, 8192 edges, 64 input pins and
 `depends_on_components` declarations. Existing configurations need no migration.
 Older binaries reject the new field. To roll back, remove the impact section and
 use `--all` or restore equivalent reviewed glob coverage before downgrading.
-See the [design and cost model](../openspec/changes/component-impact-propagation/design.md).
+See the [design and cost model](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/component-impact-propagation/design.md).
 
 ## 12. Steps and built-in gates
 

@@ -91,7 +91,7 @@ subjects without a debt allowance. It does not accept a production baseline.
 The [fixtures](../../tools/quality/fixtures/project-model/README.md) exercise the
 model without installing Angular, Rust, Python or Java measurement toolchains.
 The normative requirements remain in the
-[OpenSpec](../../openspec/changes/language-agnostic-evidence-policy-architecture/specs/language-agnostic-project-model/spec.md).
+[OpenSpec](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/language-agnostic-evidence-policy-architecture/specs/language-agnostic-project-model/spec.md).
 
 ## Opt-in configuration and contract evaluation
 

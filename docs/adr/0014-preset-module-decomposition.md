@@ -48,4 +48,4 @@ modules remain private implementation details.
 ## Related
 
 - [ADR-0013](0013-doctor-module-decomposition.md)
-- [OpenSpec: split-preset-module](../../openspec/changes/split-preset-module/proposal.md)
+- [OpenSpec: split-preset-module](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/split-preset-module/proposal.md)

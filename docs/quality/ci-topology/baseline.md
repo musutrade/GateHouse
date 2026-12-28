@@ -44,7 +44,7 @@ The explicit matrix job name `Quality Performance Baseline` receives GitHub’s 
 - Rust retains generic/release decision authority. Python collectors and advisory projections cannot grant final delivery authority. Baseline candidates require independent review; this timing baseline accepts no product quality debt or measurement baseline. Release governance and publication permissions remain unchanged.
 - Push-only benchmarks retain uninstrumented native measurement, five samples and the existing 15% regression policy. Codecov transport remains non-blocking, as already configured; the tarpaulin collection command remains required on pushes.
 
-Policy and decision records: [Engineering Policy](../../engineering-policy.md), [ADR-0039](../../adr/0039-required-risk-and-traceability-gates.md), [ADR-0040](../../adr/0040-language-agnostic-evidence-policy.md), and the [OpenSpec design](../../../openspec/changes/optimize-ci-execution-topology/design.md).
+Policy and decision records: [Engineering Policy](../../engineering-policy.md), [ADR-0039](../../adr/0039-required-risk-and-traceability-gates.md), [ADR-0040](../../adr/0040-language-agnostic-evidence-policy.md), and the [OpenSpec design](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/optimize-ci-execution-topology/design.md).
 
 ## Hosted pre-change evidence
 

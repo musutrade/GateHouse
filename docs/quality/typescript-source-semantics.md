@@ -104,5 +104,5 @@ similarity cannot authorize reuse. Full policy/ratchet integration remains 3.2.
 - [Pinned parser, native oracle and reproduction commands](../../tools/quality/fixtures/typescript-angular/semantics/README.md)
 - [Native collection](../../tools/quality/fixtures/typescript-angular/evidence/README.md)
 - [Adversarial and native replay tests](https://github.com/musutrade/GateProbes/blob/a762f0c4c7da3945367b870bccc39aac8069132f/compatibility/legacy-core/snapshot/tools/quality/tests/test_typescript_semantics.py)
-- [GH-130 validation](gh-130/README.md)
-- [OpenSpec decisions and remaining tasks](../../openspec/changes/typescript-angular-reference-adapter/tasks.md)
+- [GH-130 validation](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-130/README.md)
+- [OpenSpec decisions and remaining tasks](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/typescript-angular-reference-adapter/tasks.md)

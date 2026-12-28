@@ -341,11 +341,11 @@ developer-worktree-only files are not part of the baseline.
 - [Function risk evidence](../quality/function-risk.md) implements OpenSpec tasks
   4.1–4.5 with versioned LLVM source mapping, exact incremental CRAP decisions,
   separate historical debt and non-waiving exceptions. Its
-  [GH-92 validation record](../quality/gh-92-validation.md) validates the tooling;
+  [GH-92 validation record](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-92-validation.md) validates the tooling;
   it does not replace the accepted baseline or accept the remaining OpenSpec work.
 - [ADR-0003: Enhance CI pipeline](0003-enhance-ci-pipeline.md)
 - [ADR-0004: Add integration tests](0004-add-integration-tests.md)
 - [ADR-0006: Test fixtures and internal boundaries](0006-test-fixtures-and-internal-boundaries.md)
 - [ADR-0015: Decompose the CLI entry module](0015-main-module-decomposition.md)
 - [ADR-0023: Generate configuration schema](0023-config-schema-and-interpolation.md)
-- [Phase 2 baseline metrics](../benchmarks/phase-2-baseline.md)
+- [Phase 2 baseline metrics](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/benchmarks/phase-2-baseline.md)

@@ -132,7 +132,7 @@ that migration evidence.
 
 ## Related
 
-- [OpenSpec: Harness-Gate and DevRail capability contracts](../../openspec/changes/harness-gate-devrail-capability-contracts/proposal.md)
+- [OpenSpec: Harness-Gate and DevRail capability contracts](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/harness-gate-devrail-capability-contracts/proposal.md)
 - [Machine-result JSON Schema](../../schema/machine-result.schema.json)
 - [Artifact manifest JSON Schema](../../schema/artifact-manifest.schema.json)
 - [ADR-0031: Harden Gate Boundaries and Delivery Contracts](0031-harden-gate-boundaries.md)

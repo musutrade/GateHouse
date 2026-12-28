@@ -1,7 +1,7 @@
 # Reproducible function risk evidence
 
 `tools/quality/risk.py` implements OpenSpec tasks 4.1–4.5 of
-[`strict-json-results-and-risk-based-quality-gates`](../../openspec/changes/strict-json-results-and-risk-based-quality-gates/tasks.md).
+[`strict-json-results-and-risk-based-quality-gates`](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/strict-json-results-and-risk-based-quality-gates/tasks.md).
 It consumes retained base/head measurement bundles and emits `risk.json` and
 `risk.md`. This is an incremental gate, not an accepted production baseline.
 GH-96 integrates the validated GH-94 series in required CI; see
@@ -169,5 +169,5 @@ before the evaluation date fails the gate. A valid exception remains visible
 but never waives CRAP, coverage or boundary-test failures, consistent with
 [ADR-0025](../adr/0025-phase-1-quality-baseline-gates.md).
 
-See [GH-92 validation](gh-92-validation.md) for fixtures, actual check results and
+See [GH-92 validation](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-92-validation.md) for fixtures, actual check results and
 the distinction between tooling evidence and production acceptance.

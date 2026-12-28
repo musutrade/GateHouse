@@ -334,7 +334,7 @@ follow-up records and are not prerequisites for this architectural decision.
 
 ## Related
 
-- [OpenSpec: Fail-Closed Trust Boundaries](../../openspec/changes/fail-closed-trust-boundaries/proposal.md)
+- [OpenSpec: Fail-Closed Trust Boundaries](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/fail-closed-trust-boundaries/proposal.md)
 - [ADR-0025: Establish Phase 1 Quality Baseline Gates](0025-phase-1-quality-baseline-gates.md)
 - [ADR-0027: Unify Built-in Gates and Configured Steps in a Verification Plan](0027-unified-verification-plan.md)
 - [ADR-0031: Harden Gate Boundaries and Delivery Contracts](0031-harden-gate-boundaries.md)

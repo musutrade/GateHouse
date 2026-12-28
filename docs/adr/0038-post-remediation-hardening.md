@@ -141,7 +141,7 @@ undocumented compatibility shortcut.
 - [Review follow-up status](../review-followups-2026-08-31.md)
 - [Adapter isolation wording inventory](../adapter-isolation-wording-inventory.md)
 - [OS sandbox decision matrix](../os-sandbox-decision-matrix.md)
-- [OpenSpec: Post-remediation hardening](../../openspec/changes/post-remediation-hardening/proposal.md)
+- [OpenSpec: Post-remediation hardening](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/post-remediation-hardening/proposal.md)
 
 ## Acceptance Evidence
 

@@ -15,9 +15,17 @@ guide each; the original inventories, summaries and failure records remain.
 
 | Historical record | Storage and retained inventories |
 | --- | --- |
-| GH-228 native delivery work | [Archive guide](gh-228/archive.md) |
-| GH-230 runtime integration work | [Archive guide](gh-230/archive.md) |
-| GH-231 installer preparation | [Archive guide](gh-231/archive.md) |
+| GH-228 native delivery work | [Archive guide](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-228/archive.md) |
+| GH-230 runtime integration work | [Archive guide](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-230/archive.md) |
+| GH-231 installer preparation | [Archive guide](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-231/archive.md) |
+
+The 2026-12-28 housekeeping batch (`evidence-archive-20261228`) externalizes 507
+completed historical OpenSpec change records (`openspec/changes/`) and
+unreferenced historical quality/benchmark validation files from source snapshot
+`54673d92273d6faf52c35f4a637aa58814709eaf`. Active ADR and guide links to those
+records now point to that immutable source commit, while exact bytes remain
+restorable via `tools/maintenance/restore_evidence.py` and the supplemental
+record in [archived-evidence-index.json](archived-evidence-index.json).
 
 ## Restore exact bytes
 

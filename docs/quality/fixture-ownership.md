@@ -2,7 +2,7 @@
 
 This note records the reviewed owner of every fixture used for quality
 decisions. It implements decision D5 of
-[the core/plugin split](../../openspec/changes/split-core-and-plugins/design.md):
+[the core/plugin split](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/split-core-and-plugins/design.md):
 generic decision, invalid-evidence and timeout/replay fixtures stay with core;
 only collector-specific fixtures go to GateProbes.
 

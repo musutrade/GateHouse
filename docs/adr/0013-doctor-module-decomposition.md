@@ -46,4 +46,4 @@ implementation details.
 ## Related
 
 - [ADR-0012](0012-process-module-decomposition.md)
-- [OpenSpec: split-doctor-module](../../openspec/changes/split-doctor-module/proposal.md)
+- [OpenSpec: split-doctor-module](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/split-doctor-module/proposal.md)

@@ -53,7 +53,7 @@ Project `config check` and `verify --profile ci --all` returned E1000 because
 this repository has no `.harness-gate/flow.toml`; no profile was invented.
 Hosted CI and delivery acceptance remain pending.
 
-[Retained replay](rust-native-inventory-replay.json) records all 47 files from
+[Retained replay](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/rust-native-inventory-replay.json) records all 47 files from
 Arc-Admin `e5a1ee5f7ec6dbae461355106d469384581d4607`, each source hash, analyzer
 binary hash and both modes' real exit codes. It is a syntax replay of retained
 source, not a new test/LLVM run or a synthetic replacement for native evidence.

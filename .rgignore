@@ -1,0 +1,17 @@
+# Default ripgrep / AI search exclusions for historical evidence, dogfood
+# snapshots, frozen legacy trees, and test fixtures.
+#
+# Use `rg --no-ignore ...` when intentionally auditing historical records.
+# Kept separate from `.gitignore` and `.ignore` so Git tracking and Rust's
+# `ignore::WalkBuilder` remain completely unaffected.
+
+docs/dogfood/
+docs/benchmarks/
+docs/quality/issue-*/
+docs/quality/gh-*/
+docs/quality/ci-topology/
+docs/quality/archived-evidence-index.json
+docs/quality/ci-plugin-test-handoff.json
+retired/
+tools/quality/fixtures/
+tools/harness-gate/fixtures/

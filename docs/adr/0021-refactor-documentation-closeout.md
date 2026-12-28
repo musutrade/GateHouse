@@ -41,4 +41,4 @@ stated observation window and acceptance criteria have actually completed.
 
 - [ADR-0007](0007-audit-module-decomposition.md)
 - [ADR-0020](0020-audit-scanner-decomposition.md)
-- [OpenSpec: close-refactor-documentation](../../openspec/changes/close-refactor-documentation/proposal.md)
+- [OpenSpec: close-refactor-documentation](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/close-refactor-documentation/proposal.md)

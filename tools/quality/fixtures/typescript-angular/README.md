@@ -1,8 +1,8 @@
 # Native Angular reference fixture
 
 Implements only OpenSpec `typescript-angular-reference-adapter` tasks 1.1–1.2
-([tasks](../../../../openspec/changes/typescript-angular-reference-adapter/tasks.md),
-[design](../../../../openspec/changes/typescript-angular-reference-adapter/design.md)).
+([tasks](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/typescript-angular-reference-adapter/tasks.md),
+[design](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/typescript-angular-reference-adapter/design.md)).
 This is development evidence, not a collector adapter or certification. Required
 checks and generic core behavior are unchanged. ADR-0040 remains the governing
 [architecture decision](../../../../docs/adr/0040-language-agnostic-evidence-policy.md).

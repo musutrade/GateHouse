@@ -657,7 +657,7 @@ rename 的新旧两端和 delete 路径均参与传播，无需读取已删除�
 `impact_chain`、原始路径/规则 `impact_sources` 以及完整
 `depends_on_components` 解释传播。旧配置无需迁移；旧二进制遇到新字段会拒绝。
 回滚时移除 impact，并使用 `--all` 或恢复经审查的等价 glob 覆盖，再降级。
-参见[设计与成本模型](../openspec/changes/component-impact-propagation/design.md)。
+参见[设计与成本模型](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/component-impact-propagation/design.md)。
 
 ## 12. `[[steps]]`
 
@@ -1078,7 +1078,7 @@ v2 版本号保持为 `2`，不会自动升级。若原本可加载的 v2 文件
 独立 JSON 请求交给 `harness-gate adapter run` 执行；只有调用方显式提供请求、受信任公钥和
 能力 allowlist 时才会启动。协议和结果约束见
 [ADR-0033](adr/0033-signed-out-of-process-adapter-protocol.md) 及
-[Adapter OpenSpec](../openspec/changes/harness-gate-adapter-protocol/proposal.md)。
+[Adapter OpenSpec](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/harness-gate-adapter-protocol/proposal.md)。
 请求字段的机器校验见
 [adapter-request.schema.json](../schema/adapter-request.schema.json)。
 

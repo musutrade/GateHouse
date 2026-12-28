@@ -45,4 +45,4 @@ behavior unchanged. Child modules remain private implementation details.
 ## Related
 
 - [ADR-0014](0014-preset-module-decomposition.md)
-- [OpenSpec: split-main-module](../../openspec/changes/split-main-module/proposal.md)
+- [OpenSpec: split-main-module](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/split-main-module/proposal.md)

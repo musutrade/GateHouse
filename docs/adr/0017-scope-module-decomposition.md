@@ -51,4 +51,4 @@ implementation details.
 ## Related
 
 - [ADR-0016](0016-project-module-decomposition.md)
-- [OpenSpec: split-scope-module](../../openspec/changes/split-scope-module/proposal.md)
+- [OpenSpec: split-scope-module](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/split-scope-module/proposal.md)

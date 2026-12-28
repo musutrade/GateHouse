@@ -3,7 +3,7 @@
 This describes the implementation in this source revision. It does **not** change
 published RC tags, the root `install.sh` pin, or a user's current installation.
 The [published installation guide](rust-collector-installation.md) still applies
-to the released installer. See [local measurements and limits](collector-install-costs-20260913.md)
+to the released installer. See [local measurements and limits](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/collector-install-costs-20260913.md)
 and [ADR 0051](../adr/0051-lightweight-collector-storage.md).
 
 ## Install and use

@@ -162,7 +162,7 @@ python3 tools/quality/project_report.py --reference-only evaluate \
 
 No collection tool is invoked. [Acceptance tests](../../tools/quality/tests/test_project_report.py)
 exercise both commands and negative provenance cases. The
-[validation record](gh-117-validation.md) records actual checks and limitations.
+[validation record](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-117-validation.md) records actual checks and limitations.
 
 ## Rust candidate migration
 
@@ -170,6 +170,6 @@ GH-149's independent `harness-gate-quality-core` candidate implemented generic
 contract provenance checks and `project_report::report` under OpenSpec tasks
 4.1–4.2. Its complete reports are compared with this Python reference, including
 participant aggregates, lossless indexes and evidence links. See
-[GH-149 validation](gh-149/README.md). GH-151 subsequently linked that core into
+[GH-149 validation](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-149/README.md). GH-151 subsequently linked that core into
 the released Rust package and accepted authoritative generic evaluation and
 reporting as described above. Python shadow reports remain reference evidence.

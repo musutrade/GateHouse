@@ -33,10 +33,10 @@ This is an unsigned development binary, not a signed release.
   passed; the unsigned package was rejected for missing Sigstore products.
 
 Machine results and retained logs are in
-[validation.json](native-external-evidence/validation.json),
+[validation.json](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/native-external-evidence/validation.json),
 [native acceptance](https://github.com/musutrade/Harness-Gate/blob/d9a932b23dcfea709175285b594ca200450a9971/docs/quality/native-external-evidence/native-acceptance.log),
 [release tests](https://github.com/musutrade/Harness-Gate/blob/d9a932b23dcfea709175285b594ca200450a9971/docs/quality/native-external-evidence/release-tests.log) and
-[build inventory](native-external-evidence/build.json). The machine record names
+[build inventory](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/native-external-evidence/build.json). The machine record names
 the complete local evidence directory and its independently retained fixture
 anchor. Raw local evidence remains available there; it is not a production trust
 receipt or a newly accepted baseline.
@@ -49,7 +49,7 @@ subsequent source build used that build-only component. Default Rust remained
 The first hosted Ubuntu 24.04/Python 3.12 native acceptance succeeded at commit
 `81c0d173fc86cfa5a23486320345a3fe97e0a511` in
 [run 34819401620](https://github.com/musutrade/Harness-Gate/actions/runs/34819401620).
-That is separately identified in [hosted-initial.json](native-external-evidence/hosted-initial.json);
+That is separately identified in [hosted-initial.json](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/native-external-evidence/hosted-initial.json);
 it predates the conditional-classification/output-preservation follow-up. The
 latest code still requires its own hosted check. Protected-main CI, Sigstore,
 provenance and immutable tag publication are separate release steps. Existing

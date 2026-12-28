@@ -440,7 +440,7 @@ Rust and TypeScript/Angular are current reference presets with bounded
 not an ecosystem allowlist. Future Vue + Go + PostgreSQL combinations compose
 packs; registry installation and new ecosystem certification are future work.
 See [architecture and extension](docs/quality-workflow.md#architecture-and-extension)
-and [workflow closure evidence](docs/quality/gh-187/validation.md), including the
+and [workflow closure evidence](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-187/validation.md), including the
 synthetic unknown-ecosystem end-to-end fixture.
 
 ## Features

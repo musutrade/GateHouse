@@ -47,8 +47,8 @@ protected source commit. No ruleset or consumer is changed by this issue.
 Implementation links: [collector](../../tools/quality/ci_quality.py),
 [workflow](../../.github/workflows/ci.yml),
 [old evidence schema](../../tools/quality/schema/quality-evidence.schema.json).
-Historical oracle: [GH-96 validation and retained artifacts](gh-96-validation.md).
-Current validation: [GH-111 evidence](gh-111-validation.md).
+Historical oracle: [GH-96 validation and retained artifacts](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-96-validation.md).
+Current validation: [GH-111 evidence](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-111-validation.md).
 
 The [generic model](project-model.md) is a separate schema. Future tasks 2–10
 must project the same retained candidate and raw evidence, preserve Rust series
@@ -58,5 +58,5 @@ constitutes Rust equivalence acceptance or baseline approval. ADR-0039 remains
 the accepted authority; the full architecture ADR belongs to task 10.4.
 
 GH-116 adds the [Rust reference adapter](rust-reference-adapter.md) and
-[historical compatibility validation](gh-116-validation.md) for tasks 7.1–7.5.
+[historical compatibility validation](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-116-validation.md) for tasks 7.1–7.5.
 The current Rust required gates and baseline approval rules remain authoritative.

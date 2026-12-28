@@ -33,4 +33,4 @@ text, and all configuration contracts unchanged.
 ## Related
 
 - [ADR-0008](0008-config-module-decomposition.md)
-- [OpenSpec: split-config-validation](../../openspec/changes/split-config-validation/proposal.md)
+- [OpenSpec: split-config-validation](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/split-config-validation/proposal.md)

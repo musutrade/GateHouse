@@ -103,7 +103,7 @@ The production signature control contains RSA and Sigstore verification material
 legacy RSA-only v1 trust is insufficient for this release. The production RSA
 key is 3072 bits (384-byte signatures). Public trust is carried by the separately
 authenticated installer, and the private key stays in the protected environment.
-See the [six-asset readback receipt](release-0.4.2/published-verification.json).
+See the [six-asset readback receipt](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/release-0.4.2/published-verification.json).
 
 Checks bind the entire inventory, payload hashes, source, provenance, exact ABI,
 and signer identity. Missing, extra, tampered or incompatible inputs fail closed.
@@ -180,9 +180,9 @@ Core publication keeps its separate `release` environment. The
 revival to GateProbes after an explicit product decision and measurement migration
 review. The independently published native RC8 chain is a separate product.
 
-Historical [GH-229 fixture validation](gh-229/validation.md),
-[GH-231 preparation](gh-231/preparation.md) and
-[GH-239 governance proposal](gh-239/operator-preparation.md) describe their dated
+Historical [GH-229 fixture validation](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-229/validation.md),
+[GH-231 preparation](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-231/preparation.md) and
+[GH-239 governance proposal](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-239/operator-preparation.md) describe their dated
 scope; their old pending notes are not the current release status. Synthetic
 local rehearsals remain tests and never stand in for production signatures.
 

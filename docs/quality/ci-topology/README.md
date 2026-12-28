@@ -165,7 +165,7 @@ need hosted evidence for both developer wait and runner work, preserving the
 same measurement identities. Revert neutral/worse or ambiguous optimizations
 individually; never recover speed by weakening required assurance.
 
-The [current #61 diagnosis](../issue-61/README.md) separates PR and push paths,
+The [current #61 diagnosis](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/issue-61/README.md) separates PR and push paths,
 retains collection subcommand timings, and validates nextest scheduling for the
 legacy coverage stage. Standalone `coverage.py` still defaults to cargo; CI
 explicitly selects nextest with zero retries. Production projects those fresh

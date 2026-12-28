@@ -38,4 +38,4 @@ deduplication, line selection, and error text.
 
 - [ADR-0007](0007-audit-module-decomposition.md)
 - [ADR-0018](0018-audit-boundary-decomposition.md)
-- [OpenSpec: split-audit-scanner](../../openspec/changes/split-audit-scanner/proposal.md)
+- [OpenSpec: split-audit-scanner](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/split-audit-scanner/proposal.md)

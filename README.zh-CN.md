@@ -218,7 +218,7 @@ harness-gate --project-root /path/to/new-project verify --profile ci --all
 
 参考预设生成 flow、quality 和策略配置，不安装采集器、不生成密钥或签名运行时输入。缺少这些输入时 `verify` 会 fail closed；完整接入步骤见[质量快速开始](docs/quality-workflow.md#quick-start)。`generic` 和旧 flow-only 仓库保持显式选择启用。
 
-当前 Rust/Angular 预设是有边界的参考实现，Angular CRAP 仍不支持。未来 Vue + Go + PostgreSQL 应组合可复用 pack；registry 安装和新的生态认证不在本次范围内。详见[认证边界](docs/quality-workflow.md#capabilities-and-certification)和[未知生态端到端验收证据](docs/quality/gh-187/validation.md)。`quality evaluate` / `adapter run` 是高级重放、调试和集成接口；普通项目使用 `verify`。
+当前 Rust/Angular 预设是有边界的参考实现，Angular CRAP 仍不支持。未来 Vue + Go + PostgreSQL 应组合可复用 pack；registry 安装和新的生态认证不在本次范围内。详见[认证边界](docs/quality-workflow.md#capabilities-and-certification)和[未知生态端到端验收证据](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-187/validation.md)。`quality evaluate` / `adapter run` 是高级重放、调试和集成接口；普通项目使用 `verify`。
 
 推荐接入顺序：
 

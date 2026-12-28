@@ -133,5 +133,5 @@ python3 tools/quality/harness_evidence.py \
   --output target/quality/harness-evidence-validation.json
 ```
 
-See [GH-112 validation](gh-112-validation.md) for actual commands and retained
+See [GH-112 validation](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-112-validation.md) for actual commands and retained
 machine evidence. Required CI and full architecture acceptance are separate.

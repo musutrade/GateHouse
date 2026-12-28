@@ -110,4 +110,4 @@ retained files later must revalidate digests with `validate_evidence`, as the
 existing capability consumer does.
 
 See [synthetic fixtures](../../tools/quality/fixtures/collectors/README.md) and
-[GH-113 validation](gh-113-validation.md) for reproducible evidence.
+[GH-113 validation](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-113-validation.md) for reproducible evidence.

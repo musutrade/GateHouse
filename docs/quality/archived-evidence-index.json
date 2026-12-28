@@ -1109,6 +1109,2043 @@
         }
       },
       "source_commit": "17e22cef29fd3692aa1211160d7df6e599ef8c66"
+    },
+    {
+      "archive_sha256": "7a103e0e4f6493d925bf10ae3edc7aaca60f905ff4e4cf84b61136d7b077f03a",
+      "archive_size": 593494,
+      "archive_url": "https://github.com/musutrade/GateHouse/releases/download/evidence-archive-20261228-r2/quality-evidence-housekeeping-20261228-r2.tar.zst",
+      "file_count": 507,
+      "files": {
+        "docs/benchmarks/parallel-scheduling.md": {
+          "sha256": "e146b695f259788b0d0151962df6058f6b6ae3ade98e2ba8417d8fc8afc78ab2",
+          "size": 2670
+        },
+        "docs/benchmarks/phase-2-baseline.md": {
+          "sha256": "fa27a438c8c0dc8f7f7361f915b7d127fd4f2aebd946ee5d282b853430e5c323",
+          "size": 8109
+        },
+        "docs/benchmarks/phase-2-results.md": {
+          "sha256": "fdafcbbb78b0dc159b40f94078e470e6dbcc124c6d81f886d29d7841faf635fd",
+          "size": 2495
+        },
+        "docs/benchmarks/post-remediation-hardening-2026-09-02.md": {
+          "sha256": "c91d3f63aa527cbca94b0ff039958b5643f9ae21ead0147bd9fdc36f88285425",
+          "size": 2158
+        },
+        "docs/benchmarks/r16-r17-evidence-2026-09-03/r16-scenarios.json": {
+          "sha256": "3aa33400da1948c848cccf913edad1e9f1b2f0b8afcc5c5d52bcdb6689e45db9",
+          "size": 40020
+        },
+        "docs/benchmarks/r16-r17-evidence-2026-09-03/r16-scenarios.md": {
+          "sha256": "3f60d77adc81a224bb4286d2392d2f954531b6be486a772117d52b89db478986",
+          "size": 893
+        },
+        "docs/benchmarks/r16-r17-evidence-2026-09-03/r17-config-allocation.json": {
+          "sha256": "63e9673bef98760aaf9e026be8cdab6595ddf14f5127d499ee7e089657e134ac",
+          "size": 10618
+        },
+        "docs/benchmarks/r16-r17-evidence-2026-09-03/r17-config-allocation.md": {
+          "sha256": "1efc3146201117478e42880d8a3cdb84b817e2ff70e2b73b957038b36343bc84",
+          "size": 654
+        },
+        "docs/benchmarks/submodule-coverage.md": {
+          "sha256": "21439e56733d55f9d11624c897bd52c4a444670b3d5c2b4afe0020a3b05a255d",
+          "size": 4767
+        },
+        "docs/quality/arc-admin-local-acceptance-20260912.md": {
+          "sha256": "f60fb684f0ea104c9a9201fdf3290f835a9b1b93c05e447b4ada79084d0af14e",
+          "size": 5742
+        },
+        "docs/quality/arc-native-20260913/README.md": {
+          "sha256": "a0b4375b6466bf5cf56c4bc975331ed917afecf1bcf80287258be383bee3da05",
+          "size": 5111
+        },
+        "docs/quality/arc-native-20260913/arc-fixed-full-acceptance.json": {
+          "sha256": "dfa1494731a7f8a50ce3ff6b55fe6020d0a66588030151c88b9681447513ee1b",
+          "size": 1750
+        },
+        "docs/quality/arc-native-20260913/baseline-controls.json": {
+          "sha256": "5bfebdae0a1d8a790868938e4b7fe3c0b7847dbb7bc6ecc4c27a7b4710f5183c",
+          "size": 1169
+        },
+        "docs/quality/arc-native-20260913/complete-quality-cost.json": {
+          "sha256": "1026b4b59cbacab29f96722f03a7f09423f0d1481619e74f7fae943b2df6c203",
+          "size": 6223
+        },
+        "docs/quality/arc-native-20260913/core042-artifact-acceptance.json": {
+          "sha256": "cd1017eb5a84f7c39506192fe0aa2a0afd968f3af4a8f3fc6331ac01542d924f",
+          "size": 1518
+        },
+        "docs/quality/arc-native-20260913/core042-full-acceptance.json": {
+          "sha256": "1dd7c61b467d5d08e1aeac0ca9b13adb945c81fbcbdd2d7f700afa38e7f902e2",
+          "size": 1796
+        },
+        "docs/quality/arc-native-20260913/final-report-verification.json": {
+          "sha256": "db16d73f257244558824cae30d75000df0f932be198ad243bfc28ef1865e27a9",
+          "size": 588
+        },
+        "docs/quality/arc-native-20260913/original-topology-cost-reference.json": {
+          "sha256": "a500d016465d1eca97ccb92fe504a52cbd6b0aac6007c86743758a91022b7393",
+          "size": 8481
+        },
+        "docs/quality/arc-native-20260913/released-core-large-report-failure.json": {
+          "sha256": "66ddee916ae21c607697f93c5f87c5d3415a5d5781dcc45a2e106e2605fcce92",
+          "size": 1447
+        },
+        "docs/quality/arc-native-20260913/routing-controls.json": {
+          "sha256": "a2300696aaaafa47f1a1238b96237af30d52b02b1726ba65fa9f375aa29e380d",
+          "size": 1453
+        },
+        "docs/quality/arc-native-20260913/service-failure-control.json": {
+          "sha256": "dbfeb63c4cad89bd8d6f88d168bc7d529e7752afb2a338d56eaa64152d9c8f73",
+          "size": 612
+        },
+        "docs/quality/arc-native-20260913/transport-controls.json": {
+          "sha256": "faaab55128a89c1c5868704bb7e50d0bd5b9a849cd804324c0a7239c2a0962c6",
+          "size": 3549
+        },
+        "docs/quality/ci-parallel-risk-hosted-result.json": {
+          "sha256": "05d577131dc90ef08161c222031384be54f13da838cc8b1594595b8c44a068fe",
+          "size": 3608
+        },
+        "docs/quality/ci-parallel-risk-local-result.json": {
+          "sha256": "ab48a45db3fc3e981a222faaabadf5859f15f0f358445798726d981b82af5ad0",
+          "size": 5640
+        },
+        "docs/quality/ci-slow-test-diagnosis.json": {
+          "sha256": "593a66858b3f63c6efb884af43c41d1fe08c99f2c017c95a775d76d3ba8c9713",
+          "size": 6900
+        },
+        "docs/quality/ci-slow-test-diagnosis.md": {
+          "sha256": "48771531eb038901aadea4d68140b71c81fdd1b12217336041028531e344db2f",
+          "size": 4142
+        },
+        "docs/quality/ci-slow-test-json-composition.json": {
+          "sha256": "62c8ed5d6601a7b561d425a742c004e91f1bfdb301b5eca0bd082fd808d2475e",
+          "size": 5507
+        },
+        "docs/quality/ci-slow-test-object-reduction-result.md": {
+          "sha256": "e73da0e155e916eaaf7ee7f70012bbcf0e60cbad38a3f293c6e989ad72a6c4b9",
+          "size": 7474
+        },
+        "docs/quality/ci-slow-test-optimization-plan.md": {
+          "sha256": "9a8a2c01220094279872172826671816db97a6b10af4cb8846f2d097e32dd577",
+          "size": 9707
+        },
+        "docs/quality/ci-slow-test-optimization-stage1-result.md": {
+          "sha256": "ceb768ca01c83dc99fe231ab0d693003141ae5679e71528e77d9971a7433cd31",
+          "size": 2529
+        },
+        "docs/quality/ci-slow-test-phase1-result.json": {
+          "sha256": "05ed9fd190d3b1ab1a8d27642806eb374d78aaeb603473a56cdb3e2cbcdbaa58",
+          "size": 4862
+        },
+        "docs/quality/ci-slow-test-phase2-result.json": {
+          "sha256": "f71acad2d0862582f52fd95f6774902d9534dd067556af9e5c4cdad20e2129a8",
+          "size": 4863
+        },
+        "docs/quality/ci-slow-test-phase34-diagnostic.json": {
+          "sha256": "d938cb4243f25057c1b4a506609c7dc12bbf0d7d7b2adc90ec609f3da4973bc9",
+          "size": 7517
+        },
+        "docs/quality/collector-install-costs-20260913.json": {
+          "sha256": "1201062c2e4119987398200673a111797b844bf9d031a568275d288198096b9d",
+          "size": 8297
+        },
+        "docs/quality/collector-install-costs-20260913.md": {
+          "sha256": "6d5ef93ae79960fcdd2945947c86623d01af476eafc91e55637e47f043e8a420",
+          "size": 13507
+        },
+        "docs/quality/gh-111-validation.md": {
+          "sha256": "610d9ea8aa45dabe4755848673a1e2e9500fe5ce56612d139fae7523b88db4d7",
+          "size": 4395
+        },
+        "docs/quality/gh-112-validation.md": {
+          "sha256": "3b99f5f25448d6a5614e5f37b746bc0ecf3b59097661a6fb97fa11f46483f795",
+          "size": 4695
+        },
+        "docs/quality/gh-113-validation.md": {
+          "sha256": "f4123cb8c2102eb8840379960da43c625708eb0733b151c1fa7778392d3bf4bb",
+          "size": 3721
+        },
+        "docs/quality/gh-115-validation.md": {
+          "sha256": "b0b9b8e77e742cadf33d7327f4b20a85dbb707cd1db6179931059a9055cfc337",
+          "size": 3549
+        },
+        "docs/quality/gh-116-validation.md": {
+          "sha256": "b045529c27338a50ce0a04a211f7fec0807e94e45dac8ea2b7a316296d87593c",
+          "size": 3411
+        },
+        "docs/quality/gh-117-validation.md": {
+          "sha256": "70891cb7e9b0921938b2cbcc0bc13bcc50bd439cc1c9ff55681f4dac29d63bdd",
+          "size": 3788
+        },
+        "docs/quality/gh-118-validation.md": {
+          "sha256": "c10a9e0df1f59a1fbd9404dd80079b321fb24cceb47a5b87d3575d26be385ffe",
+          "size": 4464
+        },
+        "docs/quality/gh-119-validation.md": {
+          "sha256": "0f5b286cad2905086e8a3ee8850def4e51747935421e86f7ef5880ed77ff7afe",
+          "size": 3869
+        },
+        "docs/quality/gh-130/README.md": {
+          "sha256": "0a5270ab981abe1cf92ce16d94b436fc10ba2e8be2f34c7c5277d6d77681eae5",
+          "size": 3412
+        },
+        "docs/quality/gh-131/README.md": {
+          "sha256": "61b6a195d296782714e5d0bc4eea83566e5ebd78fac0bf34b2b3d5c2547ee881",
+          "size": 4751
+        },
+        "docs/quality/gh-132/README.md": {
+          "sha256": "ecc5ffc37d362089dde25fc9de2f5cc5e8fe6733514fd84c219c74bf3a66392f",
+          "size": 4552
+        },
+        "docs/quality/gh-133/README.md": {
+          "sha256": "edccc021e2b6728aa0dbc9caedc1540410d51f10170f950110ce4108c60d0ee1",
+          "size": 10522
+        },
+        "docs/quality/gh-134/README.md": {
+          "sha256": "751b2b7bd6ff8f49f3dc22e4d556c895af06091fb9a8fab06a38945e7233ef85",
+          "size": 9042
+        },
+        "docs/quality/gh-135/README.md": {
+          "sha256": "6e2471b6dda2a6ad254d0e54b78e4a069b5193018b42d99be1f237a9d3693c0f",
+          "size": 5414
+        },
+        "docs/quality/gh-136/README.md": {
+          "sha256": "8f4d13ae579a87fa86cb608c59ee8f919dd087c0ac89235a6cc79dd6fd434017",
+          "size": 9718
+        },
+        "docs/quality/gh-146/README.md": {
+          "sha256": "6ef68813943f4496126d659933426f59f23472c3a2deceaeba3a9b529c203ea0",
+          "size": 1666
+        },
+        "docs/quality/gh-146/python-boundary.md": {
+          "sha256": "16ce6b644d6ff3f4bdd211eaa0e13931c042c143d9094e651a39c9d2c8725040",
+          "size": 5253
+        },
+        "docs/quality/gh-147/README.md": {
+          "sha256": "99e0624042e8b71b386ea98f2b5dc607ad97049faaf65dfd6f9fc47954c4f120",
+          "size": 3096
+        },
+        "docs/quality/gh-148/README.md": {
+          "sha256": "c40acf1714d1d91b7dd94521b77256795e2626c0c642239225a28a7029554a56",
+          "size": 4189
+        },
+        "docs/quality/gh-149/README.md": {
+          "sha256": "14b2f85e4d8ec554b87ca2b4bb5840897fb1479ca6c35e1af71376f8c6b1db43",
+          "size": 3906
+        },
+        "docs/quality/gh-150/README.md": {
+          "sha256": "5a17765b6132e60ddf8eef4309a5bd05692ba6fe16e20ff78b97de17c425c9f3",
+          "size": 6222
+        },
+        "docs/quality/gh-152/README.md": {
+          "sha256": "a0ef564505417aea960553fe1be69fbdd923ea1f24ad7c4a6d02ed6fd93474dd",
+          "size": 4999
+        },
+        "docs/quality/gh-180/production-coverage.md": {
+          "sha256": "85ccfcd43297deaa860ad70c5d8af1a8671982722a5bf30f3f3abc98ae93a8af",
+          "size": 1322
+        },
+        "docs/quality/gh-180/validation.md": {
+          "sha256": "b89523d6974b214010c30098c58e379a009793625477a433a54665f36a8d4bd3",
+          "size": 7698
+        },
+        "docs/quality/gh-182/validation.md": {
+          "sha256": "80d78e51088574a0249bab955f63e4aa52f9fb7ed4ce3f199975522d40bf2192",
+          "size": 8222
+        },
+        "docs/quality/gh-183/report-risk-repair.md": {
+          "sha256": "8ea2c823e7f9cdbaac401ee1da86370fae7bd2747cf78bccd238ad3802e63709",
+          "size": 1994
+        },
+        "docs/quality/gh-183/validation.md": {
+          "sha256": "2254c5424080578445b7ca487c31e7f2ec923699a6849e06ab94addd43a4e7e3",
+          "size": 10764
+        },
+        "docs/quality/gh-184/validation.md": {
+          "sha256": "7859fffd83a044168d82f6f8323338150bf7e3c8a0f3f94c929e0bc7dc349b52",
+          "size": 7793
+        },
+        "docs/quality/gh-185/validation.md": {
+          "sha256": "65075bb7d7c0a1b1bf5bd8984150cf00b709b1382234e61c01d4a7927ec88eb5",
+          "size": 7280
+        },
+        "docs/quality/gh-186/validation.md": {
+          "sha256": "af3fb2891b61528e6e2e642ab8947a41712995c23be7247d419c2e3f435f79d5",
+          "size": 6980
+        },
+        "docs/quality/gh-187/hosted-closure.md": {
+          "sha256": "406d53a6210ea69c1b7735bdc1f3fe7ed8e4f22ab903717001725cae46325b09",
+          "size": 11624
+        },
+        "docs/quality/gh-187/validation.md": {
+          "sha256": "3900a66a9eda62add885d45a5e00e142bc61ea39f71a06c34b2376cc8c51e817",
+          "size": 14058
+        },
+        "docs/quality/gh-220/README.md": {
+          "sha256": "9f81300821338187404dd6652551e8574bb972d2600f3690d0d50fc1ac86c843",
+          "size": 9796
+        },
+        "docs/quality/gh-220/production.md": {
+          "sha256": "17c1c7a1d371989e4f5836dd184a09fff9264cbcfc547d9ff50b802dd24f6c10",
+          "size": 5852
+        },
+        "docs/quality/gh-221/README.md": {
+          "sha256": "4f965eebae7722ea303f352119016692313fc16a1b09f6657f0967a18a137e17",
+          "size": 9085
+        },
+        "docs/quality/gh-221/reproduce.py": {
+          "sha256": "3d44cbf53a55cb6e7348f828c9f57c1de84d7651b23f5a1edb7fd71c113ba6c0",
+          "size": 8154
+        },
+        "docs/quality/gh-227/validation.md": {
+          "sha256": "8e9f30a3fadce1e70d684060bc4d3fb09e38537f49f3d2e14f817bedc8a292ac",
+          "size": 8811
+        },
+        "docs/quality/gh-228/.gitignore": {
+          "sha256": "0e94bd8ae6635cee5e2dde5be488709acec9e6c64f78b7cd083b0e537a57ebdc",
+          "size": 24
+        },
+        "docs/quality/gh-228/archive.md": {
+          "sha256": "341aa1176ecb5e022f1f808f31935dc1c642e5af05052055f703f4e542890c08",
+          "size": 1425
+        },
+        "docs/quality/gh-228/blocker.md": {
+          "sha256": "f30e069c5952b8d50977b2bf217b8e4a76d8c35aac14c3f0bd994e683548b955",
+          "size": 9361
+        },
+        "docs/quality/gh-228/retain-evidence.py": {
+          "sha256": "dee5b2bc5005a8f3bfd04bb90a0af65353b3d53b9247ea1785eeaf6e884e3eee",
+          "size": 3318
+        },
+        "docs/quality/gh-228/run-resumed-validation.py": {
+          "sha256": "c13fa4c73c83dfa3a9a63909be631ba87595c986991b0644ff18b70fc7e2b362",
+          "size": 3268
+        },
+        "docs/quality/gh-228/run-validation.py": {
+          "sha256": "d75033e1ba77bc441d9e1e87a223f2bad3aabd5e2717e72fda2582055809fc1c",
+          "size": 2173
+        },
+        "docs/quality/gh-228/runtime.md": {
+          "sha256": "9340cf133f5e1d319b8bbf56e336f6ddc3cca66d8c0e256a23b22e22b3daceff",
+          "size": 12288
+        },
+        "docs/quality/gh-228/transport.md": {
+          "sha256": "1afbf91345a81d7de9fbcba844ac479c57a169c71bc2b3f1a817a8a3ae1c60af",
+          "size": 3696
+        },
+        "docs/quality/gh-228/validation.md": {
+          "sha256": "e25e503a69696eeab7fc259867cf6155541a6b85ce84d412093ad9b0aa671d04",
+          "size": 9127
+        },
+        "docs/quality/gh-229/retain-evidence.py": {
+          "sha256": "75a028440b2d14a0b154bec93fe0ad29eafabb6ae6ac47cba131c8b0a2383084",
+          "size": 5722
+        },
+        "docs/quality/gh-229/validation.md": {
+          "sha256": "935bfd360fe930fcd9a0ca1ec89b2c1160c212f5ff0f114af639cf2971b3af49",
+          "size": 6908
+        },
+        "docs/quality/gh-230/.gitattributes": {
+          "sha256": "ec0b435db7ffa817071258661ae5bdf0e12fd06a44fe145884f8d3b82ac6fbe5",
+          "size": 29
+        },
+        "docs/quality/gh-230/.gitignore": {
+          "sha256": "5a915903c80c34be51bd63e49a677b0f9276847d241885841cffeeb4f565e21f",
+          "size": 335
+        },
+        "docs/quality/gh-230/acceptance.md": {
+          "sha256": "3fc5214959fbd0d577cd9154f37242ddd382b2a094d8086c0ef8017f4731cb80",
+          "size": 12650
+        },
+        "docs/quality/gh-230/archive.md": {
+          "sha256": "2555f3789d4f9482d2b08a53709534acae651b6c3abdb1bb3c0eb2a98eb5f07f",
+          "size": 1325
+        },
+        "docs/quality/gh-230/blocker.md": {
+          "sha256": "ed16e7d19d950f056885798c78ca00b5e412f1d3a8285fd7600e5806f1023159",
+          "size": 5381
+        },
+        "docs/quality/gh-230/capability.md": {
+          "sha256": "c1510e40a18b8f79c94dd51f54b229877eb5dcb157460842918d799314e308f4",
+          "size": 4601
+        },
+        "docs/quality/gh-230/configured-core-continuation.md": {
+          "sha256": "4d1f119c2c2da6cafd33f354e15d78aecdaca94e02b8c27c47651755a48b878e",
+          "size": 8199
+        },
+        "docs/quality/gh-230/container-access-recheck.md": {
+          "sha256": "22c6c6d01e501f35b1d2bc059265813f22baf60e768addbe6994be31c77a6875",
+          "size": 2813
+        },
+        "docs/quality/gh-230/core-0.4.0-continuation.md": {
+          "sha256": "3f28971eb835eba06be0cd713f2e98b26bbaaceb081aad460783611e08d16232",
+          "size": 9595
+        },
+        "docs/quality/gh-230/final-validation.md": {
+          "sha256": "51811669640a0392edf5d1218b5b450a83402d79bb0a0be02240dfed079a28bc",
+          "size": 4668
+        },
+        "docs/quality/gh-230/invocation-errors.md": {
+          "sha256": "8b3962d8cae0dba0cb1c360b6696969ae5d022405347ffc85f789fc3973b7f00",
+          "size": 3519
+        },
+        "docs/quality/gh-230/malformed-core-continuation.md": {
+          "sha256": "c82f83174770568e926c1737a054b2a0a1f56b3e1dd7b1a8bb5a250c2d87d057",
+          "size": 4156
+        },
+        "docs/quality/gh-230/project-integration.md": {
+          "sha256": "2557c95ccbc44abdff29c3b2547b7a49d1419ceadfec29e01b78af6dc335597b",
+          "size": 8155
+        },
+        "docs/quality/gh-230/recovery.md": {
+          "sha256": "bed261f59e0741e3dfa07af6235856c81c66dc19803b8bac3b2e0a9e24136dd8",
+          "size": 7321
+        },
+        "docs/quality/gh-230/trusted-invocation.md": {
+          "sha256": "f23e9bf0af5388803e9ee2c3d1fef71e117d4fbebf0fbac299c855bc412d639d",
+          "size": 4515
+        },
+        "docs/quality/gh-230/validation.md": {
+          "sha256": "ed657e5707a38a57fd3fadfa0e7b3594ec1e65f95e62ba89c13060f16778d8cd",
+          "size": 3561
+        },
+        "docs/quality/gh-231/archive.md": {
+          "sha256": "f65919cfe53b626d40d089bb036c562a60b7782ecc6a43d2ec2a99d8bad50b79",
+          "size": 907
+        },
+        "docs/quality/gh-231/commands.md": {
+          "sha256": "d7d73b570717fb66923676b117ac4f7900ca0b5145e639b397a31202427427c8",
+          "size": 10534
+        },
+        "docs/quality/gh-231/preparation.md": {
+          "sha256": "56558b41af366a2b9cffc590fe87684ca8ad12588e55be01b9da1544465c83cb",
+          "size": 15792
+        },
+        "docs/quality/gh-231/validation.md": {
+          "sha256": "20b3a2244ad2ac4b72a542db4b59f7261a134783da5197d25e2bbcbb33b2ce5d",
+          "size": 2309
+        },
+        "docs/quality/gh-239/operator-preparation.md": {
+          "sha256": "637ab5511b2d6c5c19e31ae934cf6b0d45a990df10624aace17f47b6f1807023",
+          "size": 7641
+        },
+        "docs/quality/gh-239/prerequisites/README.md": {
+          "sha256": "76bf6f02625d9145321c8177b5909393df175a05289704efa9f0349dd4c430cc",
+          "size": 13283
+        },
+        "docs/quality/gh-239/prerequisites/audit_historical_payloads.py": {
+          "sha256": "14993b7eb00609368b2e248606077d22e188c9736c1bf27f0f3375464b9c17c0",
+          "size": 1877
+        },
+        "docs/quality/gh-239/prerequisites/execution-handoff.md": {
+          "sha256": "47dfc97ecbb9838a2ce989cd45976fa579a152c2b7ccd7739853c67f2319914b",
+          "size": 4420
+        },
+        "docs/quality/gh-239/prerequisites/inspect_license_materials.py": {
+          "sha256": "9732b2450d1e26dc699ab5d66823851b29af139e15033fcc8e12709769182808",
+          "size": 4791
+        },
+        "docs/quality/gh-239/prerequisites/license-materials-review.md": {
+          "sha256": "31e927a0be56efbccff3dd72c23ef650dd0a09b24d562d9c6fb6233b865ab1fc",
+          "size": 3471
+        },
+        "docs/quality/gh-239/prerequisites/runner/Dockerfile": {
+          "sha256": "006aff18b2e6c91f688903160ae5390b391762c9102d01931e25a65801b358ed",
+          "size": 616
+        },
+        "docs/quality/gh-239/prerequisites/runner/README.md": {
+          "sha256": "5d394553c8fc96de85872bc2f221515a02f8b81306220ced1cb05c2d4400227e",
+          "size": 3185
+        },
+        "docs/quality/gh-239/prerequisites/runner/packages.txt": {
+          "sha256": "be793fd638b971a9b2cc7a0201a52d8ee198ac29ce07467fa17c5a162ff37eac",
+          "size": 4207
+        },
+        "docs/quality/gh-239/prerequisites/runner/probe.py": {
+          "sha256": "231dfbc107df1864e8250eb77d9fae58f0d9f51c11dcce6f2f7b1cf4157b5eb9",
+          "size": 1477
+        },
+        "docs/quality/gh-239/prerequisites/test_inspect_license_materials.py": {
+          "sha256": "20138782582c5c6c35674f9b016aa54e16635839c9d9fa2265ade4cecb013379",
+          "size": 1606
+        },
+        "docs/quality/gh-269-risk-support.md": {
+          "sha256": "655ca124043b6c8653e38694680c6c35ec8e08bd569efa6f1268605925a5fd69",
+          "size": 4543
+        },
+        "docs/quality/gh-284-282-290-integrity.md": {
+          "sha256": "3b27a69d271edee7b803fcf71c7b586d15dbb516e6f91c16ef0371b1d01b8bbf",
+          "size": 5273
+        },
+        "docs/quality/gh-285-process-termination-risk-support.md": {
+          "sha256": "9f68df952f06afe8da26c9fed4f0af740af24f5571db032a12339f1237c97504",
+          "size": 22920
+        },
+        "docs/quality/gh-287-text-redaction-risk-support.md": {
+          "sha256": "f50636b3457fd9f2e19ef245e5687c336a3926a7260d1cf5f805e3ccd2cc5d42",
+          "size": 6588
+        },
+        "docs/quality/gh-288-source-risk-compatibility.md": {
+          "sha256": "451fb211be208b27bf00f9b805bca6afb4f7dd6d1df3852474190314be3498a1",
+          "size": 13097
+        },
+        "docs/quality/gh-292-quality-report-performance.md": {
+          "sha256": "10d9ca50af40c1b985e32080ee7a0ff1be9422a9080a0a61951b1720854f4042",
+          "size": 6208
+        },
+        "docs/quality/gh-92-validation.md": {
+          "sha256": "a18849e99252ca97e1cf87b287a3f01a7f56d41cc163d144b7974e5bfa8576d9",
+          "size": 5272
+        },
+        "docs/quality/gh-94-draft-validation.md": {
+          "sha256": "32e053844884202041686ae26765d38b92d397cb75f8877dde1707c4e0269626",
+          "size": 12551
+        },
+        "docs/quality/gh-94-validation.md": {
+          "sha256": "ffb69b4dbe9d250ab5b0dcb2543235ed7ecc43a332d747fcfca57660100df470",
+          "size": 10645
+        },
+        "docs/quality/gh-95-validation.md": {
+          "sha256": "7026713c644a7d82a27a7e761a72178960ca682ad38d04a126ec015ed37bb15f",
+          "size": 4051
+        },
+        "docs/quality/gh-96-validation.md": {
+          "sha256": "c8eba75095305e95637ab785f2caf7df92479042ec83b4ab76b6ff0a44213039",
+          "size": 9323
+        },
+        "docs/quality/gh-97-validation.md": {
+          "sha256": "c1dc2f1a27d50a5b9db8c7e999ffe5dbb1fb93091520c51bbe083af84c676a24",
+          "size": 12147
+        },
+        "docs/quality/gh-97/SHA256SUMS": {
+          "sha256": "4492f801635f4435162e1f604e91417b6dba9325a0a0053b46a40759d3855d31",
+          "size": 1568
+        },
+        "docs/quality/independent-plugin-release-acceptance.json": {
+          "sha256": "d2bcf9779f018499d9798cc0120848c8d63fb190482258f7a0e7dfdd680b511a",
+          "size": 10756
+        },
+        "docs/quality/issue-10/compatibility-inventory.json": {
+          "sha256": "3dd45e80dbc655505d1650c65fc813a9ef89960bfb1986020ec912c7d94b6357",
+          "size": 53376
+        },
+        "docs/quality/issue-10/hosted-cost.json": {
+          "sha256": "4c7698984eef3772eb05ce214726416468c7d4ad0377b6d90568a825d249c686",
+          "size": 2252
+        },
+        "docs/quality/issue-10/legacy-compatibility.json": {
+          "sha256": "f82f330f021f64e003c69797619cfa988f5f56b5e25a20afd421cf1e14821086",
+          "size": 42153
+        },
+        "docs/quality/issue-11/README.md": {
+          "sha256": "79c9897dd611f13baebc15286aec71ae6e2b43d4f88fa75b2363587d4c0870f1",
+          "size": 7382
+        },
+        "docs/quality/issue-11/continuity.json": {
+          "sha256": "5a056dd0e678bdf01231f00793e9267dd40ea5792cf3abade2995e6fec615079",
+          "size": 84009
+        },
+        "docs/quality/issue-11/legacy-pin-v1.json": {
+          "sha256": "29077aceab316a76ee72866b8bedc9fb294ea6bd272c45eb1201ee1144a83a6b",
+          "size": 351
+        },
+        "docs/quality/issue-11/legacy-provenance.json": {
+          "sha256": "1021a6974a90cfa800d3f3b0f13dc287e76323a0abdc9fd5d4991677b6580170",
+          "size": 6541
+        },
+        "docs/quality/issue-11/prior-test-handoff.json": {
+          "sha256": "9cae49e588ac06b3e370df982b987594cdbbb131e63ca00e66dfa45fcbfa1fd8",
+          "size": 74271
+        },
+        "docs/quality/issue-11/public-negative.json": {
+          "sha256": "9e87605762247e1d1bfd792b17892d0b0b296a26aa264042e7b7caf82ee6191c",
+          "size": 1182
+        },
+        "docs/quality/issue-11/public-provenance.json": {
+          "sha256": "f8ca5999fc80b70a772767fc503384719fead52cba584010735d6cc645c7394e",
+          "size": 4243
+        },
+        "docs/quality/issue-11/rollback-pin-v2.json": {
+          "sha256": "272ce235e0a1ea27cb768f9393e8efe047be093b9cec64ce11554cf4af267dfc",
+          "size": 772
+        },
+        "docs/quality/issue-11/verify_continuity.py": {
+          "sha256": "23a9056f281806e03ff49a99a422e3cfa26967d8e974e22af06a1bea28908911",
+          "size": 4939
+        },
+        "docs/quality/issue-15/README.md": {
+          "sha256": "0fd83971fb5fe04172de5525bd35ea1b908c563dcec642506e119f778e1092e1",
+          "size": 7062
+        },
+        "docs/quality/issue-23/README.md": {
+          "sha256": "b7dedf6d6611de4658e6ff0c8d56ad6fee2c8e1a8dcab158ab36fcc4a8c197eb",
+          "size": 3051
+        },
+        "docs/quality/issue-23/native-certification.json": {
+          "sha256": "12e6a6b9ff135b374ddebbd631f63451e390fbc81ba794bd30f431ab83cc8e2d",
+          "size": 2664
+        },
+        "docs/quality/issue-27/README.md": {
+          "sha256": "cde99f62c356284c394f57213fa7039f22150fcdc117edb357dfbcd3f61db575",
+          "size": 3036
+        },
+        "docs/quality/issue-27/cargo-acceptance.json": {
+          "sha256": "60999189d69a32bc72a1bb33c4c4984eebe93d05fed69ff562ae615767b73d59",
+          "size": 1826
+        },
+        "docs/quality/issue-27/native-certification.json": {
+          "sha256": "346f5a09cea1eb081a57abd7d1f05a440450632499491c393ee08583c6da88bf",
+          "size": 5952
+        },
+        "docs/quality/issue-28/README.md": {
+          "sha256": "1a62e0935cb83246839276d987a76aa6c65a6d969a5cf2751c223c3a24a54f67",
+          "size": 3051
+        },
+        "docs/quality/issue-29/README.md": {
+          "sha256": "43435cb1e97c235ab77810725cfa1a8c553bf3bdd76c78a73c899aa829c347f9",
+          "size": 5941
+        },
+        "docs/quality/issue-29/plan-example.json": {
+          "sha256": "86e76d0fdcf9df99adb1c2cfe1f0ba75304c656aa34751c1711bb8ddb61801ef",
+          "size": 4448
+        },
+        "docs/quality/issue-29/plan-invalid-example.json": {
+          "sha256": "2c0fec9601bd0046d4d1c0be9e19fdb4d8e6780b863b5588246611df30e1cdd6",
+          "size": 549
+        },
+        "docs/quality/issue-30/README.md": {
+          "sha256": "d33ed01533db574c4f6556cab1bfed44b3183d4b7d2cf755d8d24ec0fb6a50ae",
+          "size": 3983
+        },
+        "docs/quality/issue-31/README.md": {
+          "sha256": "3cc80c196f02a00aab1e65b6ca909244e0761cb40eb2a36486db11f8c93a80a6",
+          "size": 4091
+        },
+        "docs/quality/issue-32/README.md": {
+          "sha256": "69ae972dcc72ecb880837f905eb4be5ffde2ed4bf96dc10a346f56eeb9185c45",
+          "size": 6705
+        },
+        "docs/quality/issue-32/benchmark-long.json": {
+          "sha256": "e5aeff61c51bc3c59dd525b3acdbaeef47c2aebfcba9f2bc7d16bb840c9041f1",
+          "size": 8081
+        },
+        "docs/quality/issue-32/benchmark-short.json": {
+          "sha256": "e3fe7b856768fa0ff62397d281b1dd8428238a861ab1e6c61aa54129349aa328",
+          "size": 8034
+        },
+        "docs/quality/issue-33/README.md": {
+          "sha256": "469049bd89efbcb4e0475c4a6424ce26defdd82228add8061e96a898b9105753",
+          "size": 3217
+        },
+        "docs/quality/issue-34/README.md": {
+          "sha256": "3939ee24f50cdcdc2aa5c3d472256f8f3ca91d0ea0c8dc3d108d19d281b7f3bb",
+          "size": 8554
+        },
+        "docs/quality/issue-61/README.md": {
+          "sha256": "81db86b6fc3dd27eaa0c42637214d7d9f31023fe097f143e0d97ca6e759afebd",
+          "size": 10035
+        },
+        "docs/quality/issue-61/collection-baseline.json": {
+          "sha256": "fa10474a210f18baba59e795e2be3b9560944a8fd4b3c4adcc5a9d5e7c035f40",
+          "size": 22404
+        },
+        "docs/quality/issue-61/local-runner-parity.json": {
+          "sha256": "a691ad3551a038f5d97e6e86e39aa3c3513010de191af8f59b190eed6bffb2ff",
+          "size": 74040
+        },
+        "docs/quality/issue-61/local-runner-results.json": {
+          "sha256": "8d9fec7c25b8548ee1f74a15d6981fa346fd4d85f079df7889c1a06f88e8b4f3",
+          "size": 9910
+        },
+        "docs/quality/issue-61/paired-1-nextest.log.gz": {
+          "sha256": "dd638e42907f54fc572ba448f15e636b9588e6f271d99bb8baa74f6f30fa5c85",
+          "size": 16227
+        },
+        "docs/quality/issue-61/paired-2-cargo.log.gz": {
+          "sha256": "8fccc7af3ec6f65fe287cf76c42736cc6d8edd5f87098649290d9afa2a42ec45",
+          "size": 12814
+        },
+        "docs/quality/issue-61/paired-3-cargo.log.gz": {
+          "sha256": "36f579695e7dba90fc35f7bd38b7a28037c56fb6a06b13c105dcfa91d96c63dd",
+          "size": 12829
+        },
+        "docs/quality/issue-61/paired-4-nextest.log.gz": {
+          "sha256": "fbe06ddc2261d9c68d8831c8e27cf13a4219b172347d5f70f4fa49a9bf436e10",
+          "size": 16174
+        },
+        "docs/quality/issue-61/push-macos-benchmark.json": {
+          "sha256": "3fefffb6281ffced9180be78dae2d125cf655785ad42bbf13188edb2c3ad3472",
+          "size": 19266
+        },
+        "docs/quality/native-external-evidence/build.json": {
+          "sha256": "acc7f2d81dffd0a09d6d6a1832bdc01344ef1d8eb6f3d2165c92ee522458a09f",
+          "size": 4636
+        },
+        "docs/quality/native-external-evidence/docs-consistency.json": {
+          "sha256": "3ddc3b606f1933c4ace1345f56d5d878c2bbefd7c57415902b5403019c3cff5e",
+          "size": 1488
+        },
+        "docs/quality/native-external-evidence/hosted-initial.json": {
+          "sha256": "16587d4a18b3bbecead1e64dd3c96ff0f2df13478a5138387dd0109057c527d3",
+          "size": 153
+        },
+        "docs/quality/native-external-evidence/validation.json": {
+          "sha256": "63fb4e53dbe597f231e04fb94cc697d0e3e6d995528acbd436bf1c2457ce979a",
+          "size": 2420
+        },
+        "docs/quality/native-policy-evidence/validation-explicit.json": {
+          "sha256": "49a9f28d3958ed8f8327decdd4e866948272e1b901f9e388ef9d7bdbf9927d4a",
+          "size": 2893
+        },
+        "docs/quality/native-policy-evidence/validation.json": {
+          "sha256": "5dadcc19532ec0c9271386ebbc60a6e786ddb24bac59ea1eb66f2746255619fb",
+          "size": 2631
+        },
+        "docs/quality/release-0.4.0/README.md": {
+          "sha256": "bdb0478cd3c96ed812ed11400968ee669bedf6d823ef7f2caa7c8acbccb4775d",
+          "size": 2441
+        },
+        "docs/quality/release-0.4.0/candidate.json": {
+          "sha256": "46311728929d7311614b1223ed4a6673d35ab799edb0e06024633d427ddea86f",
+          "size": 841
+        },
+        "docs/quality/release-0.4.0/checks.json": {
+          "sha256": "9b5b62dee2bc38ab7cfb81680b954c6670c6d44142a03a1be0bf5456bb5107e7",
+          "size": 1595
+        },
+        "docs/quality/release-0.4.0/run-gates.py": {
+          "sha256": "24e4471cc4e8b746e946a69387d95c0a56676de184d76ec2aa2753822bee2fee",
+          "size": 1412
+        },
+        "docs/quality/release-0.4.1/draft-verification.json": {
+          "sha256": "89db7aeac1d0364e46b265af718dc8ac4100599548f768456b001190d44b18aa",
+          "size": 1368
+        },
+        "docs/quality/release-0.4.1/published-verification.json": {
+          "sha256": "89db7aeac1d0364e46b265af718dc8ac4100599548f768456b001190d44b18aa",
+          "size": 1368
+        },
+        "docs/quality/release-0.4.1/recovery-result.json": {
+          "sha256": "597a798ade95ba7d540a5b7bfa6a2cab19e2b7e96bb432d3093d92ec8a40cfcb",
+          "size": 624
+        },
+        "docs/quality/release-0.4.2/core-artifact-acceptance.json": {
+          "sha256": "cd1017eb5a84f7c39506192fe0aa2a0afd968f3af4a8f3fc6331ac01542d924f",
+          "size": 1518
+        },
+        "docs/quality/release-0.4.2/core-public-install.json": {
+          "sha256": "646ca87485d606bc60f0604d773d2b380c22e2ccc6bedb5102d281ea66a6f1c9",
+          "size": 878
+        },
+        "docs/quality/release-0.4.2/crate-public-verification.json": {
+          "sha256": "80c5025795d25f29c4786c5f7e76a6dddf04892c4d7dc9300e0fc1a865915338",
+          "size": 395
+        },
+        "docs/quality/release-0.4.2/draft-verification.json": {
+          "sha256": "ed0a4635238a0d1e1a78737528f73f9932fb2dfb14dc8083c060d273c76e533f",
+          "size": 1368
+        },
+        "docs/quality/release-0.4.2/missing-cargo-service-environment.json": {
+          "sha256": "c4458b83df9092c5c24ac11a0f5d3379e181918080a12dbc1ddafde2d913c30a",
+          "size": 1698
+        },
+        "docs/quality/release-0.4.2/public-user-install.json": {
+          "sha256": "bbdcfc299915a4c28ecd05943b97b619aa525d3ba3ef863c81f27fd3dbdcb070",
+          "size": 2026
+        },
+        "docs/quality/release-0.4.2/published-verification.json": {
+          "sha256": "ed0a4635238a0d1e1a78737528f73f9932fb2dfb14dc8083c060d273c76e533f",
+          "size": 1368
+        },
+        "docs/quality/release-0.4.6/crate-public-verification.json": {
+          "sha256": "d0164a220e8603acc3e12f7f927b18a7c343e3356a32aa29306f7c168a9e6d2a",
+          "size": 461
+        },
+        "docs/quality/release-0.4.6/public-install-verification.json": {
+          "sha256": "00cddef3913a09f64aeb4929d19b83b1c6f147b67e722ce17b2847d3ea7c6712",
+          "size": 1108
+        },
+        "docs/quality/release-0.4.6/published-verification.json": {
+          "sha256": "9cb9fdb0aa4d4c8a07c0ab75f6e64d677c8ebfe92d9766f5df3605b38f28c35b",
+          "size": 4032
+        },
+        "docs/quality/release-0.4.7/crate-public-verification.json": {
+          "sha256": "8fc48d7b78ab2f35c423f5f523f06f2e83b73959cf94afd025428e68ec64f917",
+          "size": 461
+        },
+        "docs/quality/release-0.4.7/public-install-verification.json": {
+          "sha256": "7117600fedb414245e75e510e9956345ac0df5d6e31d6228b23dd93355a3715c",
+          "size": 1802
+        },
+        "docs/quality/release-0.4.7/published-verification.json": {
+          "sha256": "4094e0dae2d3d18e4ed89071d0884245fd8c835f0c72fccb7c5611c31440d8ed",
+          "size": 3837
+        },
+        "docs/quality/release-native-rc7/published-verification.json": {
+          "sha256": "df58199a3f5e3b738a120ad528d5a6bcffea578cb8bcb2e18875d9e650f88b06",
+          "size": 3193
+        },
+        "docs/quality/release-rc2/draft-verification.json": {
+          "sha256": "31aa982b545191f2b2af9642e91fde7f175339d65d921e4811d29426625b3b1f",
+          "size": 1368
+        },
+        "docs/quality/release-rc2/operator-continuation.json": {
+          "sha256": "99fe8114aeaf51000d624777ad920bf979efaf2087e5888980ac82e9cd6f00a0",
+          "size": 1364
+        },
+        "docs/quality/release-rc2/public-user-install.json": {
+          "sha256": "cde6f085bfc2c7c6f30548960f68e36334c5cccaf4eb546d08283c814764c75d",
+          "size": 832
+        },
+        "docs/quality/release-rc2/publication-state.json": {
+          "sha256": "43f959896513e431a69eb1086d94f85b68c658e4812a507be30a190bf2f3e2db",
+          "size": 715
+        },
+        "docs/quality/release-rc2/published-verification.json": {
+          "sha256": "31aa982b545191f2b2af9642e91fde7f175339d65d921e4811d29426625b3b1f",
+          "size": 1368
+        },
+        "docs/quality/retained-baseline-review/README.md": {
+          "sha256": "7b65b26416a0124a50c27a9754496d6953a333564c24adeaf800e2d0faeef94c",
+          "size": 3936
+        },
+        "docs/quality/retained-baseline-review/review.json": {
+          "sha256": "b7150eac5731ebf854cb1478841daaf945af832f1808d85109b5b6246d59b31e",
+          "size": 2058
+        },
+        "docs/quality/rust-native-inventory-replay.json": {
+          "sha256": "04309a5db604aa40c8f9c4c3772919b8566caa1b11489f9b2ccff65a3d189312",
+          "size": 27359
+        },
+        "docs/quality/split-core-and-plugins/python-frozen-repair.json": {
+          "sha256": "204705f8f51a87b5c33bf596d97b3800a7fcc01f51b544882544aec24fe75e87",
+          "size": 2165
+        },
+        "openspec/changes/adapter-request-integrity-and-evidence-budgets/.openspec.yaml": {
+          "sha256": "5eb3e8a74079bb15ee06f9fbbfa41d1d057db2ff841505c21a76ee67b995bdcd",
+          "size": 180
+        },
+        "openspec/changes/adapter-request-integrity-and-evidence-budgets/README.md": {
+          "sha256": "d6d615a1be1cc864a8794ba9e1b24bf887af43fe6e0a3bd3fdd7aefdae1e64db",
+          "size": 608
+        },
+        "openspec/changes/adapter-request-integrity-and-evidence-budgets/design.md": {
+          "sha256": "5ea69d8149037b2bae5f63deacd635bb42cc070136e72e23f1531261b8c3262f",
+          "size": 2350
+        },
+        "openspec/changes/adapter-request-integrity-and-evidence-budgets/proposal.md": {
+          "sha256": "bcc19236951423121064db93825373e8011979bb1d45f08619be1dcb2bdb364b",
+          "size": 1970
+        },
+        "openspec/changes/adapter-request-integrity-and-evidence-budgets/specs/integrity-and-budgets/spec.md": {
+          "sha256": "5daf598444947c53d592b6214d14ce30cb9e70cf4be62ebea4a6ee592879437d",
+          "size": 1802
+        },
+        "openspec/changes/adapter-request-integrity-and-evidence-budgets/tasks.md": {
+          "sha256": "0be4d52ecba9686940c1ec1cf04709e9edbf892549e232603e75f0e6db3c8d2f",
+          "size": 1073
+        },
+        "openspec/changes/archive/2026-08-26-update-dependencies-to-latest/.openspec.yaml": {
+          "sha256": "dd1f9fdcb7afe546f23a3af45e4e35d0d16f49949ab249a66939c6ba56568d96",
+          "size": 113
+        },
+        "openspec/changes/archive/2026-08-26-update-dependencies-to-latest/design.md": {
+          "sha256": "770d1b3590bb054790e7e52ff0050e46c0aaaeb528ebe5a8640144d2b763bf4c",
+          "size": 3236
+        },
+        "openspec/changes/archive/2026-08-26-update-dependencies-to-latest/proposal.md": {
+          "sha256": "cc0cb4e57b32cc01fc5b463d6b696cf64a1a5eaa613fea59905402facd060525",
+          "size": 3031
+        },
+        "openspec/changes/archive/2026-08-26-update-dependencies-to-latest/tasks.md": {
+          "sha256": "df462aa985fe5d2f03d8576d028912d85ac83b8a32d8cf4806d1a7472d776fa8",
+          "size": 4587
+        },
+        "openspec/changes/cache-deterministic-steps/proposal.md": {
+          "sha256": "b985c9f529d0c60c529681b38c044cdb7d9355a54376a83e8a99a6b46e22251a",
+          "size": 2083
+        },
+        "openspec/changes/cache-deterministic-steps/tasks.md": {
+          "sha256": "2377aa26bbbd59f740c4048ef11b0007e7453cba17e2a7df0e401faa61457ade",
+          "size": 1019
+        },
+        "openspec/changes/cli-service-scope-followups/.openspec.yaml": {
+          "sha256": "d61914a9403f9edc434519e2990d80e0f43cd5b260e749bcb273ebd84432e944",
+          "size": 209
+        },
+        "openspec/changes/cli-service-scope-followups/design.md": {
+          "sha256": "5de98bbd6ded5b8f87656cc1ddf9db50fc0cc7f3fc27e05d180e5ae14b534912",
+          "size": 949
+        },
+        "openspec/changes/cli-service-scope-followups/proposal.md": {
+          "sha256": "1bf187320bd2c1ac227fd65a3d5512d8512756153b8ef5d18d80014648b5ea58",
+          "size": 1176
+        },
+        "openspec/changes/cli-service-scope-followups/specs/verification-experience/spec.md": {
+          "sha256": "2367366f5b94c31d991e7d2da5b4442ddd9460627d7b98e78179b7d24838c12d",
+          "size": 1872
+        },
+        "openspec/changes/cli-service-scope-followups/tasks.md": {
+          "sha256": "214cf256fc0f7882b720e2d3e69ff9e875b27e138facf620e1c6cbfa409ca68b",
+          "size": 428
+        },
+        "openspec/changes/close-refactor-documentation/.openspec.yaml": {
+          "sha256": "75e6a22f6b099d786eb8b6056ca69474375a18a5d48096ec0183cefae5819485",
+          "size": 156
+        },
+        "openspec/changes/close-refactor-documentation/README.md": {
+          "sha256": "960e767359307ce679be6322dd034cf06fe796f6c2ceb4a0f90df6693a0603a4",
+          "size": 545
+        },
+        "openspec/changes/close-refactor-documentation/design.md": {
+          "sha256": "7e1ae5750ec73c714bf746316d3c34b8c91484b3705f8d4d7bf5a428b2e5cc1f",
+          "size": 889
+        },
+        "openspec/changes/close-refactor-documentation/proposal.md": {
+          "sha256": "43a9bc2e6bc8441f824707a3b9390bfb279372caa9bab139ebe781337027b36e",
+          "size": 1915
+        },
+        "openspec/changes/close-refactor-documentation/tasks.md": {
+          "sha256": "9e3df62ffbf8a6df4f017bd5d833f0019e116ce89355f138fab96b531be70c6d",
+          "size": 834
+        },
+        "openspec/changes/code-review-followups/.openspec.yaml": {
+          "sha256": "1cb523654b0002a4e8bc3b4e685f8534639a260ea20ed51a59da5364b9484b3a",
+          "size": 150
+        },
+        "openspec/changes/code-review-followups/design.md": {
+          "sha256": "072a0919bd24744b9370ef5347f63f8b1d1b2c0016f0789169d53ebab4061692",
+          "size": 1226
+        },
+        "openspec/changes/code-review-followups/proposal.md": {
+          "sha256": "0738c1b8a71bb7efe13508952cc7282a6ba6207a6360dbb94e20bec461074ddc",
+          "size": 1500
+        },
+        "openspec/changes/code-review-followups/specs/verification-evidence/spec.md": {
+          "sha256": "c68dae3651ea7598307a6bc2ae903bc3975ae3c90d70fd28e3e6d8f7e3ae712b",
+          "size": 2322
+        },
+        "openspec/changes/code-review-followups/tasks.md": {
+          "sha256": "bd6bfc1e810a402523f95646c7c9bff0cf66aea368d4e70d4892a53a50d768f3",
+          "size": 857
+        },
+        "openspec/changes/complete-audit-module-decomposition/.openspec.yaml": {
+          "sha256": "2ea41bbf2f1c06e755b843a0637a3ef227fb3fb2c892d4fccc2fb56bdaf16462",
+          "size": 133
+        },
+        "openspec/changes/complete-audit-module-decomposition/README.md": {
+          "sha256": "784c53a153359f441aa2836747d036215b6426506c7531a66601c1e1e61799f2",
+          "size": 324
+        },
+        "openspec/changes/complete-audit-module-decomposition/design.md": {
+          "sha256": "484607631b4c0706615c5974095c59e49cc2c9947988ecdf2562c731cd75c906",
+          "size": 1222
+        },
+        "openspec/changes/complete-audit-module-decomposition/proposal.md": {
+          "sha256": "4876c6c758b43239d0315425f661aa3596a0ff1900b2d8641d390c600b9edc78",
+          "size": 1780
+        },
+        "openspec/changes/complete-audit-module-decomposition/tasks.md": {
+          "sha256": "474ca33b6462ae06ca1920cf0ee93c52df25a575aab984ed10076445303bc0e7",
+          "size": 1091
+        },
+        "openspec/changes/component-impact-propagation/design.md": {
+          "sha256": "b54e9805919faba5618e0bba39678faf99b9093cd0b4e3081fddf590f8b02935",
+          "size": 3185
+        },
+        "openspec/changes/component-impact-propagation/proposal.md": {
+          "sha256": "c1319f5dfcf396fc0cf120d490ccc61372309b730410e9d6aae130f16e0204d1",
+          "size": 1663
+        },
+        "openspec/changes/component-impact-propagation/tasks.md": {
+          "sha256": "66eea7c1908b8dcf084518f0f283cdadf933f17d4c18bc5e80d4cf6d25ce344f",
+          "size": 837
+        },
+        "openspec/changes/config-schema-interpolation/.openspec.yaml": {
+          "sha256": "5662ca64fde3a62b4dad51efadb8d81fd1e8016074832ea3b236bd3d837ad25c",
+          "size": 57
+        },
+        "openspec/changes/config-schema-interpolation/design.md": {
+          "sha256": "b84afd3a801c8865ca7603e1c4aa1a0fe3bcf5c958c1c89e2695b6ae8f2a7b3c",
+          "size": 656
+        },
+        "openspec/changes/config-schema-interpolation/proposal.md": {
+          "sha256": "32040648b413a76f9a82d05baf0a6495e8555bdd777681068b336c115bdf0a3c",
+          "size": 788
+        },
+        "openspec/changes/config-schema-interpolation/tasks.md": {
+          "sha256": "ca18b0ba5a7fde51722c2cc997b335f957a9359c7bf12186bfec124655d4fca4",
+          "size": 301
+        },
+        "openspec/changes/configuration-safety-diagnostics/design.md": {
+          "sha256": "0c62429b658407474bacfed4ba3513fcf3a1d5f7739b9fe1770a3cb4d7c337fc",
+          "size": 14590
+        },
+        "openspec/changes/configuration-safety-diagnostics/proposal.md": {
+          "sha256": "6d4cef01494276d8ee23b6cba3d2b2193606b5f3ce13aed070c7db36f416de1a",
+          "size": 7983
+        },
+        "openspec/changes/configuration-safety-diagnostics/specs/configuration-safety/spec.md": {
+          "sha256": "f220ea2f45bb879b0a608666de89bac0409b8b5f0571053d930be9e63fc93cd6",
+          "size": 10602
+        },
+        "openspec/changes/configuration-safety-diagnostics/tasks.md": {
+          "sha256": "de87452818f5b380d742c42e255a2bf10e82f47f052e8987d9fbb267dd23230c",
+          "size": 7795
+        },
+        "openspec/changes/consolidate-generic-quality-core-into-rust/design.md": {
+          "sha256": "15dc4ccaac7a3dcdfd2f234b4b4a031d979933f18cc6a1790c992251a0b70d72",
+          "size": 14951
+        },
+        "openspec/changes/consolidate-generic-quality-core-into-rust/proposal.md": {
+          "sha256": "649e114f451c7f2df833a83b569dad48fe81ac25abc89cfd54f134ee22f89e7e",
+          "size": 8156
+        },
+        "openspec/changes/consolidate-generic-quality-core-into-rust/specs/rust-authoritative-generic-quality-core/spec.md": {
+          "sha256": "594ad3521e6d0626ebd39fbe53b86d726a592af571bbe50d76a53e4e32d4c621",
+          "size": 7461
+        },
+        "openspec/changes/consolidate-generic-quality-core-into-rust/tasks.md": {
+          "sha256": "cef5912acbb3726fb1e8b4baed0b1f4409ae0f618a8ffef95feeff79d7625a12",
+          "size": 9230
+        },
+        "openspec/changes/dogfood-harness-gate-on-arc-admin/design.md": {
+          "sha256": "1d4deb6197843950f3a09f1e6bda0974c5378c8b781d3174506d60f89526812f",
+          "size": 16824
+        },
+        "openspec/changes/dogfood-harness-gate-on-arc-admin/proposal.md": {
+          "sha256": "ec530459d87445d6ec7296826ff853818d545b1b740d923611bee472bcbff0e0",
+          "size": 5950
+        },
+        "openspec/changes/dogfood-harness-gate-on-arc-admin/specs/project-validation-extension-boundary/spec.md": {
+          "sha256": "a156074bf9d45ad0be30465338283fe41fd0879c75bd6c36c03106178975dfd4",
+          "size": 20201
+        },
+        "openspec/changes/dogfood-harness-gate-on-arc-admin/tasks.md": {
+          "sha256": "104100a020c47e24b83678238b5e09f54d2f6d8c37fa739a8b0fc179733dd390",
+          "size": 11418
+        },
+        "openspec/changes/enhance-terminal-feedback/.openspec.yaml": {
+          "sha256": "26697e464466ee20ffd49adbb7cbf8a83a90198a71e0e69f25c8a61ce9d2b2cd",
+          "size": 18
+        },
+        "openspec/changes/enhance-terminal-feedback/design.md": {
+          "sha256": "aca108fd8fe3e4fb304eb8ab96f9d276fd0a19b23bab9de23c0b3a252ed0c02d",
+          "size": 1496
+        },
+        "openspec/changes/enhance-terminal-feedback/proposal.md": {
+          "sha256": "4bf190543369fce8ed3f6a5bfcac6941e7fc0d913260abf1aeabcc67a9ac5c29",
+          "size": 1524
+        },
+        "openspec/changes/enhance-terminal-feedback/specs/terminal-feedback/spec.md": {
+          "sha256": "17b492428c0c4ba7a3de64bfa08bee4250da3448c13da62d833a7cdda80d1bd9",
+          "size": 1396
+        },
+        "openspec/changes/enhance-terminal-feedback/tasks.md": {
+          "sha256": "0069901a7227527d9b8fad5f378d1ad6730a94748111ce9f4bccaa26babd7fb6",
+          "size": 1089
+        },
+        "openspec/changes/externalize-repository-data/proposal.md": {
+          "sha256": "55823360814dec0f2282dc9bab942adaaef9e75a4c7b6396da684726ddabdbdb",
+          "size": 1210
+        },
+        "openspec/changes/externalize-repository-data/specs/repository-distribution/spec.md": {
+          "sha256": "d8d9e1dbadca5669fb10089d9840821f3e61c25ba4e0651baaa09079a9b5235b",
+          "size": 1420
+        },
+        "openspec/changes/externalize-repository-data/tasks.md": {
+          "sha256": "41c1405ea168e71f55eafe16601511ed9b327a1bc546b23cb0c31a68e757e70c",
+          "size": 634
+        },
+        "openspec/changes/fail-closed-trust-boundaries/.openspec.yaml": {
+          "sha256": "4d76878eae09d30a5f19ddd738ecc133de87119afe60945d946c7b401a70ffaf",
+          "size": 214
+        },
+        "openspec/changes/fail-closed-trust-boundaries/design.md": {
+          "sha256": "56308d22df0b10ac715ebb3b042dbdb5e1cd3025f3d24bd09ac745ba70c977b6",
+          "size": 4432
+        },
+        "openspec/changes/fail-closed-trust-boundaries/proposal.md": {
+          "sha256": "8e9bdeb34dd7e56208e25dede73a961600c14f3759b68ac9914fef7d479a5a45",
+          "size": 3262
+        },
+        "openspec/changes/fail-closed-trust-boundaries/specs/trust-boundaries/spec.md": {
+          "sha256": "074e06d277ff17ab514b9344751c5324d1f48db8a87a26f0517cf9e806f5de92",
+          "size": 4658
+        },
+        "openspec/changes/fail-closed-trust-boundaries/tasks.md": {
+          "sha256": "3eb55673ac28915277757b5ab6e66c91054dbea5373957feca08e32059f902a6",
+          "size": 5093
+        },
+        "openspec/changes/fix-docs-rs-build/.openspec.yaml": {
+          "sha256": "7241557e415ae1c8b19e2f6c096834d9bc9e3cfd238795c0587525a4c7ae1fda",
+          "size": 175
+        },
+        "openspec/changes/fix-docs-rs-build/proposal.md": {
+          "sha256": "8f17983106c03def6a855d9b5b4cced8996d727d75c687e61a406b1954c491ac",
+          "size": 1811
+        },
+        "openspec/changes/fix-docs-rs-build/tasks.md": {
+          "sha256": "1df5d4c376436bfd4be5fee39833033f0cba6b9e09a685df94f55849ec35b9fb",
+          "size": 1514
+        },
+        "openspec/changes/harden-gate-review-findings/.openspec.yaml": {
+          "sha256": "715c7ae2fe104d21e45ac8920bab1cd6c5f7bdb4ccfc71b0dc3cf8fa240d4270",
+          "size": 109
+        },
+        "openspec/changes/harden-gate-review-findings/design.md": {
+          "sha256": "253634dfd984f266b398b4980a1128a184df61bc1dce74b53cf4b11d77669652",
+          "size": 2312
+        },
+        "openspec/changes/harden-gate-review-findings/proposal.md": {
+          "sha256": "539535892cb30e89e793e4378b2b89a66e78e5ddfda320336eb0e047a3396774",
+          "size": 1944
+        },
+        "openspec/changes/harden-gate-review-findings/specs/gate-hardening/spec.md": {
+          "sha256": "43a777be6b65aa067d6e207a2cfafafc56b22a4a63f7b7e1c2b6bf363d9a1d13",
+          "size": 2906
+        },
+        "openspec/changes/harden-gate-review-findings/tasks.md": {
+          "sha256": "a440cfbee74c23a3e2f5f36f7fab4fcbc68b2a91747a9c74813a6e7fdb355552",
+          "size": 2723
+        },
+        "openspec/changes/harness-gate-adapter-protocol/.openspec.yaml": {
+          "sha256": "aab82ff4f53e44016ef3815d19c60ca98e14f825d173ff3614e478de4a72a664",
+          "size": 134
+        },
+        "openspec/changes/harness-gate-adapter-protocol/design.md": {
+          "sha256": "58915d229ef04096c6f4773e96f8b7347caa3c54fe6afcc9b8b6729ff04072e2",
+          "size": 1707
+        },
+        "openspec/changes/harness-gate-adapter-protocol/proposal.md": {
+          "sha256": "4fcbc9cc75e89c9870b477261007d2c5f8f8eff700ce7fe855790c42d959695d",
+          "size": 560
+        },
+        "openspec/changes/harness-gate-adapter-protocol/specs/adapter-protocol/spec.md": {
+          "sha256": "554b89bca1541881bd1a175ccbd499b2744866c239f669aefde29e4f1a760b76",
+          "size": 2592
+        },
+        "openspec/changes/harness-gate-adapter-protocol/tasks.md": {
+          "sha256": "2fdfd84039c45bd75a072809b8fad1b6269a108ae83c113f54b8c5b3bbf36b82",
+          "size": 911
+        },
+        "openspec/changes/harness-gate-devrail-capability-contracts/.openspec.yaml": {
+          "sha256": "9756395647b935afb399d8bb0f47aae631aa3cd2aba69bab0ef3655ca46601ce",
+          "size": 199
+        },
+        "openspec/changes/harness-gate-devrail-capability-contracts/design.md": {
+          "sha256": "ff5fb5e26f8efeb375a091ab2a357f223738f1dd762da6a215c7dfaffb408195",
+          "size": 11127
+        },
+        "openspec/changes/harness-gate-devrail-capability-contracts/proposal.md": {
+          "sha256": "00b05c5cb209e24e08eb79987c7b3a35acaa37cc883b8ad7259680137bc2f0f1",
+          "size": 5657
+        },
+        "openspec/changes/harness-gate-devrail-capability-contracts/specs/capability-contracts/spec.md": {
+          "sha256": "9130dd46db6e0c7a9ced1226ceb8bd0c67a6519803637b2a385f46aa3a039d16",
+          "size": 9278
+        },
+        "openspec/changes/harness-gate-devrail-capability-contracts/tasks.md": {
+          "sha256": "55b124e4423a1f089b1ce0e8e0eef8cbc10b954f40f9388019f0bf12e583698d",
+          "size": 12515
+        },
+        "openspec/changes/implement-phase-2-optimization/.openspec.yaml": {
+          "sha256": "baacc5b2509f1858a31986420589e54e542b3833aaa268bf88ee058be4783d57",
+          "size": 57
+        },
+        "openspec/changes/implement-phase-2-optimization/design.md": {
+          "sha256": "5687dc96c107a0ca808c9d4a0036a7d0433c25bb61c88fea3a3e616940c65e0a",
+          "size": 10131
+        },
+        "openspec/changes/implement-phase-2-optimization/proposal.md": {
+          "sha256": "ba68d03cc0313a15f285084f2e44748d35e46062c1a536f9bb1cb8ba5464e9f5",
+          "size": 3733
+        },
+        "openspec/changes/implement-phase-2-optimization/tasks.md": {
+          "sha256": "a57f0727f793ed540d9c2ea7fd7006aa8fff5f9802c86b7a4b496587d4c1226d",
+          "size": 17626
+        },
+        "openspec/changes/improve-test-fixtures-and-boundaries/.openspec.yaml": {
+          "sha256": "457587c0958dbcb768ae663d03631c2bb5d8fa33ced9b1f99a142aea611cae51",
+          "size": 160
+        },
+        "openspec/changes/improve-test-fixtures-and-boundaries/README.md": {
+          "sha256": "a520502ea27f5f488cd1787c6ba7b5d62eafaf6c24e960a7e8af83f924a5b981",
+          "size": 108
+        },
+        "openspec/changes/improve-test-fixtures-and-boundaries/design.md": {
+          "sha256": "78762cc2820d210506915581baba432e04ec3e82ead0a22350e44ae7b4665862",
+          "size": 2579
+        },
+        "openspec/changes/improve-test-fixtures-and-boundaries/proposal.md": {
+          "sha256": "4f6aab886ecff4af5ba4c7ba6a471d889af5ade19348f915a8164442275000ec",
+          "size": 2131
+        },
+        "openspec/changes/improve-test-fixtures-and-boundaries/tasks.md": {
+          "sha256": "e30acea5e960fa20195a1077fab7c072acc7f6f761286725f3b014602054e9d8",
+          "size": 1730
+        },
+        "openspec/changes/installer-integrity/.openspec.yaml": {
+          "sha256": "03f55c35199c5977c5eb212289ddd0a9213bf9424c8f661c202d8ec565f34a3e",
+          "size": 143
+        },
+        "openspec/changes/installer-integrity/design.md": {
+          "sha256": "5b2b77f834fd0fe253caaaf5ec68d0085b5d94580f0aa2e7b480b349ec74263e",
+          "size": 1871
+        },
+        "openspec/changes/installer-integrity/proposal.md": {
+          "sha256": "91ee5cefd3901587dbc5a0018124ba355037f58557ebceebc85d0c0b8f374b0c",
+          "size": 2514
+        },
+        "openspec/changes/installer-integrity/specs/installer-integrity/spec.md": {
+          "sha256": "f55c839a8e6c09a8f36f1ae8229aa8acaf7ffa71314a98ba8a9b2e6cc11ab065",
+          "size": 2543
+        },
+        "openspec/changes/installer-integrity/tasks.md": {
+          "sha256": "4bbf0b92959e37072259f79e9009711df4e0c6f1527bd4832f91b8282f2c797a",
+          "size": 1986
+        },
+        "openspec/changes/integrate-generic-quality-into-project-workflow/design.md": {
+          "sha256": "21d70545c667b1581e0328fc8f3b388689024ac66b22c4bdae7bdaeb7a565151",
+          "size": 15457
+        },
+        "openspec/changes/integrate-generic-quality-into-project-workflow/proposal.md": {
+          "sha256": "28e70f356fc712980fea8da4b3579a492422b0cd58865f2f6b3e6fbd9665cc1e",
+          "size": 8707
+        },
+        "openspec/changes/integrate-generic-quality-into-project-workflow/specs/project-quality-workflow/spec.md": {
+          "sha256": "74b8f9fb62c91c8d9318c5a387684a43414f3c2ef170e9b28046e9fe6edcb795",
+          "size": 20805
+        },
+        "openspec/changes/integrate-generic-quality-into-project-workflow/tasks.md": {
+          "sha256": "c79cc186c9f4fcaf57cd1b4480e33ab41d2fc164e806a1c1b3b39a76918198aa",
+          "size": 22068
+        },
+        "openspec/changes/language-agnostic-evidence-policy-architecture/design.md": {
+          "sha256": "d5c51c7ef9dad1a98ce4afa4e81fbdf37a881ad3484b4a6449fd3d91944cc924",
+          "size": 25383
+        },
+        "openspec/changes/language-agnostic-evidence-policy-architecture/proposal.md": {
+          "sha256": "a729a63f8822a0f94403e21e275072932f1b12475a95cece93cdf4a7337d61ee",
+          "size": 12316
+        },
+        "openspec/changes/language-agnostic-evidence-policy-architecture/specs/collector-adapter-protocol/spec.md": {
+          "sha256": "4127811034b0e837d24704876987f1aa6117be8ac8eef2bf6ddd153f08ff2419",
+          "size": 6704
+        },
+        "openspec/changes/language-agnostic-evidence-policy-architecture/specs/cross-component-contract-gates/spec.md": {
+          "sha256": "9b4287192437180b06d05f69ed1585cc24e8234014b8c6326d800ce345025bb7",
+          "size": 3618
+        },
+        "openspec/changes/language-agnostic-evidence-policy-architecture/specs/language-agnostic-project-model/spec.md": {
+          "sha256": "310bac024fbe8754008e39e0d9c699d1c4a9ffea8bd2205bad4289276d71daa4",
+          "size": 5619
+        },
+        "openspec/changes/language-agnostic-evidence-policy-architecture/specs/normalized-quality-evidence/spec.md": {
+          "sha256": "87580a918def30afe1b4ed97efebab6b8f8aee09d84c5166288eee2329a434c2",
+          "size": 5196
+        },
+        "openspec/changes/language-agnostic-evidence-policy-architecture/specs/policy-and-ratchet-engine/spec.md": {
+          "sha256": "a739a5fee46ece1e8a39653d168745ba47747702c1108c005395dcaead081717",
+          "size": 7509
+        },
+        "openspec/changes/language-agnostic-evidence-policy-architecture/tasks.md": {
+          "sha256": "7e4fa9f9abc870083818a17c733ce3b41a026415dac739371f44cb4e7751861b",
+          "size": 17096
+        },
+        "openspec/changes/lightweight-collector-install-and-independent-upgrades/design.md": {
+          "sha256": "129761608ea631860d6660010e273f07ec26f22739b942060ad47d9763ab94d1",
+          "size": 3268
+        },
+        "openspec/changes/lightweight-collector-install-and-independent-upgrades/proposal.md": {
+          "sha256": "8bf1bf3c198769222fd9ef4380c296732041a04cf85cb1fa2aa33b64e45480b1",
+          "size": 1248
+        },
+        "openspec/changes/lightweight-collector-install-and-independent-upgrades/specs/collector-installation/spec.md": {
+          "sha256": "82a9634f937b4a6cea0ec36aff3788e5ef644e58320414afeb0ad632477fc448",
+          "size": 1861
+        },
+        "openspec/changes/lightweight-collector-install-and-independent-upgrades/tasks.md": {
+          "sha256": "6d09d40d3264a8e6c29f0045d5c8be8bf8a869281afb3b59edf8f363a6e4a920",
+          "size": 2009
+        },
+        "openspec/changes/native-external-toolchain-delivery/proposal.md": {
+          "sha256": "2731f7505ea8172a2903559891e913bd176f167273eb63ebd4dd7444ffa30b1c",
+          "size": 795
+        },
+        "openspec/changes/native-external-toolchain-delivery/specs/native-external-toolchain/spec.md": {
+          "sha256": "15177ed1a60bae03088e883f67f4a32fb1105ce8e4f8e4167ae9df3751efb1a0",
+          "size": 4391
+        },
+        "openspec/changes/native-external-toolchain-delivery/tasks.md": {
+          "sha256": "f6d077b7063464559a17f7a22294bc5ba43cdfbf42e33daefad1c56f21d18915",
+          "size": 933
+        },
+        "openspec/changes/native-project-crap-policy/proposal.md": {
+          "sha256": "03c86f76022f4b0d6b67e9eda74e4952c65784b46a840a7010a23b14ccd0538b",
+          "size": 1653
+        },
+        "openspec/changes/native-project-crap-policy/specs/native-crap-policy/spec.md": {
+          "sha256": "2894fcd487cb4ae70ccc175b628bc5ba6b1fc8ee6170041cc626388fe059ea55",
+          "size": 2188
+        },
+        "openspec/changes/native-project-crap-policy/tasks.md": {
+          "sha256": "9d4678380a8ef987df3357b44cadebd29b26792ba790cb0edece34fa7191e145",
+          "size": 591
+        },
+        "openspec/changes/optimize-ci-execution-topology/design.md": {
+          "sha256": "dd04164d19e278d1aef81e65e5ee2f209cb243135c948b1c9ad8738375c3508a",
+          "size": 13736
+        },
+        "openspec/changes/optimize-ci-execution-topology/proposal.md": {
+          "sha256": "c28cd7d30b900fe14fe111837f8301d2c03df49a14d74370880d252504fe0d70",
+          "size": 5517
+        },
+        "openspec/changes/optimize-ci-execution-topology/specs/ci-execution-topology/spec.md": {
+          "sha256": "067c72879ed7bd382911495bb9f4c34f9918ab8dd6e846e1dbc2ce0a76d129b3",
+          "size": 9684
+        },
+        "openspec/changes/optimize-ci-execution-topology/tasks.md": {
+          "sha256": "ba4431a156d24f6c2834cc95250e7ce2f56bdc1c01daf1762eead3881611dab8",
+          "size": 9343
+        },
+        "openspec/changes/package-official-rust-collector-for-independent-delivery/design.md": {
+          "sha256": "94589a5422ab1589cca4e3791f52334dee27e4fb170cf2617e0c73754e1a8feb",
+          "size": 14221
+        },
+        "openspec/changes/package-official-rust-collector-for-independent-delivery/proposal.md": {
+          "sha256": "1df4d73a6cd12bda30127cdf14b2d78978e067c2829bcf3cce37ef355e770697",
+          "size": 3670
+        },
+        "openspec/changes/package-official-rust-collector-for-independent-delivery/specs/rust-collector-delivery/spec.md": {
+          "sha256": "27e1de116a81dfe6764c511133cc74323715c79a6814f0fd5a357a5d4bcc6362",
+          "size": 9292
+        },
+        "openspec/changes/package-official-rust-collector-for-independent-delivery/tasks.md": {
+          "sha256": "8a46a6ba866749d4000138278e9eabc8459116a8c846a89bb04e25074d577da7",
+          "size": 5835
+        },
+        "openspec/changes/parallel-critical-path-collection/design.md": {
+          "sha256": "fea66de5f460ff4aac6b613e6edc22606deceec3526bbb0ffdf450aab7cb9b7f",
+          "size": 2369
+        },
+        "openspec/changes/parallel-critical-path-collection/proposal.md": {
+          "sha256": "7365452426c641c4dc3de14b1f0b6580e9ed088f14d8a434da13847bf4198872",
+          "size": 1322
+        },
+        "openspec/changes/parallel-critical-path-collection/specs/critical-path-collection/spec.md": {
+          "sha256": "ca9184d5652cb21220010a6fa1b6df0c6b8d2563a672952a13801ba8c4b1843a",
+          "size": 1610
+        },
+        "openspec/changes/parallel-critical-path-collection/tasks.md": {
+          "sha256": "cc917e1152706c356ee9ca764023c037762f5fe2b0db49f35d7c38904074cf4a",
+          "size": 373
+        },
+        "openspec/changes/parallel-scheduling/.openspec.yaml": {
+          "sha256": "5a825fd02ff217d5435e8441d924c1c8ba3f53ca38b42bf4a73d25dac5d80282",
+          "size": 155
+        },
+        "openspec/changes/parallel-scheduling/README.md": {
+          "sha256": "a3f18dc925cf135c97a408453ee2d2bddb9d5b039c12220944f4ab7ffdd96b81",
+          "size": 413
+        },
+        "openspec/changes/parallel-scheduling/design.md": {
+          "sha256": "a0e4b5b025aa3514f9a86a1935697012d03fcdc20df249982509c07a5357f6af",
+          "size": 8640
+        },
+        "openspec/changes/parallel-scheduling/proposal.md": {
+          "sha256": "1ed1c4a7deb8da52af6a28da19558f1c439fa817d367781b85f3327aec66e97f",
+          "size": 7610
+        },
+        "openspec/changes/parallel-scheduling/specs/parallel-scheduling/spec.md": {
+          "sha256": "3e1ff9bae9b3b6e056ecd439671870d35c5dff76fc4dd5f01f0cf91746eb52e7",
+          "size": 10561
+        },
+        "openspec/changes/parallel-scheduling/tasks.md": {
+          "sha256": "4375849b54296ed213456794c43f13328922cba45bda04a5efb282dfa9b77e89",
+          "size": 6264
+        },
+        "openspec/changes/phase-1-quality-baseline-gates/.openspec.yaml": {
+          "sha256": "c1747f5bd8310eb1f45a18f5bbb163a0f803d18a05c862aea590341372de57e6",
+          "size": 181
+        },
+        "openspec/changes/phase-1-quality-baseline-gates/design.md": {
+          "sha256": "bf5d64f662843b1a8ad84094df814e34efe1d8b4fbdc781bae6eaf7137751a6c",
+          "size": 14548
+        },
+        "openspec/changes/phase-1-quality-baseline-gates/proposal.md": {
+          "sha256": "6ff7b9c30ca983113b5b98ea2daa85b561df461ae60c0c13b7dbff94308a1259",
+          "size": 9547
+        },
+        "openspec/changes/phase-1-quality-baseline-gates/tasks.md": {
+          "sha256": "2a4b0bce247531da56c96f8569930e2d1cc63f4af5cc7e2d44ef9e952996815e",
+          "size": 8455
+        },
+        "openspec/changes/post-remediation-hardening/.openspec.yaml": {
+          "sha256": "284f522aca1a373ace8329fb2de1909ae18cbb2023f5a067857a98d672f4880b",
+          "size": 273
+        },
+        "openspec/changes/post-remediation-hardening/design.md": {
+          "sha256": "7fad731f8d0cdaae281cc1789ad5a5a2f856788007aae62d52d1334697d255e4",
+          "size": 9321
+        },
+        "openspec/changes/post-remediation-hardening/proposal.md": {
+          "sha256": "bc88d4bfa36f2c6f6f519b406240ba65fab8f39bc18f5e398a82c18c965f386c",
+          "size": 8391
+        },
+        "openspec/changes/post-remediation-hardening/specs/post-remediation-hardening/spec.md": {
+          "sha256": "634e8ae3b9a69ed3bba95d6eb42a271288dd7ce75a7631c345e9286a0df90f0e",
+          "size": 9204
+        },
+        "openspec/changes/post-remediation-hardening/tasks.md": {
+          "sha256": "17e042a3d3f67d56aae5aff156ef86c8e52965d1c27e1d6e4b26968355b4f5e4",
+          "size": 9377
+        },
+        "openspec/changes/profile-ci-collection/design.md": {
+          "sha256": "937f1497a929ac5575229834265d9ded76bf14b10c2811e2e3d7201392c2c2d4",
+          "size": 1535
+        },
+        "openspec/changes/profile-ci-collection/proposal.md": {
+          "sha256": "aef51bedc832f6c30fb1773faf813329b05e329e1dfc9a6ea112ab8d4035022a",
+          "size": 1549
+        },
+        "openspec/changes/profile-ci-collection/specs/ci-collection-performance/spec.md": {
+          "sha256": "fe4b4485d56ded25793caff25b5832abc88b2862284c9a5f4ed9533e0375ebf4",
+          "size": 1398
+        },
+        "openspec/changes/profile-ci-collection/tasks.md": {
+          "sha256": "3e1c6cb6a00902f474f8c5356cd89b984768c1a47d2099017590c947de65db3f",
+          "size": 1101
+        },
+        "openspec/changes/project-scoped-configuration/.openspec.yaml": {
+          "sha256": "6a166e5732b4af74ae5179a8ccec852cf933ed11b5fd05986ba7c80abb06364a",
+          "size": 152
+        },
+        "openspec/changes/project-scoped-configuration/design.md": {
+          "sha256": "05a7a21f5e9db4d8ec88dd33a7cd0a962d2f854ec2759d89c2af284de96617c0",
+          "size": 2321
+        },
+        "openspec/changes/project-scoped-configuration/proposal.md": {
+          "sha256": "eebfe3966264b8d9db946510b2258a5fe1f97ad9cf940ef33008abbdeb2481f9",
+          "size": 2423
+        },
+        "openspec/changes/project-scoped-configuration/tasks.md": {
+          "sha256": "bcaff6cb529a0317def50f21345f1cea653e7b8f92d321973ca0b4b38e8acc44",
+          "size": 1651
+        },
+        "openspec/changes/release-0-2-0/.openspec.yaml": {
+          "sha256": "9e696b3cdf0d54cbd705616d62d5fdf8324a81fa45eba5a6afcc2cb69e7c4395",
+          "size": 136
+        },
+        "openspec/changes/release-0-2-0/proposal.md": {
+          "sha256": "b9b92725f43e41ce6b7a1efef51ffe5e41b311ff29cbe294589edf70f6412b20",
+          "size": 1022
+        },
+        "openspec/changes/release-0-2-0/tasks.md": {
+          "sha256": "bd33551212ee57c7d7065322c52f31ba9e6a60862681375ac76eab78016bca5b",
+          "size": 548
+        },
+        "openspec/changes/release-0-3-0/.openspec.yaml": {
+          "sha256": "e91b2bac16fcd0d44bd4a8c1885e13be000aa5847e53479acd702eba8f2619c8",
+          "size": 135
+        },
+        "openspec/changes/release-0-3-0/proposal.md": {
+          "sha256": "2e7331547dc6816805c7c36e5c9182271962d25c81c4ca6e2e913f1fc5610aaa",
+          "size": 1133
+        },
+        "openspec/changes/release-0-3-0/tasks.md": {
+          "sha256": "11ec2cab2e452c19551ba74db809a46f23f5db57bcaeb8bcc142488ee363e80f",
+          "size": 1199
+        },
+        "openspec/changes/release-0-3-1/.openspec.yaml": {
+          "sha256": "fc794bd97026432165b4a121d8b937d665e67c795d431149a9d23aeb99a9075e",
+          "size": 144
+        },
+        "openspec/changes/release-0-3-1/proposal.md": {
+          "sha256": "88f0799bc7f829ffd16881f8c1462dc9868574d847c836f356d116446784fdd9",
+          "size": 1121
+        },
+        "openspec/changes/release-0-3-1/tasks.md": {
+          "sha256": "b1f8288cfd9c83242df880882b7271da4ca6e78e2d44592b0bc2bace078aff87",
+          "size": 991
+        },
+        "openspec/changes/release-0-3-2/.openspec.yaml": {
+          "sha256": "5d24c0d5fa1a3dd31084286a22252878d8b0070664258dad9ac0627d1dd775d1",
+          "size": 145
+        },
+        "openspec/changes/release-0-3-2/proposal.md": {
+          "sha256": "f7cca7f1a8a79b93fe93ff1c99d3eaac1a04b16134e1ad2aa48c932e79f25322",
+          "size": 1241
+        },
+        "openspec/changes/release-0-3-2/tasks.md": {
+          "sha256": "30758705ddcf25082129fb1f0800f606ef454c6277dc52a4a1b85ac2850bf571",
+          "size": 1006
+        },
+        "openspec/changes/release-0-3-3/.openspec.yaml": {
+          "sha256": "5ec9e1669e617223d9461da233caa6588947619391b49464ebfaa7834936e47a",
+          "size": 159
+        },
+        "openspec/changes/release-0-3-3/proposal.md": {
+          "sha256": "1e0617af295149def469c983d1ae07209e9ad21f296e1fe21d900bf02bf467a1",
+          "size": 2568
+        },
+        "openspec/changes/release-0-3-3/tasks.md": {
+          "sha256": "09c12ccee8118c736653da886cfd8fa77bfe4beef4ff12c1cab331292d0c1ea3",
+          "size": 1589
+        },
+        "openspec/changes/release-0-3-4/.openspec.yaml": {
+          "sha256": "aedd5edbbf38efcadadea25aa6758feacadd4f37f72eb909ba457d33d8ee5494",
+          "size": 164
+        },
+        "openspec/changes/release-0-3-4/proposal.md": {
+          "sha256": "3443ecb6ac68845654b45e78dde314bdd31c6a2e46372a46edd6b7136c187011",
+          "size": 3887
+        },
+        "openspec/changes/release-0-3-4/tasks.md": {
+          "sha256": "55ad55103590b4283c7eaa8383cca04bfc40ddbf207c4f40e4670fe69dc54f3a",
+          "size": 1684
+        },
+        "openspec/changes/release-0-3-5/.openspec.yaml": {
+          "sha256": "f75f388806cdabcfc6fdba6b561b415c34b72372a38288b03765b16d8a44ffe1",
+          "size": 156
+        },
+        "openspec/changes/release-0-3-5/proposal.md": {
+          "sha256": "1933abfe28b3faa4bfcaaa6205f9f0b43c4a767c0d0993ef5c23608417025767",
+          "size": 4219
+        },
+        "openspec/changes/release-0-3-5/tasks.md": {
+          "sha256": "1345e9da4d7142caba108b447bf9042f67194276ab6ee497ac2adb4586cd87b2",
+          "size": 1083
+        },
+        "openspec/changes/release-0-3-6/.openspec.yaml": {
+          "sha256": "5030a741e6e1b84165e4a844f75fe65c13a327d16b6ced1b0fbdf467d64ff94b",
+          "size": 175
+        },
+        "openspec/changes/release-0-3-6/proposal.md": {
+          "sha256": "793cafaafa392c843f74332ce9c4ef092ec671fbebe6098820c22fd9459ffa2b",
+          "size": 4827
+        },
+        "openspec/changes/release-0-3-6/tasks.md": {
+          "sha256": "b63ed5602c0f823295784fe503508dcc13dffe81c3bd97d0e21b28346d8fe20e",
+          "size": 1063
+        },
+        "openspec/changes/release-0-3-7/.openspec.yaml": {
+          "sha256": "9ee6bb6d36c4576a2a257cae18976a16fe8f7bb16c8da548c015b106190139d7",
+          "size": 192
+        },
+        "openspec/changes/release-0-3-7/proposal.md": {
+          "sha256": "cd13b46039153c487a73ae32a85cacacac32e80b39c5a11afc35af21abb6fe6e",
+          "size": 4254
+        },
+        "openspec/changes/release-0-3-7/tasks.md": {
+          "sha256": "c90253456206b9aebf9c7b53303ee3840ff2d402325c1b607ddc86091839cf0f",
+          "size": 1268
+        },
+        "openspec/changes/release-0-4-0/.openspec.yaml": {
+          "sha256": "9acc1eb3b9d888e1b90f162da8c4e772ef908adea8e66bd9ed45f30ae4a23495",
+          "size": 57
+        },
+        "openspec/changes/release-0-4-0/proposal.md": {
+          "sha256": "c740080f60eaffbd09ed6259ee056c09149b2f6ebecbbbe7975cdddcbbdeaff0",
+          "size": 2280
+        },
+        "openspec/changes/release-0-4-0/tasks.md": {
+          "sha256": "76ea37daf2dc57091641d40019f250e27f107c7f5dc3508810abf13f2dd4c95c",
+          "size": 513
+        },
+        "openspec/changes/release-governance-hardening/.openspec.yaml": {
+          "sha256": "e3dd22fe9db2ee8a1615229f9922b5a707a5344487696c0b90548e542b3f46f6",
+          "size": 143
+        },
+        "openspec/changes/release-governance-hardening/design.md": {
+          "sha256": "38568432cd61eda3935454d16637cead373634f3229517ad076390b5a7cf6950",
+          "size": 2209
+        },
+        "openspec/changes/release-governance-hardening/proposal.md": {
+          "sha256": "5ffee943077fb6c1de483123838580b97dc5d7635a40e743c1ebddc55dffb373",
+          "size": 2179
+        },
+        "openspec/changes/release-governance-hardening/specs/release-governance/spec.md": {
+          "sha256": "dd7fb553ac1bcef646a2e76713ff4380ca2f7c0378e33a92a3103aa11be178f5",
+          "size": 4140
+        },
+        "openspec/changes/release-governance-hardening/tasks.md": {
+          "sha256": "f07cfc529cd1347c52c2402c92c369fca5d1478e672413da8933cf7e7c0421a3",
+          "size": 3446
+        },
+        "openspec/changes/report-template-renderer/.openspec.yaml": {
+          "sha256": "6607bdf7a9b1e071dae50d73d02788e44b54cfa545feeb584fec06cb5d5a57e5",
+          "size": 172
+        },
+        "openspec/changes/report-template-renderer/proposal.md": {
+          "sha256": "dac83492b19745a4c3106b05dd1be1129e85ab6d12b1dab69eecaa124edb8129",
+          "size": 2323
+        },
+        "openspec/changes/rust-native-macro-inventory/design.md": {
+          "sha256": "94ce5e68990f1bfb2b57052fc6b0f0b4f61233991a5dd8e804ca96743c5d98a4",
+          "size": 899
+        },
+        "openspec/changes/rust-native-macro-inventory/proposal.md": {
+          "sha256": "84b3d3c3d333fc6cdf57728a6a7607f3e30aa1334c3cae3634b1154e84cfe6f8",
+          "size": 1254
+        },
+        "openspec/changes/rust-native-macro-inventory/specs/rust-native-inventory/spec.md": {
+          "sha256": "13c4df5e14652a9c8ce67ddf830f2c54969a51d000ca07a851e18a2b8cbfe893",
+          "size": 1779
+        },
+        "openspec/changes/rust-native-macro-inventory/tasks.md": {
+          "sha256": "480b449f9458918c512abf17a409b0b32cb19a2f97dec661ac8b0e8dea8869a3",
+          "size": 950
+        },
+        "openspec/changes/rust-native-missing-file-classification/design.md": {
+          "sha256": "673913f03e1f22deaf2c44edba0dd76f02ef5e01eff44a7facf601b6f6228b67",
+          "size": 2660
+        },
+        "openspec/changes/rust-native-missing-file-classification/proposal.md": {
+          "sha256": "2765905029898cd00f4270612cd97212b9c0d9110c7cec0a5c82b58608761808",
+          "size": 1627
+        },
+        "openspec/changes/rust-native-missing-file-classification/specs/rust-native-missing-file-classification/spec.md": {
+          "sha256": "0e123b6cafe26ca2e1664e8277649182de636ec3dc3505e2931f9a202539c449",
+          "size": 2301
+        },
+        "openspec/changes/rust-native-missing-file-classification/tasks.md": {
+          "sha256": "f0578e629f7ea4374877e26ff890c817743d808c928611194c4bd3fe40c3e3f6",
+          "size": 1672
+        },
+        "openspec/changes/rust-native-production-mapping/design.md": {
+          "sha256": "afbb3aec018f20b45b230a47e330019a7d04f0772418185789b3ecfd8b2d3115",
+          "size": 7164
+        },
+        "openspec/changes/rust-native-production-mapping/proposal.md": {
+          "sha256": "298159bbe2b89c7a1ec11ad7b2a5e68fccbd01629d676c2bc45fca71a21ea249",
+          "size": 2734
+        },
+        "openspec/changes/rust-native-production-mapping/specs/rust-native-production-mapping/spec.md": {
+          "sha256": "09daa580d3c01a8c401ea4735e6d2ef2f171ff2a5b74d1470f0b78e48cf7a765",
+          "size": 4204
+        },
+        "openspec/changes/rust-native-production-mapping/tasks.md": {
+          "sha256": "48e810453c75361f306e6640d94e948f85a2e5bae41ab10bfe7f6adee132eb0d",
+          "size": 4248
+        },
+        "openspec/changes/split-audit-scanner/.openspec.yaml": {
+          "sha256": "45f06851d8e792cfc4502f0707d0de6660229c46c5b95229fe033fffcfb3377b",
+          "size": 138
+        },
+        "openspec/changes/split-audit-scanner/README.md": {
+          "sha256": "6eeba74953a1974c2aaa13d5b4f3f79b55a4f140eed095029d7b2bb6767181c4",
+          "size": 165
+        },
+        "openspec/changes/split-audit-scanner/design.md": {
+          "sha256": "63709c2d93e5e16d5c92d5f99ddbfa07bb1e74d4ae86debe15040230eda5c9fe",
+          "size": 724
+        },
+        "openspec/changes/split-audit-scanner/proposal.md": {
+          "sha256": "b5b507f1902b504b58b059cb78d8e65705b19d0ff369d0dcf8b105fccc0610c2",
+          "size": 826
+        },
+        "openspec/changes/split-audit-scanner/tasks.md": {
+          "sha256": "8fef48c49dad1c7cbe5d6cbf2a812dcfdfa3a9e69af5c878eebdbfbbb9bfbd0c",
+          "size": 601
+        },
+        "openspec/changes/split-config-module/.openspec.yaml": {
+          "sha256": "337d1372de7eb997dfd0856b87f103f11d214fbf45b69c369812ea47f2ef4ee4",
+          "size": 189
+        },
+        "openspec/changes/split-config-module/README.md": {
+          "sha256": "34030d715c15a56c2abf717bb3af4f5c3ef178d2525424612cab7a1e3bdded25",
+          "size": 305
+        },
+        "openspec/changes/split-config-module/design.md": {
+          "sha256": "6453aeb431bbb96ac22db3bf5969cc8a3d876f449c271a96d0b559b9826ecc54",
+          "size": 1736
+        },
+        "openspec/changes/split-config-module/proposal.md": {
+          "sha256": "285ca941c39bad9e444d8742d8382552c478820b4d0b111fc12e558b6b9ea4e2",
+          "size": 2182
+        },
+        "openspec/changes/split-config-module/tasks.md": {
+          "sha256": "f9e12ceeb34689b34f42a15170793850c990ba320d917f6bf71dbc726f4e327d",
+          "size": 1412
+        },
+        "openspec/changes/split-config-validation/.openspec.yaml": {
+          "sha256": "6a95aef0ba76f91a41ec02d39eaf2229ff91c104acccd4a4da1729525eca2d73",
+          "size": 145
+        },
+        "openspec/changes/split-config-validation/README.md": {
+          "sha256": "7b3087fb06a516528a1bf724da9d4c047c5f75ccdee46b70b9e0436ce7282d47",
+          "size": 184
+        },
+        "openspec/changes/split-config-validation/design.md": {
+          "sha256": "34cd145340c94ade324cb717f913180ad561440f77112fa4fa143ac01e0f9a94",
+          "size": 318
+        },
+        "openspec/changes/split-config-validation/proposal.md": {
+          "sha256": "bb91bf386c3a5908d54c6f49cb227da352eafd535a687cb600c4633b555c1f84",
+          "size": 611
+        },
+        "openspec/changes/split-config-validation/tasks.md": {
+          "sha256": "e0d4a72cc242501ec178365006fd5f77bd53179428557d4bc9c6a25d2368230a",
+          "size": 378
+        },
+        "openspec/changes/split-core-and-plugins/design.md": {
+          "sha256": "779234158f444249e179acf060831d32a69af7e923b8664b366b285d08b716a1",
+          "size": 10381
+        },
+        "openspec/changes/split-core-and-plugins/proposal.md": {
+          "sha256": "21378084dc9c427b1126ff00b43a7f28eb7d20ad555a532fe8d71afc58cfdb3c",
+          "size": 6586
+        },
+        "openspec/changes/split-core-and-plugins/specs/core-plugin-boundary/spec.md": {
+          "sha256": "b4a2aec8b339bbf5796558b793d9298c38909877ca5f92507e86dc7df3305927",
+          "size": 5502
+        },
+        "openspec/changes/split-core-and-plugins/tasks.md": {
+          "sha256": "4bb8a0ec09f1b5018c4bab46d01de15a525eef26e057e18e8606e8f383c7623a",
+          "size": 27680
+        },
+        "openspec/changes/split-doctor-module/.openspec.yaml": {
+          "sha256": "5a2cb6820618505adc493f3569f8ad5e07720b2732bf8d84637451463c445f53",
+          "size": 169
+        },
+        "openspec/changes/split-doctor-module/README.md": {
+          "sha256": "7881806ba79286af21e0fef49d7426c77e62a72b5c98bd931a97c6c7217edf3e",
+          "size": 319
+        },
+        "openspec/changes/split-doctor-module/design.md": {
+          "sha256": "8345299630a1aabc22ef2ea75e04620643d1d58901e7651c7b7dd087f8acbc8f",
+          "size": 1457
+        },
+        "openspec/changes/split-doctor-module/proposal.md": {
+          "sha256": "a80ad495ac08cc690f47b67104c78b89a32f71db20bbe751af285c79c846a7dd",
+          "size": 1863
+        },
+        "openspec/changes/split-doctor-module/tasks.md": {
+          "sha256": "12305a6e71ccacdc88ec53f724574537b20522f5ba0fa24c5f4f6ffaf02bf165",
+          "size": 1040
+        },
+        "openspec/changes/split-large-modules/.openspec.yaml": {
+          "sha256": "f689dd8814b2f296bb981d4f52f28cae23fe13d1605004f3024f5abf843675a6",
+          "size": 176
+        },
+        "openspec/changes/split-large-modules/README.md": {
+          "sha256": "d82bd6e6dd969a11967e76e8122c45f5fb9257b875b23d3e46b12dce1b155831",
+          "size": 107
+        },
+        "openspec/changes/split-large-modules/design.md": {
+          "sha256": "727f148a152681b1742fc55880af664187a8e174eed4ffc1fbb9c240b9833652",
+          "size": 1673
+        },
+        "openspec/changes/split-large-modules/proposal.md": {
+          "sha256": "594a981bee6bef9dad8b8f3937f37467da658ccb91135b15a01385685000fab5",
+          "size": 2035
+        },
+        "openspec/changes/split-large-modules/tasks.md": {
+          "sha256": "f09c35d3bc00575b599b944c305a0465d03a40df83b87cd5d5e405f7e226fb41",
+          "size": 2024
+        },
+        "openspec/changes/split-main-module/.openspec.yaml": {
+          "sha256": "9f1e37a5a392a9bdb734251918449923922535974ac8bf079f251e8f3614f944",
+          "size": 162
+        },
+        "openspec/changes/split-main-module/README.md": {
+          "sha256": "aeb5f4e70109721ec34a49238a03c910b19944b16b1656afd9485cabcad0c96f",
+          "size": 313
+        },
+        "openspec/changes/split-main-module/design.md": {
+          "sha256": "0ed6dddf429bda2c5a759d93a5d16d1c7bb100b771cb051ac2ec1a25c1c7fffa",
+          "size": 1432
+        },
+        "openspec/changes/split-main-module/proposal.md": {
+          "sha256": "2431020ddb6fd1436f9b3a75846d4680e592ab84a8128476f245e5638bae2add",
+          "size": 1982
+        },
+        "openspec/changes/split-main-module/tasks.md": {
+          "sha256": "b6af4099ef5e2d43552b6bab0422839fb932a04a0b016aa66761a4435171f2a7",
+          "size": 1107
+        },
+        "openspec/changes/split-preset-module/.openspec.yaml": {
+          "sha256": "f0de8d5d99f2b9a4c9bf5ff568d41cd52eccb3cfb6292ae8369c27ca5398557c",
+          "size": 185
+        },
+        "openspec/changes/split-preset-module/README.md": {
+          "sha256": "99239729b0795ca9529f61bc9385343a4b98f9f4b965b707e9a740ff6d2dc2b8",
+          "size": 340
+        },
+        "openspec/changes/split-preset-module/design.md": {
+          "sha256": "e6b87d4f1fbe626de0c9045083ffa47ee9ad07c2cde14cded9a0bbc90641fd20",
+          "size": 1554
+        },
+        "openspec/changes/split-preset-module/proposal.md": {
+          "sha256": "323a6bff6079bf0d550e4d499eaa4a51a9cd5243476e558954c6e102efe5df55",
+          "size": 2069
+        },
+        "openspec/changes/split-preset-module/tasks.md": {
+          "sha256": "b8dcdf90504bd1f40f6246d30d08817c5aa52f7d033a13b703146fca454be6ee",
+          "size": 1244
+        },
+        "openspec/changes/split-process-module/.openspec.yaml": {
+          "sha256": "d6d47ffbeb72a9c92fdec1824940bcfcc6613f0fc028312d93d6639430e54b5e",
+          "size": 159
+        },
+        "openspec/changes/split-process-module/README.md": {
+          "sha256": "19d8867d2da2774d42fda0f653cc5f049f80d4f24aaa149694c90688f7dfd9a3",
+          "size": 342
+        },
+        "openspec/changes/split-process-module/design.md": {
+          "sha256": "9872a23a34ad3d299a98f4071e53535a49e31ca814be50e0062b0402bd393a7a",
+          "size": 1774
+        },
+        "openspec/changes/split-process-module/proposal.md": {
+          "sha256": "3352aa269f74cfb1226323c623b7e4994d6c607fb80d91f4e9b3186e3a591c80",
+          "size": 2029
+        },
+        "openspec/changes/split-process-module/tasks.md": {
+          "sha256": "33056f490791db8d533d6590a4b1cac4d8685e24a93a8280be9dcade76674136",
+          "size": 1246
+        },
+        "openspec/changes/split-project-module/.openspec.yaml": {
+          "sha256": "f1a795cc8a41d9499d4830936afa60e519f1225aec71acd25cb981ce54cf5aec",
+          "size": 187
+        },
+        "openspec/changes/split-project-module/README.md": {
+          "sha256": "f92a05df89fdcbb62a7780a93daf659f851d034b5e51b2eea4b240b6a281e920",
+          "size": 320
+        },
+        "openspec/changes/split-project-module/design.md": {
+          "sha256": "5b6810679a154aeed00bf813853744035cd172af8470d109e4d896bd5d99237a",
+          "size": 1633
+        },
+        "openspec/changes/split-project-module/proposal.md": {
+          "sha256": "dc8c562cad35e87b8626e224ac5b5f5bb8f66af5ee70607c7f5cf978e0de0ef1",
+          "size": 2197
+        },
+        "openspec/changes/split-project-module/tasks.md": {
+          "sha256": "9227c39906c637c1fa67dcf751d01853425b88c5b5a55b1ad2fffd2630c47d07",
+          "size": 1166
+        },
+        "openspec/changes/split-scope-module/.openspec.yaml": {
+          "sha256": "a3a179ee8475ee9c8bc431071b40edb07abae0b0acc3b99cf4d4f75102bf577c",
+          "size": 182
+        },
+        "openspec/changes/split-scope-module/README.md": {
+          "sha256": "7a1288805bf10f45bb6d49ae0d97f001e44457d3cc3d08e14ec710df839b7b17",
+          "size": 307
+        },
+        "openspec/changes/split-scope-module/design.md": {
+          "sha256": "47611b9a284b2fb8566a1fd9a489ca78678a185513b6538b26e2bbe94cd74d6e",
+          "size": 1617
+        },
+        "openspec/changes/split-scope-module/proposal.md": {
+          "sha256": "fe1b1cdb66269f996bda174ca9d3fcf7bc22961f39ae4b831668d927c91ec494",
+          "size": 2159
+        },
+        "openspec/changes/split-scope-module/tasks.md": {
+          "sha256": "b260b6d1e9da8559fc3a52b8c447688f2221f7b90d44ae798eda457e0ced11cc",
+          "size": 1204
+        },
+        "openspec/changes/split-secrets-module/.openspec.yaml": {
+          "sha256": "548911fea89fbc02117050b429ace98691f0d8bc216ee407c767326e86e3b0ae",
+          "size": 165
+        },
+        "openspec/changes/split-secrets-module/README.md": {
+          "sha256": "0e54da83557600e53220d979aa52ef94cac88b7b3fb86539024fcd8aca1215c9",
+          "size": 286
+        },
+        "openspec/changes/split-secrets-module/design.md": {
+          "sha256": "bfee40863e55534d4a7adb1529e13ee6107e159071c8290bfca1befa18bbc365",
+          "size": 1414
+        },
+        "openspec/changes/split-secrets-module/proposal.md": {
+          "sha256": "ab1ef76fe8bed3c0a9b7793489718012d93d9b0488618c8fa5849a59b66e99b0",
+          "size": 1907
+        },
+        "openspec/changes/split-secrets-module/tasks.md": {
+          "sha256": "df6b33e32f24eccc0634e40848243ea8efe05fadd665beec7bb5429d54acb90d",
+          "size": 1106
+        },
+        "openspec/changes/split-service-module/.openspec.yaml": {
+          "sha256": "c4cfb641cb2326dfb7ef93563de7df851ee20e0e8e6064662e7673203b581fba",
+          "size": 160
+        },
+        "openspec/changes/split-service-module/README.md": {
+          "sha256": "9ea86490aea2e2352477162e45370999bdd973d74d9113d83670e6477ababaf2",
+          "size": 320
+        },
+        "openspec/changes/split-service-module/design.md": {
+          "sha256": "83cf932398d291435b6b75d1963b3d8d6a2172b941be94fce23d2e31dc7f5d49",
+          "size": 1496
+        },
+        "openspec/changes/split-service-module/proposal.md": {
+          "sha256": "dad1c764bbb74374bd155212275ec6a4a90054c6f430906fe377e16845193dd0",
+          "size": 2026
+        },
+        "openspec/changes/split-service-module/tasks.md": {
+          "sha256": "d1d6455e29c4f1b5cc59f47874fa15c8d4589375dc7d57c9b244d1ec03284b19",
+          "size": 1078
+        },
+        "openspec/changes/split-verify-module/.openspec.yaml": {
+          "sha256": "cc02c8a0964a9bbdf613478d449f05e42e748ea4d983339e7585b3146e4b8a74",
+          "size": 167
+        },
+        "openspec/changes/split-verify-module/README.md": {
+          "sha256": "ce18d059fa41a2d4f30a866dff37d01118494d0c5e0de63508844da7caf13681",
+          "size": 308
+        },
+        "openspec/changes/split-verify-module/design.md": {
+          "sha256": "a8c500ec197e7c5e0a074c8f632df50f2df980c947f37a8f95f20d069f4274ea",
+          "size": 1355
+        },
+        "openspec/changes/split-verify-module/proposal.md": {
+          "sha256": "c25898f44beca0a05e3c7cfba88192703c451117a91ff8073c94023322caa9ba",
+          "size": 1946
+        },
+        "openspec/changes/split-verify-module/tasks.md": {
+          "sha256": "cd13941c1cc7de2764f46f6073186f0246dc3d96deb4d77aa86c37e3bb258000",
+          "size": 1070
+        },
+        "openspec/changes/stable-pure-rust-collector/design.md": {
+          "sha256": "61b74aae7886691eed1f9e47c0ba11b38801167f80d7721d403bd377078fe32a",
+          "size": 4865
+        },
+        "openspec/changes/stable-pure-rust-collector/proposal.md": {
+          "sha256": "e1897761d57e2b56835f841ca74132ab2fc5c378beb1325466ad3159c515a334",
+          "size": 942
+        },
+        "openspec/changes/stable-pure-rust-collector/specs/stable-pure-rust-collector/spec.md": {
+          "sha256": "465a128f740540cab0f85242dba58a5ab8da410f5b58fb0618b93cfc5344a1f8",
+          "size": 2825
+        },
+        "openspec/changes/stable-pure-rust-collector/tasks.md": {
+          "sha256": "22f777dfcc99e0915c1b3d1b9f13f1f3e692e48da7895274f76ce7554e4e864d",
+          "size": 2108
+        },
+        "openspec/changes/strict-json-results-and-risk-based-quality-gates/.openspec.yaml": {
+          "sha256": "7555aa06e53ea191a4fd7854f1fcf46ceb785a0f87b18154b84981bfe40bce5e",
+          "size": 40
+        },
+        "openspec/changes/strict-json-results-and-risk-based-quality-gates/design.md": {
+          "sha256": "11c99afbefd065faa0c83d6ed7669994300b271c9edf2bd4cd2d4de0c215640a",
+          "size": 15835
+        },
+        "openspec/changes/strict-json-results-and-risk-based-quality-gates/evidence/gh-93-validation.json": {
+          "sha256": "1c1b591263f62a6b528204c1e0e39bf057e9005219d90af2a032893e32a70a61",
+          "size": 5483
+        },
+        "openspec/changes/strict-json-results-and-risk-based-quality-gates/proposal.md": {
+          "sha256": "61414eb1e43525110e33766f090b4c1f7697246bb9499be189845d19bf351f59",
+          "size": 7036
+        },
+        "openspec/changes/strict-json-results-and-risk-based-quality-gates/specs/critical-path-source-traceability/spec.md": {
+          "sha256": "ac2414a79e184ade562c92b6cb968cb420c2ba80cd1363bb5a6b96f3838d8029",
+          "size": 4688
+        },
+        "openspec/changes/strict-json-results-and-risk-based-quality-gates/specs/risk-based-quality-evidence/spec.md": {
+          "sha256": "7dfdc60640faa33018d4c154de7366e57d7aa48f7758dd55fb7e129a92fa13c6",
+          "size": 7279
+        },
+        "openspec/changes/strict-json-results-and-risk-based-quality-gates/specs/strict-json-result-counting/spec.md": {
+          "sha256": "8da2d79d2f0f75a57588bb870ed1dda4704de2f20af41b285d4164df30c636f2",
+          "size": 5667
+        },
+        "openspec/changes/strict-json-results-and-risk-based-quality-gates/tasks.md": {
+          "sha256": "81f80d4473b0db5efc242d35d2a868533f0eefd94f80bb38682dc8f44e606473",
+          "size": 17774
+        },
+        "openspec/changes/strict-json-results-and-risk-based-quality-gates/validation-gh-93.md": {
+          "sha256": "41dec27e9f5f898a27b1f4a186866d19a1f97936091508cef641f8a3ac674651",
+          "size": 7485
+        },
+        "openspec/changes/strict-json-results-and-risk-based-quality-gates/validation-gh-97.md": {
+          "sha256": "d594a9dfbfafef36b4694df30e69dc0faf41727e287c815cdaa7b722a96b5246",
+          "size": 1980
+        },
+        "openspec/changes/strict-standard-result-xml/.openspec.yaml": {
+          "sha256": "e3cca491256603e5ec8bf8e8c4be675bc375bfe2bb9f43b6f5eebce1bb7ab9a9",
+          "size": 157
+        },
+        "openspec/changes/strict-standard-result-xml/design.md": {
+          "sha256": "6f7e4f22e1ef2d50998b532f0c997f33dc46e8a273774cf7f634274fdc2cea6b",
+          "size": 1208
+        },
+        "openspec/changes/strict-standard-result-xml/proposal.md": {
+          "sha256": "8ca0882ad64f1f02b467b3dd7f8108fe245ac542e823d146e532fb979773ed5f",
+          "size": 1978
+        },
+        "openspec/changes/strict-standard-result-xml/specs/standard-result-xml/spec.md": {
+          "sha256": "fd2f096fd829135123476adf659dbbabaef59058899ef6d28da6c1ba62addd28",
+          "size": 2582
+        },
+        "openspec/changes/strict-standard-result-xml/tasks.md": {
+          "sha256": "efa622175ad0bbe79205a9068be8206ea434741704ad0a9c66bf5f643bc4c0a1",
+          "size": 1695
+        },
+        "openspec/changes/typescript-angular-reference-adapter/design.md": {
+          "sha256": "c753d845667cf9f82f5bb0bafc1ae94c39eadc7ff8abbfaaf210b886bac0524a",
+          "size": 10448
+        },
+        "openspec/changes/typescript-angular-reference-adapter/proposal.md": {
+          "sha256": "907da70e7c487d1f11ade9df83fec603192c18ba1e11ef84c5b1b6916ed90b08",
+          "size": 3992
+        },
+        "openspec/changes/typescript-angular-reference-adapter/specs/typescript-angular-reference-adapter/spec.md": {
+          "sha256": "b986e4c46c3d2fad1ae942771e9f8fe9a44ab07eda573b767610424fa481896a",
+          "size": 8511
+        },
+        "openspec/changes/typescript-angular-reference-adapter/tasks.md": {
+          "sha256": "afcc3d3d4b650a0f7143540e2cc43c17fdd8f1604c6a718dd69e3e967937b7b7",
+          "size": 6108
+        },
+        "openspec/changes/typescript-risk-plugin/proposal.md": {
+          "sha256": "30eff0799a6677e900833a65ab2118df4bd28406d56a12876fd6cb08b83253f1",
+          "size": 813
+        },
+        "openspec/changes/typescript-risk-plugin/tasks.md": {
+          "sha256": "2a5ad908355c390270480866af1b0cbf09e149b5c17f258e55976ba2b8d59ab7",
+          "size": 754
+        },
+        "openspec/changes/unified-findings/README.md": {
+          "sha256": "65eb4309be043286346d46446206a29987da9069dec2b1c40f3315f4c3419a57",
+          "size": 2198
+        },
+        "openspec/changes/unified-verification-plan/design.md": {
+          "sha256": "4d1502765e67fb41a9292161e4077cc3cddadc1dc79b194b634c716c4bc9fa93",
+          "size": 11279
+        },
+        "openspec/changes/unified-verification-plan/proposal.md": {
+          "sha256": "16a4b1f6fb9e2aa46989b9dad54826c787108f82f89432f8ccee2a0743e79d06",
+          "size": 5640
+        },
+        "openspec/changes/unified-verification-plan/specs/verification-plan/spec.md": {
+          "sha256": "b360211ac5bdbb41772f9c3552c85b9835a65e136187b4a16deb4b879629e6a8",
+          "size": 12453
+        },
+        "openspec/changes/unified-verification-plan/tasks.md": {
+          "sha256": "441a62179950b4338baa8478172c72ac348d26b5cc488d83328584ebbadf5639",
+          "size": 5086
+        },
+        "openspec/changes/verification-plan-dependencies/.openspec.yaml": {
+          "sha256": "5662ca64fde3a62b4dad51efadb8d81fd1e8016074832ea3b236bd3d837ad25c",
+          "size": 57
+        },
+        "openspec/changes/verification-plan-dependencies/design.md": {
+          "sha256": "a179601fc17bcf6b87ed8e35ddf4f2e6582b70638a5a0c4b325f91c0ece0d499",
+          "size": 594
+        },
+        "openspec/changes/verification-plan-dependencies/proposal.md": {
+          "sha256": "fa67be0f64c9dce30a405e6293814f3fc8d8659da437c509c4e240361621757a",
+          "size": 650
+        },
+        "openspec/changes/verification-plan-dependencies/tasks.md": {
+          "sha256": "f2560ecc58beb065e7f213694d52223ac2deedb88fc464fcfca7e083949482ba",
+          "size": 294
+        }
+      },
+      "source_commit": "54673d92273d6faf52c35f4a637aa58814709eaf"
     }
   ]
 }

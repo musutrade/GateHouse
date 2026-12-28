@@ -56,7 +56,7 @@ helpers are intentionally narrow: they remove duplication without introducing a
 generic workflow abstraction.
 
 Local verification is recorded in
-[Phase 2 Results](../benchmarks/phase-2-results.md). PR #7 was merged to
+[Phase 2 Results](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/benchmarks/phase-2-results.md). PR #7 was merged to
 `main` as `3e9c3bd`; its GitHub CI run passed build and test jobs on Ubuntu,
 macOS, and Windows, plus format, Clippy, security audit, and code coverage.
 

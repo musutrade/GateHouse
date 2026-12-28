@@ -1,4 +1,0 @@
-schema: spec-driven
-created: 2026-08-27
-goal: Decompose the large audit implementation into private responsibility-based modules without changing CLI behavior
-skip_specs: true

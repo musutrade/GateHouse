@@ -48,7 +48,7 @@ failed/cancelled/skipped/measurement-error required stages. Derived fixtures are
 explicit test inputs, never additional historical runs. Non-pass required stages
 retain their original state while both aggregates block delivery.
 
-The [validation record](gh-118-validation.md) records the completed local window
+The [validation record](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/gh-118-validation.md) records the completed local window
 and its retained results. This is compatibility acceptance for these retained
 Rust contracts, not a new accepted production baseline or authority switch.
 [ADR-0040](../adr/0040-language-agnostic-evidence-policy.md) requires a separate
