@@ -1,0 +1,101 @@
+name: Formal Kernels Advisory
+
+# Isolated, explicit, non-authoritative Lean 4 formal verification check for
+# GateHouse's `verified-kernels` crate.
+#
+# Per Engineering Policy §10, extraction currently relies on cargo-hax /
+# charon-driver linked against a nightly librustc_driver, so this workflow is
+# strictly isolated from `ci.yml` / `quality-required`, uses read-only
+# permissions with no publish credentials, and fails closed (red) if the pinned
+# external toolchain or trusted baseline is absent.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/harness-gate/quality-core/verified-kernels/**'
+      - 'tools/formal/**'
+      - '.github/workflows/formal-kernels-advisory.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/harness-gate/quality-core/verified-kernels/**'
+      - 'tools/formal/**'
+      - '.github/workflows/formal-kernels-advisory.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  formal-kernels-advisory:
+    name: Verified Kernels Lean 4 (isolated non-authoritative)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout candidate revision
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          path: candidate
+
+      - name: Checkout independent trusted base revision (read-only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.before || 'main' }}
+          path: trusted-base
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Verify pinned external Lean/hax toolchain availability (fail-closed)
+        env:
+          RUST_LEAN_TOOLS_DIR: ${{ vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR }}
+          GATEPROBES_RUST_LEAN_BIN: ${{ vars.GATEPROBES_RUST_LEAN_BIN }}
+        run: |
+          mkdir -p formal-evidence
+          if [ -z "$RUST_LEAN_TOOLS_DIR" ] || [ ! -d "$RUST_LEAN_TOOLS_DIR" ]; then
+            echo "::error::Missing pinned RUST_LEAN_TOOLS_DIR (vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR); failing closed instead of reporting empty green."
+            printf '{"schema":"formal-ci-preflight/v1","passed":false,"reason":"missing_rust_lean_tools_dir"}\n' > formal-evidence/preflight.json
+            exit 1
+          fi
+          if [ -z "$GATEPROBES_RUST_LEAN_BIN" ] && ! command -v gateprobes-rust-lean >/dev/null 2>&1; then
+            echo "::error::Missing pinned gateprobes-rust-lean binary; failing closed."
+            printf '{"schema":"formal-ci-preflight/v1","passed":false,"reason":"missing_gateprobes_rust_lean_bin"}\n' > formal-evidence/preflight.json
+            exit 1
+          fi
+
+      - name: Run isolated Lean 4 + strict mutant verification against trusted base
+        env:
+          RUST_LEAN_TOOLS_DIR: ${{ vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR }}
+          RUSTUP_HOME: ${{ vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR }}/rustup
+          HAX_CACHE_DIR: ${{ vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR }}/cache
+        run: |
+          python3 trusted-base/tools/formal/verify_gatehouse_kernels.py \
+            --ci \
+            --crate-dir candidate/tools/harness-gate/quality-core/verified-kernels \
+            --tools-dir "$RUST_LEAN_TOOLS_DIR" \
+            --baseline-dir trusted-base/tools/harness-gate/quality-core/verified-kernels \
+            --output formal-evidence/verify-gatehouse-kernels.json
+
+      - name: Run dual-kernel strict/critical acceptance against trusted base
+        env:
+          RUST_LEAN_TOOLS_DIR: ${{ vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR }}
+          RUSTUP_HOME: ${{ vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR }}/rustup
+          HAX_CACHE_DIR: ${{ vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR }}/cache
+          GATEPROBES_RUST_LEAN_BIN: ${{ vars.GATEPROBES_RUST_LEAN_BIN }}
+        run: |
+          python3 trusted-base/tools/formal/accept_verified_kernels_strict.py \
+            --crate-dir candidate/tools/harness-gate/quality-core/verified-kernels \
+            --tools-dir "$RUST_LEAN_TOOLS_DIR" \
+            --baseline-dir trusted-base/tools/harness-gate/quality-core/verified-kernels \
+            --output formal-evidence/accept-verified-kernels-strict.json
+
+      - name: Upload isolated formal evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: formal-kernels-advisory-${{ github.run_id }}-${{ github.run_attempt }}
+          path: formal-evidence/
+          retention-days: 30
+          if-no-files-found: error

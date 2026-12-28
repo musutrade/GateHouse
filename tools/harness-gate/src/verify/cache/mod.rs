@@ -31,6 +31,7 @@ pub(super) fn run(
     step: &StepConfig,
     execute: impl FnOnce() -> Result<TaskResult>,
 ) -> Result<TaskResult> {
+    let _ = super::steps::resolve_step_parser(project, step)?;
     if step.cache.is_none() {
         return execute();
     }
@@ -211,10 +212,6 @@ fn restore(project: &Project, step: &StepConfig, record: &store::Record) -> Resu
         waiver: None,
         runner: None,
     };
-    super::steps::evaluate_result(
-        result,
-        step.parser
-            .as_deref()
-            .and_then(|id| project.config.parser(id)),
-    )
+    let parser = super::steps::resolve_step_parser(project, step)?;
+    super::steps::evaluate_result(result, parser)
 }

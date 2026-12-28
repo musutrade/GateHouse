@@ -113,17 +113,28 @@ not one filesystem transaction. The invocation-specific directory is allocated
 with a lease by [`allocate_invocation`](../tools/harness-gate/src/verify/report.rs).
 Compatibility copies do not replace the invocation's bound evidence.
 
-`report::write` first redacts invocation content and renders documents, including
-a preliminary machine result explicitly marked as incomplete. It then assesses
-the declared evidence set. Successful finalization writes registry and manifest,
-verifies them, writes the final machine result, and verifies the combined result.
-This ordering prevents an interrupted control-file sequence from being presented
-as complete merely because a JSON file exists. Document-render and control-file finalization failures attempt to leave an
-incomplete machine result and propagate failure. Earlier errors can return
-before that fallback. Retention pruning runs after finalization and can fail
-while leaving complete evidence, as can the later quality publication, mirroring
-and notification stages. A completed evidence document is therefore not proof
-that the entire publication call succeeded.
+`report::write` uses two-phase publication driven by execution facts frozen once
+at the final decision boundary. Phase 1 writes a preliminary machine result
+explicitly marked as incomplete (`EVIDENCE_PENDING`), redacts invocation files
+once, renders and redacts candidate presentations (`test_result.md`, optional
+HTML and JUnit) in memory without copying logs, and assesses the declared
+closed evidence set (binding staged candidate bytes directly). Only after
+closed-set validation succeeds does Phase 2 atomically publish the staged
+presentations, write registry and manifest, verify disk bindings without the
+machine result, write the final machine result, and verify the combined result.
+This ordering prevents an interrupted or failed evidence assessment from leaving
+misleading `PASS`/`WAIVED` HTML or JUnit presentations on disk, and ensures
+consumers rely on the same invocation's verified final JSON and manifest (JUnit
+consumers should read the top-level `<testsuite status="...">` /
+`harness-gate.status` property rather than inferring overall verdicts from step
+counts alone). Document-render, assessment, and control-file finalization
+failures scrub non-base candidate presentations, attempt to leave a consistent
+`FAIL` Markdown summary and incomplete `FAIL` machine result, and propagate
+failure. Earlier errors can return before that fallback. History archiving and
+retention pruning run strictly after verified finalization and can fail while
+leaving complete, verifiable invocation evidence intact, as can the later
+quality publication and legacy mirroring stages. A completed evidence document
+is therefore not proof that the entire publication call succeeded.
 
 `Ok(())` from `write` is not itself a PASS decision: when the verification already
 failed, an incomplete evidence assessment can be recorded without returning a

@@ -1,6 +1,7 @@
 //! Additional terminal context; persisted reports and decisions remain independent.
-use super::VerificationReport;
+use super::{step_outcome, VerificationReport};
 use crate::failure::{render_terminal, FailureCode};
+use gatehouse_verified_kernels::verdict::StepOutcome;
 
 pub(super) fn print(report: &VerificationReport) {
     for message in report.steps.iter().filter_map(step_message) {
@@ -16,11 +17,13 @@ pub(super) fn print(report: &VerificationReport) {
 }
 
 fn step_message(step: &crate::process::TaskResult) -> Option<String> {
-    if step.passed || step.waived {
-        return None;
-    }
+    let default_code = match step_outcome(step) {
+        StepOutcome::Pass | StepOutcome::Waived => return None,
+        StepOutcome::Cancelled => FailureCode::StepCancelled,
+        StepOutcome::Fail => FailureCode::StepFailed,
+    };
     Some(render_terminal(
-        step.failure_code.unwrap_or(FailureCode::StepFailed),
+        step.failure_code.unwrap_or(default_code),
         step.step_id.as_deref().unwrap_or(&step.label),
         step.detail.as_deref(),
         Some(&step.log),

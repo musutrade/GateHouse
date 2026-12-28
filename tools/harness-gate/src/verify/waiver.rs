@@ -5,7 +5,9 @@ use crate::project::Project;
 use crate::scope::ScopeResult;
 use anyhow::{bail, Result};
 use chrono::Utc;
-use gatehouse_verified_kernels::verdict::{can_apply_waiver, evaluate_waiver, WaiverDecision};
+use gatehouse_verified_kernels::verdict::{
+    can_apply_waiver, evaluate_required_step, evaluate_waiver, StepOutcome, WaiverDecision,
+};
 
 pub(super) fn validate_plan_waivers(
     project: &Project,
@@ -81,7 +83,7 @@ pub(super) fn apply(
     };
     let expiry_utc = expiry.with_timezone(&Utc);
     let now = Utc::now();
-    if !can_apply_waiver(
+    let waiver_valid = can_apply_waiver(
         result.passed,
         result.cancelled,
         waiver.revoked,
@@ -91,6 +93,19 @@ pub(super) fn apply(
         now.timestamp_subsec_nanos(),
         expiry_utc.timestamp(),
         expiry_utc.timestamp_subsec_nanos(),
+    );
+    if !matches!(
+        evaluate_required_step(
+            false,
+            result.timed_out,
+            result.cancelled,
+            false,
+            false,
+            0,
+            0,
+            waiver_valid,
+        ),
+        StepOutcome::Waived
     ) {
         return;
     }

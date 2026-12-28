@@ -1,14 +1,19 @@
 mod quality_view;
 mod rendering;
 
+#[cfg(test)]
 use rendering::{junit, markdown};
+use rendering::{junit_with_verdict, markdown_with_verdict};
 
-use super::VerificationReport;
+use super::{
+    gate_verdict_label, gate_verdict_passed, step_outcome, step_outcome_label, VerificationReport,
+};
 use crate::failure::FailureCode;
 use crate::project::Project;
 use crate::service::{ReportDirectoryGuard, ResourceLease};
 use crate::utils::redaction::{redact_text, REDACTION_TEXT_LIMIT};
 use anyhow::{bail, Context, Result};
+use gatehouse_verified_kernels::verdict::GateVerdict;
 use serde::{ser::Serializer, Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -367,11 +372,8 @@ fn machine_result(report: &VerificationReport) -> MachineResult {
             reason: redact_text(&step.reason),
         })
         .collect::<Vec<_>>();
-    let status = if !evidence_complete {
-        "FAIL"
-    } else {
-        report_status(report)
-    };
+    let verdict = report.gate_verdict(evidence_complete);
+    let status = gate_verdict_label(&verdict);
     if status == "CANCELLED" {
         failures.retain(|failure| failure.code != "STEP_CANCELLED");
     }
@@ -414,7 +416,7 @@ fn machine_result(report: &VerificationReport) -> MachineResult {
             .quality
             .as_ref()
             .map(|quality| serde_json::to_value(quality).expect("quality report serialization")),
-        passed: report.passed && evidence_complete,
+        passed: gate_verdict_passed(&verdict),
         status,
     }
 }
@@ -438,13 +440,10 @@ fn machine_result_with_assessment(
         })
         .collect();
     let complete = baseline_complete && assessment.complete();
+    let verdict = report.gate_verdict(complete);
     result.evidence_complete = complete;
-    result.passed = report.passed && complete;
-    result.status = if !complete {
-        "FAIL"
-    } else {
-        report_status(report)
-    };
+    result.passed = gate_verdict_passed(&verdict);
+    result.status = gate_verdict_label(&verdict);
     result
         .failures
         .extend(assessment.failures.iter().cloned().map(|mut failure| {
@@ -507,15 +506,7 @@ fn validate_wire_retry_class(value: Option<&Value>, path: &str) -> Result<()> {
 }
 
 fn task_status(step: &crate::process::TaskResult) -> &'static str {
-    if step.cancelled {
-        "CANCELLED"
-    } else if step.waived {
-        "WAIVED"
-    } else if step.passed {
-        "PASS"
-    } else {
-        "FAIL"
-    }
+    step_outcome_label(&step_outcome(step))
 }
 
 fn failure_code(step: &crate::process::TaskResult) -> FailureCode {
@@ -528,20 +519,6 @@ fn failure_code(step: &crate::process::TaskResult) -> FailureCode {
         FailureCode::StepTimeout
     } else {
         FailureCode::StepFailed
-    }
-}
-
-fn report_status(report: &VerificationReport) -> &'static str {
-    if report.passed && report.steps.iter().any(|step| step.waived) {
-        "WAIVED"
-    } else if report.passed {
-        "PASS"
-    } else if report.steps.iter().any(|step| step.cancelled)
-        || report.skipped_steps.iter().any(|step| step.cancelled)
-    {
-        "CANCELLED"
-    } else {
-        "FAIL"
     }
 }
 
@@ -787,8 +764,8 @@ pub(crate) fn dashboard_document(machine: &serde_json::Value, dashboard: &str) -
 }
 
 /// Report output boundary. The verifier produces a report model; this module
-/// owns local serialization and evidence publication.
-pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<()> {
+/// owns local serialization and two-phase evidence publication.
+pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<&'static str> {
     let mut generated = BTreeMap::new();
     if let Some(quality) = &report.quality {
         if !quality.project_report.is_null() {
@@ -800,33 +777,44 @@ pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<()
             )?;
         }
     }
-    redact_invocation_files_with_generated(project, &generated)?;
-    let failures = write_report_documents(report, project, &mut generated);
-    if !failures.is_empty() {
-        return finish_incomplete_report(report, project, failures);
+    // Publish an explicitly incomplete machine result before staging or
+    // finalizing presentations. Only closed-set validation may replace it.
+    if let Err(error) = write_preliminary_machine_result(report, project, &mut generated) {
+        return finish_incomplete_report(report, project, vec![error]).map(|()| "FAIL");
     }
 
-    redact_invocation_files_with_generated(project, &generated)?;
-    let assessment = assess_evidence(report, project)?;
+    let disk_bytes = redact_invocation_files_with_generated(project, &generated)?;
+    let candidate_verdict = report.gate_verdict(true);
+    let status = gate_verdict_label(&candidate_verdict);
+    let (staged, render_failures) =
+        stage_report_presentations(report, project, &candidate_verdict, disk_bytes);
+    if !render_failures.is_empty() {
+        publish_failure_fallback_presentations(report, project, &staged);
+        return finish_incomplete_report(report, project, render_failures).map(|()| "FAIL");
+    }
+
+    let assessment = assess_evidence_with_staged(report, project, &staged)?;
     if !assessment.complete() {
         let details = format_failures(&assessment.failures);
+        publish_failure_fallback_presentations(report, project, &staged);
         write_machine_result(report, project, &assessment, true)?;
-        if report.passed {
+        if report.verdict_facts().all_required_satisfied {
             bail!("evidence finalization failed: {details}");
         }
-        return Ok(());
+        return Ok("FAIL");
     }
 
-    // The assessment has already validated the closed set. Publish the
-    // registry and manifest before the final machine result. That ordering
-    // leaves the preliminary result incomplete if publication is interrupted
-    // between control files.
-    if let Err(error) = write_registry(report, project, &assessment.bindings)
+    // Phase 2: publish validated staged presentations, then registry and
+    // manifest, verify disk closed set, then commit final machine result and
+    // run final combined verification.
+    if let Err(error) = publish_staged_presentations(project, &staged)
+        .and_then(|()| write_registry(report, project, &assessment.bindings))
         .and_then(|()| write_manifest(report, project, &assessment.bindings))
         .and_then(|()| verify_manifest_without_result(project))
         .and_then(|()| write_machine_result(report, project, &assessment, true))
         .and_then(|()| verify_manifest(project))
     {
+        rollback_failed_publication(report, project, &staged);
         let failure = EvidenceAssessment {
             bindings: assessment.bindings.clone(),
             failures: vec![MachineFailure {
@@ -838,21 +826,23 @@ pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<()
         let _ = write_machine_result(report, project, &failure, true);
         return Err(error);
     }
-    crate::report_history::record(project)
-        .context("completed report preserved; automatic history archive failed")?;
-    prune_old_invocations(project, &report.invocation_id)?;
-    Ok(())
+
+    // Post-finalization archiving and retention run strictly after verified
+    // publication and must never rewrite the verified result on error.
+    crate::report_history::record(project).with_context(|| {
+        format!("completed report preserved (status={status}); automatic history archive failed")
+    })?;
+    prune_old_invocations(project, &report.invocation_id).with_context(|| {
+        format!("completed report preserved (status={status}); invocation retention pruning failed")
+    })?;
+    Ok(status)
 }
 
-/// Render all configured formats, retaining every error before finalization.
-/// A preliminary machine result remains incomplete until evidence is validated.
-fn write_report_documents(
+fn write_preliminary_machine_result(
     report: &VerificationReport,
     project: &Project,
     generated: &mut BTreeMap<String, String>,
-) -> Vec<anyhow::Error> {
-    // Publish an explicitly incomplete machine result first. Only the closed-
-    // set validation below is allowed to replace it with a complete result.
+) -> Result<()> {
     let preliminary = EvidenceAssessment {
         bindings: Vec::new(),
         failures: vec![MachineFailure {
@@ -861,36 +851,121 @@ fn write_report_documents(
             message: "invocation evidence has not been finalized".into(),
         }],
     };
-    let mut failures = Vec::new();
-    match redacted_json_bytes(&machine_result_with_assessment(report, &preliminary))
-        .context("serialize verification report as JSON")
-        .and_then(|json| {
-            ensure_supported_machine_result(&json)?;
-            write_generated_json(project, MACHINE_RESULT_FILE, json, generated)
-        }) {
-        Ok(()) => {}
-        Err(error) => failures.push(error),
-    }
-    if let Err(error) = write_report_file(project, "test_result.md", markdown(report)) {
-        failures.push(error);
-    }
+    let json = redacted_json_bytes(&machine_result_with_assessment(report, &preliminary))
+        .context("serialize verification report as JSON")?;
+    ensure_supported_machine_result(&json)?;
+    write_generated_json(project, MACHINE_RESULT_FILE, json, generated)
+}
 
-    match configured_html(report, project) {
-        Ok(Some(rendered)) => {
-            if let Err(error) = write_report_file(project, "test_result.html", rendered) {
-                failures.push(error);
+fn redact_staged_text(relative: &str, text: String) -> Result<Vec<u8>> {
+    if text.len() > REDACTION_TEXT_LIMIT {
+        bail!("staged report exceeds redaction limit: {relative}");
+    }
+    let redacted = redact_text(&text);
+    if redacted.len() > REDACTION_TEXT_LIMIT {
+        bail!("redacted staged report exceeds redaction limit: {relative}");
+    }
+    Ok(redacted.into_bytes())
+}
+
+/// Render and redact all configured presentation formats in memory before any
+/// official presentation file is published.
+fn stage_report_presentations(
+    report: &VerificationReport,
+    project: &Project,
+    verdict: &GateVerdict,
+    mut total_bytes: u64,
+) -> (BTreeMap<String, Vec<u8>>, Vec<anyhow::Error>) {
+    let mut staged = BTreeMap::new();
+    let mut failures = Vec::new();
+    let mut record = |relative: String, rendered: Result<String>| {
+        let result = rendered
+            .and_then(|text| redact_staged_text(&relative, text))
+            .and_then(|bytes| {
+                report_target(project, &relative)?;
+                total_bytes = total_bytes
+                    .checked_add(bytes.len() as u64)
+                    .ok_or_else(|| anyhow::anyhow!("invocation evidence byte budget overflow"))?;
+                if total_bytes > MAX_INVOCATION_EVIDENCE_BYTES {
+                    bail!(
+                        "invocation evidence exceeds {} bytes (observed {})",
+                        MAX_INVOCATION_EVIDENCE_BYTES,
+                        total_bytes
+                    );
+                }
+                Ok(bytes)
+            });
+        match result {
+            Ok(bytes) => {
+                staged.insert(relative, bytes);
+            }
+            Err(error) => failures.push(error),
+        }
+    };
+
+    record(
+        "test_result.md".into(),
+        Ok(markdown_with_verdict(report, verdict)),
+    );
+    match configured_html_with_verdict(report, project, verdict) {
+        Ok(Some(rendered)) => record("test_result.html".into(), Ok(rendered)),
+        Ok(None) => {}
+        Err(error) => record(
+            "test_result.html".into(),
+            Err(error.context("render configured HTML report")),
+        ),
+    }
+    if let Some(path) = &project.config.report_templates.junit {
+        record(path.clone(), Ok(junit_with_verdict(report, verdict)));
+    }
+    (staged, failures)
+}
+
+fn publish_staged_presentations(
+    project: &Project,
+    staged: &BTreeMap<String, Vec<u8>>,
+) -> Result<()> {
+    for (relative, bytes) in staged {
+        write_report_file(project, relative, bytes)?;
+    }
+    Ok(())
+}
+
+/// Remove any non-base presentation artifacts that could mislead consumers and
+/// write a consistent redacted FAIL markdown summary when publication fails.
+fn publish_failure_fallback_presentations(
+    report: &VerificationReport,
+    project: &Project,
+    staged: &BTreeMap<String, Vec<u8>>,
+) {
+    for relative in staged.keys() {
+        if relative != "test_result.md" {
+            let candidate = project.reports.join(relative);
+            if candidate.is_file() {
+                let _ = fs::remove_file(candidate);
             }
         }
-        Ok(None) => {}
-        Err(error) => failures.push(error.context("render configured HTML report")),
     }
-    let templates = &project.config.report_templates;
-    if let Some(path) = &templates.junit {
-        if let Err(error) = write_report_file(project, path, junit(report)) {
-            failures.push(error);
+    if let Ok(bytes) = redact_staged_text(
+        "test_result.md",
+        markdown_with_verdict(report, &report.gate_verdict(false)),
+    ) {
+        let _ = write_report_file(project, "test_result.md", bytes);
+    }
+}
+
+fn rollback_failed_publication(
+    report: &VerificationReport,
+    project: &Project,
+    staged: &BTreeMap<String, Vec<u8>>,
+) {
+    publish_failure_fallback_presentations(report, project, staged);
+    for control in [MANIFEST_FILE, ARTIFACT_REGISTRY_FILE] {
+        let path = project.reports.join(control);
+        if path.is_file() {
+            let _ = fs::remove_file(path);
         }
     }
-    failures
 }
 
 fn finish_incomplete_report(
@@ -915,7 +990,16 @@ fn finish_incomplete_report(
     bail!("one or more report outputs failed: {details}");
 }
 
+#[cfg(test)]
 fn configured_html(report: &VerificationReport, project: &Project) -> Result<Option<String>> {
+    configured_html_with_verdict(report, project, &report.gate_verdict(true))
+}
+
+fn configured_html_with_verdict(
+    report: &VerificationReport,
+    project: &Project,
+    verdict: &GateVerdict,
+) -> Result<Option<String>> {
     let (Some(root), Some(template)) = (
         project.config.report_templates.root.as_deref(),
         project.config.report_templates.template.as_deref(),
@@ -955,11 +1039,11 @@ fn configured_html(report: &VerificationReport, project: &Project) -> Result<Opt
     if let Some(quality) = &report.quality {
         context.insert("quality_view", &quality_view::project(quality));
         anyhow::ensure!(
-            !crate::process::cancelled(),
+            report.verdict_facts().any_cancelled || !crate::process::cancelled(),
             "HTML report rendering was cancelled"
         );
     }
-    context.insert("summary", if report.passed { "PASS" } else { "FAIL" });
+    context.insert("summary", gate_verdict_label(verdict));
     context.insert(
         "components",
         &report
@@ -1437,6 +1521,7 @@ fn declare_report_outputs(
     root: &Path,
     report: &VerificationReport,
     project: &Project,
+    staged: &BTreeMap<String, Vec<u8>>,
     declarations: &mut BTreeMap<String, (String, Option<String>, bool)>,
     failures: &mut Vec<MachineFailure>,
 ) {
@@ -1461,6 +1546,9 @@ fn declare_report_outputs(
         None,
         true,
     );
+    for relative in staged.keys() {
+        declare_artifact(root, declarations, failures, relative, "report", None, true);
+    }
     if report
         .quality
         .as_ref()
@@ -1500,7 +1588,57 @@ fn declare_report_outputs(
     }
 }
 
-fn assess_evidence(report: &VerificationReport, project: &Project) -> Result<EvidenceAssessment> {
+fn binding_for_staged(
+    root: &Path,
+    relative: &str,
+    kind: &str,
+    step_id: Option<String>,
+    invocation_id: &str,
+    bytes: &[u8],
+) -> std::result::Result<ArtifactBinding, MachineFailure> {
+    let target = root.join(relative);
+    let mut current = root.to_path_buf();
+    for component in relative.split('/').filter(|part| !part.is_empty()) {
+        current.push(component);
+        if let Ok(metadata) = fs::symlink_metadata(&current) {
+            if metadata.file_type().is_symlink() {
+                return Err(MachineFailure {
+                    step_id,
+                    code: FailureCode::EvidenceSymlink.to_string(),
+                    message: format!("staged artifact crosses a symbolic link: {relative}"),
+                });
+            }
+            if current != target && !metadata.is_dir() {
+                return Err(MachineFailure {
+                    step_id,
+                    code: FailureCode::EvidenceInvalidType.to_string(),
+                    message: format!("staged artifact parent is not a directory: {relative}"),
+                });
+            }
+            if current == target && !metadata.is_file() {
+                return Err(MachineFailure {
+                    step_id,
+                    code: FailureCode::EvidenceInvalidType.to_string(),
+                    message: format!("staged artifact target is not a regular file: {relative}"),
+                });
+            }
+        }
+    }
+    Ok(ArtifactBinding {
+        invocation_id: invocation_id.into(),
+        step_id,
+        kind: kind.into(),
+        path: relative.into(),
+        size_bytes: bytes.len() as u64,
+        sha256: format!("{:x}", Sha256::digest(bytes)),
+    })
+}
+
+fn assess_evidence_with_staged(
+    report: &VerificationReport,
+    project: &Project,
+    staged: &BTreeMap<String, Vec<u8>>,
+) -> Result<EvidenceAssessment> {
     let root = project.reports.canonicalize().with_context(|| {
         format!(
             "resolve invocation report root {}",
@@ -1520,10 +1658,19 @@ fn assess_evidence(report: &VerificationReport, project: &Project) -> Result<Evi
     validate_invocation_metadata(&root, report, &mut failures);
 
     declare_step_evidence(&root, report, &mut declarations, &mut failures);
-    declare_report_outputs(&root, report, project, &mut declarations, &mut failures);
+    declare_report_outputs(
+        &root,
+        report,
+        project,
+        staged,
+        &mut declarations,
+        &mut failures,
+    );
     let disk = collect_publishable_files(&root, &root, &mut failures)?;
+    let staged_paths = staged.keys().cloned().collect::<BTreeSet<_>>();
+    let available = disk.union(&staged_paths).cloned().collect::<BTreeSet<_>>();
     let declared_paths = declarations.keys().cloned().collect::<BTreeSet<_>>();
-    for path in declared_paths.difference(&disk) {
+    for path in declared_paths.difference(&available) {
         if declarations
             .get(path)
             .is_some_and(|(_, _, required)| *required)
@@ -1545,6 +1692,20 @@ fn assess_evidence(report: &VerificationReport, project: &Project) -> Result<Evi
 
     let mut bindings = Vec::new();
     for (path, (kind, step_id, _required)) in declarations {
+        if let Some(bytes) = staged.get(&path) {
+            match binding_for_staged(
+                &root,
+                &path,
+                &kind,
+                step_id.clone(),
+                &report.invocation_id,
+                bytes,
+            ) {
+                Ok(binding) => bindings.push(binding),
+                Err(failure) => failures.push(failure),
+            }
+            continue;
+        }
         if !disk.contains(&path) {
             continue;
         }
@@ -2007,15 +2168,15 @@ fn format_failures(failures: &[MachineFailure]) -> String {
 
 #[cfg(test)]
 fn redact_invocation_files(project: &Project) -> Result<()> {
-    redact_invocation_files_with_generated(project, &BTreeMap::new())
+    redact_invocation_files_with_generated(project, &BTreeMap::new()).map(|_| ())
 }
 
 fn redact_invocation_files_with_generated(
     project: &Project,
     generated: &BTreeMap<String, String>,
-) -> Result<()> {
+) -> Result<u64> {
     if !project.reports.exists() {
-        return Ok(());
+        return Ok(0);
     }
 
     let repository = project
@@ -2030,7 +2191,8 @@ fn redact_invocation_files_with_generated(
         bail!("report directory escapes project root");
     }
     let mut total_bytes = 0_u64;
-    redact_directory(&reports, &reports, &mut total_bytes, generated)
+    redact_directory(&reports, &reports, &mut total_bytes, generated)?;
+    Ok(total_bytes)
 }
 
 fn redact_directory(
@@ -2339,6 +2501,7 @@ mod tests {
             }],
             skipped_steps: vec![],
             passed: false,
+            verdict: None,
         }
     }
 
@@ -5192,5 +5355,242 @@ mod tests {
             std::fs::write(path,serde_json::to_vec_pretty(&json!({"html":output.join("dashboard.html"),"input":input,"provenance":output.join("provenance.json"),"series":3,"reports":3})).unwrap()).unwrap();
             std::mem::forget(workspace);
         }
+    }
+
+    #[test]
+    fn two_phase_publication_never_leaves_pass_presentations_when_evidence_or_control_fails() {
+        // Case 1: missing required log on a PASS report with HTML + JUnit configured.
+        let (workspace, _project, invocation, mut project, current) =
+            complete_invocation_fixture("two-phase-missing-log");
+        let templates = workspace.root.join("templates");
+        std::fs::create_dir_all(&templates).unwrap();
+        std::fs::write(templates.join("report.html"), "<p>{{ summary }}</p>").unwrap();
+        project.config.report_templates.root = Some("templates".into());
+        project.config.report_templates.template = Some("templates/report.html".into());
+        project.config.report_templates.junit = Some("junit.xml".into());
+        std::fs::remove_file(invocation.root.join("logs/unit.log")).unwrap();
+
+        let err = write(&current, &project).expect_err("missing log must fail publication");
+        assert!(format!("{err:#}").contains("EVIDENCE_MISSING"), "{err:#}");
+        assert_incomplete_result(&project);
+        assert!(!invocation.root.join("test_result.html").exists());
+        assert!(!invocation.root.join("junit.xml").exists());
+        assert!(!invocation.root.join(MANIFEST_FILE).exists());
+        let md = std::fs::read_to_string(invocation.root.join("test_result.md")).unwrap();
+        assert!(md.contains("TEST_SUMMARY: FAIL"), "{md}");
+        assert!(!md.contains("TEST_SUMMARY: PASS"), "{md}");
+
+        // Case 2: malformed HTML on a PASS report must NOT leave TEST_SUMMARY: PASS in markdown.
+        let (workspace2, _project2, invocation2, mut project2, current2) =
+            complete_invocation_fixture("two-phase-bad-html-pass");
+        let templates2 = workspace2.root.join("templates");
+        std::fs::create_dir_all(&templates2).unwrap();
+        std::fs::write(templates2.join("report.html"), "{{").unwrap();
+        project2.config.report_templates.root = Some("templates".into());
+        project2.config.report_templates.template = Some("templates/report.html".into());
+        project2.config.report_templates.junit = Some("junit.xml".into());
+
+        let err2 = write(&current2, &project2).expect_err("bad template must fail");
+        assert!(format!("{err2:#}").contains("HTML"), "{err2:#}");
+        assert_incomplete_result(&project2);
+        assert!(!invocation2.root.join("test_result.html").exists());
+        assert!(!invocation2.root.join("junit.xml").exists());
+        let md2 = std::fs::read_to_string(invocation2.root.join("test_result.md")).unwrap();
+        assert!(md2.contains("TEST_SUMMARY: FAIL"), "{md2}");
+        assert!(!md2.contains("TEST_SUMMARY: PASS"), "{md2}");
+
+        // Case 3: control-file failure during Phase 2 rolls back misleading PASS HTML/JUnit/MD.
+        let (workspace3, _project3, invocation3, mut project3, current3) =
+            complete_invocation_fixture("two-phase-control-fail");
+        let templates3 = workspace3.root.join("templates");
+        std::fs::create_dir_all(&templates3).unwrap();
+        std::fs::write(templates3.join("report.html"), "<p>{{ summary }}</p>").unwrap();
+        project3.config.report_templates.root = Some("templates".into());
+        project3.config.report_templates.template = Some("templates/report.html".into());
+        project3.config.report_templates.junit = Some("junit.xml".into());
+        std::fs::create_dir(invocation3.root.join(MANIFEST_FILE)).unwrap();
+
+        assert!(write(&current3, &project3).is_err());
+        assert_incomplete_result(&project3);
+        assert!(!invocation3.root.join("test_result.html").exists());
+        assert!(!invocation3.root.join("junit.xml").exists());
+        let md3 = std::fs::read_to_string(invocation3.root.join("test_result.md")).unwrap();
+        assert!(md3.contains("TEST_SUMMARY: FAIL"), "{md3}");
+        assert!(!md3.contains("TEST_SUMMARY: PASS"), "{md3}");
+    }
+
+    #[test]
+    fn frozen_late_cancellation_and_quality_block_project_consistently_across_all_formats() {
+        let (workspace, _project, invocation, mut project, mut current) =
+            complete_invocation_fixture("frozen-late-cancel-all-formats");
+        let templates = workspace.root.join("templates");
+        std::fs::create_dir_all(&templates).unwrap();
+        std::fs::write(
+            templates.join("report.html"),
+            "<status>{{ report.status }}</status><summary>{{ summary }}</summary>",
+        )
+        .unwrap();
+        project.config.report_templates.root = Some("templates".into());
+        project.config.report_templates.template = Some("templates/report.html".into());
+        project.config.report_templates.junit = Some("junit.xml".into());
+
+        // Last step passed, quality present, late cancellation frozen at decision boundary.
+        current.passed = false;
+        current.verdict = Some(crate::verify::VerdictFacts {
+            all_required_satisfied: false,
+            any_waived: false,
+            any_cancelled: true,
+        });
+        current.quality = Some(crate::verify::quality::QualityResult {
+            schema: "quality-verification/v1",
+            status: "pass",
+            phase: "complete",
+            error: None,
+            selection: serde_json::Value::Null,
+            inputs: serde_json::Value::Null,
+            evidence: serde_json::Value::Null,
+            baseline: serde_json::Value::Null,
+            project_report: serde_json::Value::Null,
+            project_report_path: None,
+            output: None,
+            formats: Default::default(),
+            evaluation_time: None,
+            participation: serde_json::json!({"profile": "full"}),
+            full_quality_status: "pass",
+            producers: serde_json::Value::Null,
+            runtime: serde_json::Value::Null,
+        });
+
+        let status =
+            write(&current, &project).expect("late cancel with complete evidence publishes");
+        assert_eq!(status, "CANCELLED");
+        verify_manifest(&project).expect("late cancel manifest verifies");
+
+        let json: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(invocation.root.join(MACHINE_RESULT_FILE)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(json["status"], "CANCELLED");
+        assert_eq!(json["passed"], false);
+        assert_eq!(json["evidence_complete"], true);
+
+        let md = std::fs::read_to_string(invocation.root.join("test_result.md")).unwrap();
+        assert!(md.contains("TEST_SUMMARY: CANCELLED"), "{md}");
+        assert!(
+            md.contains("- PASS: unit tests"),
+            "must not forge failed step: {md}"
+        );
+
+        let html = std::fs::read_to_string(invocation.root.join("test_result.html")).unwrap();
+        assert_eq!(
+            html,
+            "<status>CANCELLED</status><summary>CANCELLED</summary>"
+        );
+
+        let junit_xml = std::fs::read_to_string(invocation.root.join("junit.xml")).unwrap();
+        assert!(junit_xml.contains("status=\"CANCELLED\""), "{junit_xml}");
+        assert!(
+            junit_xml.contains("failures=\"0\""),
+            "must not fabricate failed steps: {junit_xml}"
+        );
+        assert!(
+            junit_xml.contains("<property name=\"harness-gate.status\" value=\"CANCELLED\"/>"),
+            "{junit_xml}"
+        );
+
+        // Hard fail + cancelled step: complete evidence -> CANCELLED, real failure kept, STEP_CANCELLED stripped.
+        let mut mixed = current;
+        mixed.verdict = Some(crate::verify::VerdictFacts {
+            all_required_satisfied: false,
+            any_waived: false,
+            any_cancelled: true,
+        });
+        mixed.steps[0].passed = false;
+        mixed.steps[0].detail = Some("exit code 2".into());
+        mixed.steps[0].failure_code = Some(crate::failure::FailureCode::StepFailed);
+        let mut cancelled_step = mixed.steps[0].clone();
+        cancelled_step.step_id = Some("unit.cancelled".into());
+        cancelled_step.label = "cancelled worker".into();
+        cancelled_step.cancelled = true;
+        cancelled_step.detail = Some("cancelled by signal".into());
+        cancelled_step.failure_code = Some(crate::failure::FailureCode::StepCancelled);
+        mixed.steps.push(cancelled_step);
+        let mixed_json = serde_json::to_value(machine_result(&mixed)).unwrap();
+        assert_eq!(mixed_json["status"], "CANCELLED");
+        assert_eq!(mixed_json["failures"].as_array().unwrap().len(), 1);
+        assert_eq!(mixed_json["failures"][0]["code"], "STEP_FAILED");
+        let mixed_md = markdown(&mixed);
+        assert!(
+            mixed_md.contains("- CANCELLED: cancelled worker"),
+            "{mixed_md}"
+        );
+        assert!(mixed_md.contains("TEST_SUMMARY: CANCELLED"), "{mixed_md}");
+        let mixed_junit = junit(&mixed);
+        assert!(
+            mixed_junit.contains("status=\"CANCELLED\""),
+            "{mixed_junit}"
+        );
+        assert!(mixed_junit.contains("type=\"CANCELLED\""), "{mixed_junit}");
+
+        // Quality-only block: steps pass, top-level FAIL expressed via suite attribute + property.
+        let mut quality_only = report();
+        quality_only.passed = false;
+        quality_only.steps[0].passed = true;
+        quality_only.steps[0].step_id = Some("unit.tests".into());
+        quality_only.steps[0].detail = None;
+        quality_only.verdict = Some(crate::verify::VerdictFacts {
+            all_required_satisfied: false,
+            any_waived: false,
+            any_cancelled: false,
+        });
+        let q_junit = junit(&quality_only);
+        assert!(
+            q_junit.contains("tests=\"1\" failures=\"0\" skipped=\"0\" status=\"FAIL\""),
+            "{q_junit}"
+        );
+        assert!(
+            q_junit.contains("<property name=\"harness-gate.status\" value=\"FAIL\"/>"),
+            "{q_junit}"
+        );
+    }
+
+    #[test]
+    fn post_finalization_archive_and_mirror_failures_preserve_verified_evidence() {
+        // Inject post-finalization history archive failure: configure an archive path backed by a regular file.
+        let (_workspace, legacy_project, invocation, mut invocation_project, current) =
+            complete_invocation_fixture("post-finalization-archive-fail");
+        invocation_project.config.report_history.archive = Some("blocked-history".into());
+        std::fs::write(
+            legacy_project.root.join("blocked-history"),
+            b"not-a-directory",
+        )
+        .unwrap();
+
+        let err = write(&current, &invocation_project)
+            .expect_err("history archive failure must be reported");
+        assert!(
+            format!("{err:#}").contains("completed report preserved (status=PASS)"),
+            "{err:#}"
+        );
+        // The completed invocation evidence remains intact and verifiable!
+        super::verify_manifest_at(&invocation.root)
+            .expect("verified invocation evidence must survive history archive failure");
+        let machine: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(invocation.root.join(MACHINE_RESULT_FILE)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(machine["status"], "PASS");
+        assert_eq!(machine["evidence_complete"], true);
+
+        // Inject legacy mirror failure: pre-create legacy `test_result.json` as a directory.
+        std::fs::create_dir_all(legacy_project.reports.join("test_result.json")).unwrap();
+        let mirror_err = super::mirror_legacy_outputs(&invocation_project, &legacy_project)
+            .expect_err("mirror failure must fail");
+        assert!(
+            format!("{mirror_err:#}").contains("mirror legacy report"),
+            "{mirror_err:#}"
+        );
+        super::verify_manifest_at(&invocation.root)
+            .expect("verified invocation evidence must survive mirror failure");
     }
 }

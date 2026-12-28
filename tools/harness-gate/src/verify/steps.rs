@@ -1,4 +1,5 @@
 use super::parser::parse_result_count;
+use super::{step_outcome, step_outcome_label};
 use crate::config::{ParserConfig, StepConfig, TestIsolation};
 use crate::failure::{FailureCode, RetryClass};
 use crate::process::{
@@ -8,6 +9,9 @@ use crate::project::Project;
 use crate::service::{ServiceLease, ServiceManager};
 use crate::ui;
 use anyhow::{bail, Context, Result};
+use gatehouse_verified_kernels::verdict::{
+    evaluate_required_step, parser_count_meets_minimum, StepOutcome,
+};
 use std::fs;
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
@@ -15,18 +19,38 @@ use std::time::{Duration, Instant};
 const SERVICE_LOCK_POLL: Duration = Duration::from_millis(25);
 const SERVICE_LOCK_WAIT: Duration = Duration::from_secs(30);
 
+pub(super) fn resolve_step_parser<'a>(
+    project: &'a Project,
+    step: &StepConfig,
+) -> Result<Option<&'a ParserConfig>> {
+    match step.parser.as_deref() {
+        None => Ok(None),
+        Some(parser_id) => project.config.parser(parser_id).map(Some).ok_or_else(|| {
+            anyhow::anyhow!(
+                "step {:?} references unknown parser {:?}",
+                step.id,
+                parser_id
+            )
+        }),
+    }
+}
+
 pub(super) fn run_configured_step<'a>(
     project: &'a Project,
     step: &StepConfig,
     services: &'a Mutex<ServiceManager<'a>>,
 ) -> Result<TaskResult> {
-    super::cache::run(project, step, || run_uncached_step(project, step, services))
+    let parser = resolve_step_parser(project, step)?;
+    super::cache::run(project, step, || {
+        run_uncached_step(project, step, services, parser)
+    })
 }
 
 fn run_uncached_step<'a>(
     project: &'a Project,
     step: &StepConfig,
     services: &'a Mutex<ServiceManager<'a>>,
+    parser: Option<&ParserConfig>,
 ) -> Result<TaskResult> {
     let mut service_leases = Vec::<ServiceLease>::new();
     for service in &step.services {
@@ -90,10 +114,6 @@ fn run_uncached_step<'a>(
         };
         service_leases.push(lease);
     }
-    let parser = step
-        .parser
-        .as_deref()
-        .and_then(|id| project.config.parser(id));
     let retry = project.config.execution.retries.get(&step.id);
     let max_attempts = retry.map_or(1, |policy| policy.max_attempts.max(1));
     let mut attempts = Vec::with_capacity(max_attempts as usize);
@@ -431,65 +451,107 @@ pub(super) fn evaluate_result(
     mut result: TaskResult,
     parser: Option<&ParserConfig>,
 ) -> Result<TaskResult> {
-    if result.passed {
+    let process_ok = result.passed;
+    let timed_out = result.timed_out;
+    let cancelled = result.cancelled;
+    let mut parser_ok = true;
+    let mut parser_observed = 0_u64;
+    let mut parser_minimum_u64 = 0_u64;
+    let mut parser_failure_code = None;
+    let mut parser_detail = None;
+
+    if process_ok && !timed_out && !cancelled {
         if let Some(parser) = parser {
-            let content = match fs::read_to_string(&result.log) {
-                Ok(content) => content,
-                Err(error) => {
-                    result.passed = false;
-                    result.failure_code = Some(FailureCode::ResultParseFailure);
-                    result.detail = Some(format!("parser failure: read result log: {error}"));
-                    result.parser = Some(ParserEvidence {
-                        mode: parser_mode(parser).into(),
-                        version: 1,
-                        observed: 0,
-                        minimum: parser_minimum(parser),
-                        complete: false,
-                    });
-                    return Ok(result);
-                }
-            };
-            let (count, minimum) = match parse_result_count(&content, parser) {
-                Ok(value) => value,
-                Err(error) => {
-                    result.passed = false;
-                    result.failure_code = Some(FailureCode::ResultParseFailure);
-                    result.detail = Some(format!("parser failure: {error:#}"));
-                    result.parser = Some(ParserEvidence {
-                        mode: parser_mode(parser).into(),
-                        version: 1,
-                        observed: 0,
-                        minimum: parser_minimum(parser),
-                        complete: false,
-                    });
-                    return Ok(result);
-                }
-            };
-            let complete = count >= minimum;
-            result.parser = Some(ParserEvidence {
-                mode: parser_mode(parser).into(),
-                version: 1,
-                observed: count,
-                minimum,
-                complete,
-            });
-            if count < minimum {
-                result.passed = false;
-                result.failure_code = Some(if count == 0 {
-                    FailureCode::ResultZero
-                } else {
-                    FailureCode::ResultPartial
-                });
-                result.detail = Some(format!(
-                    "{}: parsed {count} result(s), expected at least {minimum}",
-                    if count == 0 {
-                        "zero test results"
-                    } else {
-                        "partial test results"
+            let minimum = parser_minimum(parser);
+            parser_minimum_u64 = u64::try_from(minimum).unwrap_or(u64::MAX);
+            match fs::read_to_string(&result.log) {
+                Ok(content) => match parse_result_count(&content, parser) {
+                    Ok((count, parsed_minimum)) => {
+                        parser_observed = u64::try_from(count).unwrap_or(u64::MAX);
+                        parser_minimum_u64 = u64::try_from(parsed_minimum).unwrap_or(u64::MAX);
+                        let complete =
+                            parser_count_meets_minimum(parser_observed, parser_minimum_u64, true);
+                        result.parser = Some(ParserEvidence {
+                            mode: parser_mode(parser).into(),
+                            version: 1,
+                            observed: count,
+                            minimum: parsed_minimum,
+                            complete,
+                        });
+                        if complete {
+                            parser_detail = Some(format!("{count} result(s)"));
+                        } else {
+                            parser_failure_code = Some(if count == 0 {
+                                FailureCode::ResultZero
+                            } else {
+                                FailureCode::ResultPartial
+                            });
+                            parser_detail = Some(format!(
+                                "{}: parsed {count} result(s), expected at least {parsed_minimum}",
+                                if count == 0 {
+                                    "zero test results"
+                                } else {
+                                    "partial test results"
+                                }
+                            ));
+                        }
                     }
-                ));
-            } else {
-                result.detail = Some(format!("{count} result(s)"));
+                    Err(error) => {
+                        parser_ok = false;
+                        parser_failure_code = Some(FailureCode::ResultParseFailure);
+                        parser_detail = Some(format!("parser failure: {error:#}"));
+                        result.parser = Some(ParserEvidence {
+                            mode: parser_mode(parser).into(),
+                            version: 1,
+                            observed: 0,
+                            minimum,
+                            complete: parser_count_meets_minimum(0, parser_minimum_u64, false),
+                        });
+                    }
+                },
+                Err(error) => {
+                    parser_ok = false;
+                    parser_failure_code = Some(FailureCode::ResultParseFailure);
+                    parser_detail = Some(format!("parser failure: read result log: {error}"));
+                    result.parser = Some(ParserEvidence {
+                        mode: parser_mode(parser).into(),
+                        version: 1,
+                        observed: 0,
+                        minimum,
+                        complete: parser_count_meets_minimum(0, parser_minimum_u64, false),
+                    });
+                }
+            }
+        }
+    }
+
+    match evaluate_required_step(
+        process_ok,
+        timed_out,
+        cancelled,
+        parser.is_some(),
+        parser_ok,
+        parser_observed,
+        parser_minimum_u64,
+        false,
+    ) {
+        StepOutcome::Pass => {
+            result.passed = true;
+            if let Some(detail) = parser_detail {
+                result.detail = Some(detail);
+            }
+        }
+        StepOutcome::Cancelled => {
+            result.passed = false;
+            result.cancelled = true;
+        }
+        StepOutcome::Fail | StepOutcome::Waived => {
+            result.passed = false;
+            if let Some(code) = parser_failure_code {
+                result.failure_code = Some(code);
+            }
+            if let Some(detail) = parser_detail {
+                result.detail = Some(detail);
             }
         }
     }
@@ -514,14 +576,20 @@ fn parser_minimum(parser: &ParserConfig) -> usize {
     }
 }
 
+fn styled_step_marker(outcome: &StepOutcome) -> String {
+    let label = step_outcome_label(outcome);
+    match outcome {
+        StepOutcome::Pass => ui::pass(label),
+        StepOutcome::Waived => ui::warning(label),
+        StepOutcome::Cancelled | StepOutcome::Fail => ui::failure(label),
+    }
+}
+
 pub(super) fn print_result(result: &TaskResult) {
-    let marker = if result.passed {
-        ui::pass("PASS")
-    } else {
-        ui::failure("FAIL")
-    };
+    let outcome = step_outcome(result);
+    let marker = styled_step_marker(&outcome);
     println!("[{marker}] {} ({} ms)", result.label, result.duration_ms);
-    if !result.passed && !result.log.is_empty() {
+    if matches!(outcome, StepOutcome::Fail | StepOutcome::Cancelled) && !result.log.is_empty() {
         println!("       log: {}", result.log);
     }
 }
@@ -534,13 +602,10 @@ pub(super) fn print_external_result(result: &TaskResult) {
 }
 
 fn print_result_inline(result: &TaskResult) {
-    let marker = if result.passed {
-        ui::pass("PASS")
-    } else {
-        ui::failure("FAIL")
-    };
+    let outcome = step_outcome(result);
+    let marker = styled_step_marker(&outcome);
     println!("{marker} ({} ms)", result.duration_ms);
-    if !result.passed && !result.log.is_empty() {
+    if matches!(outcome, StepOutcome::Fail | StepOutcome::Cancelled) && !result.log.is_empty() {
         println!("       log: {}", result.log);
     }
 }

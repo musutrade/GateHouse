@@ -291,11 +291,11 @@ pub fn review_exceptions(
         };
         let mut seen = BTreeSet::new();
         for item in array(exceptions) {
+            let object = item
+                .as_object()
+                .ok_or_else(|| error("exception entry must be an object"))?;
             require(
-                item.as_object()
-                    .unwrap()
-                    .values()
-                    .all(|v| !string(v).trim().is_empty()),
+                object.values().all(|v| !string(v).trim().is_empty()),
                 "empty exception metadata",
             )?;
             require(
@@ -317,4 +317,74 @@ pub fn review_exceptions(
     };
     let errors: Vec<_> = review().err().map(|e| e.message).into_iter().collect();
     json!({"state":if !errors.is_empty() {"invalid"} else if array(exceptions).is_empty() {"none"} else {"documented"}, "exceptions":exceptions, "errors":errors})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture_policy_and_project() -> (Value, Value) {
+        let policy = json!({"rules": [{"id": "app.coverage"}]});
+        let project = json!({"subjects": [{"id": "subject.a"}]});
+        (policy, project)
+    }
+
+    #[test]
+    fn review_exceptions_rejects_malformed_empty_duplicate_unknown_and_expired_entries() {
+        let (policy, project) = fixture_policy_and_project();
+        let now = Some("2026-12-28T00:00:00Z");
+
+        let none = review_exceptions(&json!([]), &policy, &project, now);
+        assert_eq!(none["state"], "none");
+        assert!(array(&none["errors"]).is_empty());
+
+        let valid_entry = json!({
+            "policy": "app.coverage",
+            "subject": "subject.a",
+            "owner": "alice",
+            "issue": "#203",
+            "reason": "reviewed migration",
+            "expiry": "2027-01-01T00:00:00Z",
+            "compensating_control": "integration test"
+        });
+        let documented = review_exceptions(&json!([valid_entry]), &policy, &project, now);
+        assert_eq!(documented["state"], "documented");
+        assert!(array(&documented["errors"]).is_empty());
+
+        for bad in [
+            json!(["not-an-object"]),
+            json!([{
+                "policy": "app.coverage",
+                "subject": "subject.a",
+                "owner": "   ",
+                "issue": "#203",
+                "reason": "reviewed",
+                "expiry": "2027-01-01T00:00:00Z",
+                "compensating_control": "test"
+            }]),
+            json!([valid_entry, valid_entry]),
+            json!([{
+                "policy": "unknown.policy",
+                "subject": "subject.a",
+                "owner": "alice",
+                "issue": "#203",
+                "reason": "reviewed",
+                "expiry": "2027-01-01T00:00:00Z",
+                "compensating_control": "test"
+            }]),
+            json!([{
+                "policy": "app.coverage",
+                "subject": "subject.a",
+                "owner": "alice",
+                "issue": "#203",
+                "reason": "reviewed",
+                "expiry": "2026-12-28T00:00:00Z",
+                "compensating_control": "test"
+            }]),
+        ] {
+            let reviewed = review_exceptions(&bad, &policy, &project, now);
+            assert_eq!(reviewed["state"], "invalid", "{bad}");
+            assert!(!array(&reviewed["errors"]).is_empty(), "{bad}");
+        }
+    }
 }

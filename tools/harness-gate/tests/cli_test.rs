@@ -14,6 +14,18 @@ fn test_help_command() {
     let stdout = stdout_str(&output);
     assert!(stdout.contains("harness-gate"));
     assert!(stdout.contains("Usage:"));
+    assert!(stdout.contains("Scan file contents for high-confidence credential patterns"));
+    assert!(!stdout.contains("Scan file names for high-confidence credential patterns"));
+
+    let secrets_help = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .args(["secrets", "--help"])
+        .output()
+        .expect("Failed to execute secrets --help");
+    assert_success(&secrets_help);
+    let secrets_stdout = stdout_str(&secrets_help);
+    assert!(secrets_stdout.contains("Scan file contents for high-confidence credential patterns"));
+    assert!(secrets_stdout.contains("without printing matched values"));
+    assert!(secrets_stdout.contains("ACMR"));
 }
 
 #[test]

@@ -14,9 +14,9 @@
 //!
 //! ## Documentation
 //!
-//! - [User guide](https://github.com/musutrade/Harness-Gate/blob/main/README.md)
-//! - [Configuration reference](https://github.com/musutrade/Harness-Gate/blob/main/docs/configuration.md)
-//! - [GitHub repository](https://github.com/musutrade/Harness-Gate)
+//! - [User guide](https://github.com/musutrade/GateHouse/blob/main/README.md)
+//! - [Configuration reference](https://github.com/musutrade/GateHouse/blob/main/docs/configuration.md)
+//! - [GitHub repository](https://github.com/musutrade/GateHouse)
 //! - [Crates.io package](https://crates.io/crates/harness-gate)
 //!
 //! The binary's command reference is available with `harness-gate --help`.

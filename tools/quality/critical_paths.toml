@@ -109,19 +109,19 @@ assertions = ["assert!(!step.passed);", "assert_eq!(step.detail.as_deref(), Some
 [paths.source]
 path = "src/verify/steps.rs"
 symbol = "evaluate_result"
-start = 430
-end = 497
-sha256 = "1b899b8c428d0897fba736cb781a484844375b4282f1fa9b8f684802064f2e04"
+start = 450
+end = 559
+sha256 = "29dfbab3b2d0ad0f641c9d5f5578ec3655b3bf5a8712f7c51952ac57b13cf001"
 
 [paths.test_source]
 path = "src/verify/tests.rs"
 symbol = "non_zero_step_retains_exit_detail_and_log"
 start = 302
 end = 319
-sha256 = "ad54fcd5824659ae30831561a2630f87cbef5f03ebe2fb9b0a02c9991063e4df"
+sha256 = "d8b971cb709b21543ef0569e8aab069ee7468db8cfed324e94e5c43a6afb09bd"
 
 [[paths.probes]]
-line = 496
+line = 558
 column = 5
 text = "Ok(result)"
 
@@ -140,19 +140,19 @@ assertions = ["assert!(!report.passed);"]
 [paths.source]
 path = "src/verify/steps.rs"
 symbol = "run_uncached_step"
-start = 26
-end = 141
-sha256 = "1b899b8c428d0897fba736cb781a484844375b4282f1fa9b8f684802064f2e04"
+start = 49
+end = 161
+sha256 = "29dfbab3b2d0ad0f641c9d5f5578ec3655b3bf5a8712f7c51952ac57b13cf001"
 
 [paths.test_source]
 path = "src/verify/tests.rs"
 symbol = "service_failure_does_not_skip_unrelated_steps"
 start = 45
 end = 88
-sha256 = "ad54fcd5824659ae30831561a2630f87cbef5f03ebe2fb9b0a02c9991063e4df"
+sha256 = "d8b971cb709b21543ef0569e8aab069ee7468db8cfed324e94e5c43a6afb09bd"
 
 [[paths.probes]]
-line = 79
+line = 103
 column = 21
 text = "failure_code: Some(FailureCode::ServiceLeaseFailure),"
 
@@ -171,19 +171,19 @@ assertions = ["assert!(!report.passed);", "step.label == \"secret scan\" && !ste
 [paths.source]
 path = "src/verify/mod.rs"
 symbol = "run_selected"
-start = 210
-end = 342
-sha256 = "e3a8004d4b975c7b91d192a92fdfa9e91e8ec1782d70cc2d7dc7a410b444c809"
+start = 318
+end = 462
+sha256 = "9d4e1ddbe675b153263aa35dd797cf217a4d4375dde9f92079c9c0316783571f"
 
 [paths.test_source]
 path = "src/verify/tests.rs"
 symbol = "gate_failure_writes_compatible_report"
 start = 553
 end = 575
-sha256 = "ad54fcd5824659ae30831561a2630f87cbef5f03ebe2fb9b0a02c9991063e4df"
+sha256 = "d8b971cb709b21543ef0569e8aab069ee7468db8cfed324e94e5c43a6afb09bd"
 
 [[paths.probes]]
-line = 324
+line = 444
 column = 5
 text = "publish_report(&report, &invocation_project, project, &mut progress)?;"
 
@@ -233,20 +233,20 @@ assertions = ["assert!(!step.passed);", "Some(\"RESULT_ZERO\")"]
 [paths.source]
 path = "src/verify/steps.rs"
 symbol = "evaluate_result"
-start = 430
-end = 497
-sha256 = "1b899b8c428d0897fba736cb781a484844375b4282f1fa9b8f684802064f2e04"
+start = 450
+end = 559
+sha256 = "29dfbab3b2d0ad0f641c9d5f5578ec3655b3bf5a8712f7c51952ac57b13cf001"
 
 [paths.test_source]
 path = "src/verify/tests.rs"
 symbol = "parser_failure_marks_step_failed"
 start = 348
 end = 381
-sha256 = "ad54fcd5824659ae30831561a2630f87cbef5f03ebe2fb9b0a02c9991063e4df"
+sha256 = "d8b971cb709b21543ef0569e8aab069ee7468db8cfed324e94e5c43a6afb09bd"
 
 [[paths.probes]]
-line = 479
-column = 21
+line = 485
+column = 33
 text = "FailureCode::ResultZero"
 
 [[paths]]
@@ -264,19 +264,19 @@ assertions = ["assert!(matches!(error, VerifyError::Report { .. }));"]
 [paths.source]
 path = "src/verify/report.rs"
 symbol = "write_report_file"
-start = 1259
-end = 1269
-sha256 = "9a1b18501b32dd0e17fc7046f3e83748b762a3cb5a3fe49aa85f8959d6c566f8"
+start = 1343
+end = 1353
+sha256 = "e4abc59266e532360b1d3b612cfd5e500b20bc273b64d59f3afc9770d23c12f9"
 
 [paths.test_source]
 path = "src/verify/tests.rs"
 symbol = "report_write_failure_returns_error"
 start = 605
 end = 614
-sha256 = "ad54fcd5824659ae30831561a2630f87cbef5f03ebe2fb9b0a02c9991063e4df"
+sha256 = "d8b971cb709b21543ef0569e8aab069ee7468db8cfed324e94e5c43a6afb09bd"
 
 [[paths.probes]]
-line = 1260
+line = 1344
 column = 5
 text = "report_target(project, relative)?;"
 
@@ -295,19 +295,19 @@ assertions = ["assert!(verify_manifest(&invocation_project).is_err());"]
 [paths.source]
 path = "src/verify/report.rs"
 symbol = "verify_manifest_without_result_at"
-start = 1842
-end = 1931
-sha256 = "9a1b18501b32dd0e17fc7046f3e83748b762a3cb5a3fe49aa85f8959d6c566f8"
+start = 2003
+end = 2092
+sha256 = "e4abc59266e532360b1d3b612cfd5e500b20bc273b64d59f3afc9770d23c12f9"
 
 [paths.test_source]
 path = "src/verify/report.rs"
 symbol = "manifest_records_digests_and_detects_tampering"
-start = 3101
-end = 3173
-sha256 = "9a1b18501b32dd0e17fc7046f3e83748b762a3cb5a3fe49aa85f8959d6c566f8"
+start = 3264
+end = 3336
+sha256 = "e4abc59266e532360b1d3b612cfd5e500b20bc273b64d59f3afc9770d23c12f9"
 
 [[paths.probes]]
-line = 1927
+line = 2088
 column = 13
 text = "bail!(\"artifact digest or size changed: {}\", artifact.path);"
 
@@ -326,9 +326,9 @@ assertions = ["assert_eq!(output.status.code(), Some(1), \"{payload}\");", "asse
 [paths.source]
 path = "src/verify/parser.rs"
 symbol = "count_json_results"
-start = 302
-end = 332
-sha256 = "fd28873545a856af2f5d0ca424ffbfeb392f11dc919a8b23f759f037cfc6e67e"
+start = 324
+end = 354
+sha256 = "d69be585b1d9d870f16d5ed78d037956218da58fd9cb2074a4779332cfea1d65"
 
 [paths.test_source]
 path = "tests/critical_paths_test.rs"
@@ -338,7 +338,7 @@ end = 92
 sha256 = "9969ff4f735d5a1fb65bf699fc6854ab436c2cf9a25756465f679f9342a9da4e"
 
 [[paths.probes]]
-line = 315
+line = 337
 column = 13
 text = "\"JSON test results contain no supported result array\""
 
