@@ -49,6 +49,8 @@ pub(super) fn strip_ansi_and_controls(input: &str) -> String {
         .collect()
 }
 
+const NAMED_SECRET_ASSIGNMENT_PREFIX: &str = r#"(?:^|[^A-Za-z0-9_])(?:[A-Za-z0-9_-]+[_-])?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|signing[_-]?key|encryption[_-]?key|private[_-]?key|token|password|passwd|secret|(?:webhook|callback)[_-]?(?:secret|token|key|url)|(?:wecom|wechat[_-]?work|weixin|dingtalk|ding[_-]?talk)[a-z0-9_-]*(?:secret|token|key))["']?\s*(?::\s*[^=\r\n]{1,40}=\s*|[:=]\s*)"#;
+
 /// Inspect raw pre-redaction log bytes to detect properties that make an
 /// artifact unsafe for opt-in log excerpts even if whole-file redaction later
 /// rewrites the file on disk (e.g., non-UTF-8/NUL bytes lost via lossy
@@ -71,9 +73,9 @@ pub(super) fn detect_unsafe_excerpt_reason(bytes: &[u8]) -> Option<&'static str>
 fn has_unclosed_multiline_secret_assignment(text: &str) -> bool {
     static UNCLOSED_QUOTED_SECRET: OnceLock<Regex> = OnceLock::new();
     let pattern = UNCLOSED_QUOTED_SECRET.get_or_init(|| {
-        Regex::new(
-            r#"(?i)(?:^|[^A-Za-z0-9_])(?:[A-Za-z0-9_-]*[_-])?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|signing[_-]?key|encryption[_-]?key|private[_-]?key|token|password|passwd|secret|webhook[_-]?url|callback[_-]?url)["']?\s*(?::\s*[^=\r\n]{1,40}=\s*|[:=]\s*)(?:"(?:\\.|[^"\\\r\n])*(?:\r?\n|$)|'(?:\\.|[^'\\\r\n])*(?:\r?\n|$))"#,
-        )
+        Regex::new(&format!(
+            r#"(?i){NAMED_SECRET_ASSIGNMENT_PREFIX}(?:"(?:\\[^\r\n]|[^"\\\r\n])*\\?(?:\r?\n|$)|'(?:\\[^\r\n]|[^'\\\r\n])*\\?(?:\r?\n|$))"#
+        ))
         .expect("unclosed quoted secret regex")
     });
     pattern.is_match(text)
@@ -87,7 +89,8 @@ fn has_unclosed_multiline_secret_assignment(text: &str) -> bool {
 ///    remains (indicating a cross-boundary private key that cannot be safely
 ///    truncated).
 /// 5. Scrub named credential assignments (including underscore-prefixed names
-///    like `JWT_SECRET=...`) and bare credential tokens/webhook URLs.
+///    like `JWT_SECRET=...` and `WECOM_WEBHOOK_KEY=...`) and bare credential
+///    tokens/webhook URLs.
 pub(super) fn redact_log_excerpt(input: &str) -> Option<String> {
     static ORPHAN_PEM: OnceLock<Regex> = OnceLock::new();
     static NAMED_ASSIGNMENT: OnceLock<Regex> = OnceLock::new();
@@ -108,9 +111,9 @@ pub(super) fn redact_log_excerpt(input: &str) -> Option<String> {
     }
 
     let named_assignment = NAMED_ASSIGNMENT.get_or_init(|| {
-        Regex::new(
-            r##"(?i)((?:^|[^A-Za-z0-9_])(?:[A-Za-z0-9_-]+[_-])?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|signing[_-]?key|encryption[_-]?key|private[_-]?key|token|password|passwd|secret|webhook[_-]?(?:secret|token|key|url)|callback[_-]?(?:secret|token|key|url))["']?\s*(?::\s*[^=\r\n]{1,40}=\s*|[:=]\s*))(?:"(?:\\.|[^"\\\r\n])*"?|'(?:\\.|[^'\\\r\n])*'?|[^\s"'`,;}\])]+)"##,
-        )
+        Regex::new(&format!(
+            r##"(?i)({NAMED_SECRET_ASSIGNMENT_PREFIX})(?:"(?:\\[^\r\n]|[^"\\\r\n])*"?|'(?:\\[^\r\n]|[^'\\\r\n])*'?|[^\s"'`,;}}\])]+)"##
+        ))
         .expect("named credential assignment regex")
     });
     let mut text = match named_assignment.replace_all(&redacted, "${1}[REDACTED]") {
@@ -1234,8 +1237,8 @@ fn read_verified_excerpt(
         Ok(bytes) => bytes,
         Err(reason) => return omitted_excerpt(step_id, rel_path, requested_lines, reason),
     };
-    if let Some(reason) = detect_unsafe_excerpt_reason(&bytes) {
-        return omitted_excerpt(step_id, rel_path, requested_lines, reason);
+    if bytes.contains(&0) {
+        return omitted_excerpt(step_id, rel_path, requested_lines, "non_utf8_or_binary_log");
     }
     let Ok(text) = std::str::from_utf8(&bytes) else {
         return omitted_excerpt(step_id, rel_path, requested_lines, "non_utf8_or_binary_log");
@@ -1958,11 +1961,45 @@ mod tests {
             detect_unsafe_excerpt_reason(multiline_named.as_bytes()),
             Some("unsafe_secret_boundary")
         );
-        // Closed single-line quote is safe to redact normally.
+        // Same key scope covers `WECOM_WEBHOOK_KEY` across lines, plus backslash-LF continuations.
+        let wecom_multiline = "WECOM_WEBHOOK_KEY=\"first\nfixture-marker\"\n";
+        assert_eq!(
+            detect_unsafe_excerpt_reason(wecom_multiline.as_bytes()),
+            Some("unsafe_secret_boundary")
+        );
+        assert!(redact_log_excerpt(wecom_multiline).is_none());
+
+        for continuation in [
+            "password=\"first\\\nfixture-marker\"\n",
+            "password=\"first\\\r\nfixture-marker\"\n",
+            "password=\"first\\",
+            "WECOM_WEBHOOK_KEY=\"first\\\nfixture-marker\"\n",
+        ] {
+            assert_eq!(
+                detect_unsafe_excerpt_reason(continuation.as_bytes()),
+                Some("unsafe_secret_boundary"),
+                "expected unsafe_secret_boundary for {continuation:?}"
+            );
+            assert!(
+                redact_log_excerpt(continuation).is_none(),
+                "expected None for {continuation:?}"
+            );
+        }
+
+        // Closed single-line quotes (including trailing escaped backslash) remain safe & redactable.
         assert_eq!(
             detect_unsafe_excerpt_reason(b"password=\"closed-on-line\"\nok\n"),
             None
         );
+        assert_eq!(
+            detect_unsafe_excerpt_reason(b"password=\"trailing-backslash\\\\\"\nok\n"),
+            None
+        );
+        let wecom_single = "WECOM_WEBHOOK_KEY=\"single-secret-val\"\nok\n";
+        assert_eq!(detect_unsafe_excerpt_reason(wecom_single.as_bytes()), None);
+        let wecom_redacted = redact_log_excerpt(wecom_single).expect("single-line wecom key");
+        assert!(!wecom_redacted.contains("single-secret-val"));
+        assert!(wecom_redacted.contains("[REDACTED]"));
         // Raw invalid UTF-8 is detected before lossy conversion.
         assert_eq!(
             detect_unsafe_excerpt_reason(b"\xff\xfe\npassword=val\nmarker\n"),

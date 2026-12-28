@@ -713,6 +713,69 @@ fn verification_result_summary_v1_covers_index_snapshot_empty_profile_finalizati
         }
     }
 
+    // A2.2: `WECOM_WEBHOOK_KEY="first\n..."` and backslash-LF continuation `password="first\\\n..."`
+    // at `--failure-tail-lines 1` must omit with `unsafe_secret_boundary` and zero marker leakage
+    // across both JSON and human output, while single-line `WECOM_WEBHOOK_KEY="single"` still redacts.
+    for (label, script, marker) in [
+        (
+            "wecom-multiline",
+            "printf '%s%s=\"first\\n%s\"\\n' WECOM_ WEBHOOK_KEY 'WECOM_ML_MARKER'\nexit 1",
+            "WECOM_ML_MARKER",
+        ),
+        (
+            "backslash-lf-continuation",
+            "printf 'password=\"first\\\\\\n%s\"\\n' 'BS_CONT_MARKER'\nexit 1",
+            "BS_CONT_MARKER",
+        ),
+    ] {
+        let case_root = git_fixture(script);
+        for args in [
+            vec!["verify", "--all", "--json", "--failure-tail-lines", "1"],
+            vec!["verify", "--all", "--failure-tail-lines", "1"],
+        ] {
+            let out = run_gate(case_root.path(), &args);
+            assert_eq!(out.status.code(), Some(1), "{label} {args:?}");
+            let stdout_s = String::from_utf8_lossy(&out.stdout);
+            let stderr_s = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !stdout_s.contains(marker),
+                "{label} stdout leaked for {args:?}: {stdout_s}"
+            );
+            assert!(
+                !stderr_s.contains(marker),
+                "{label} stderr leaked for {args:?}: {stderr_s}"
+            );
+            if args.contains(&"--json") {
+                let sum: Value = serde_json::from_slice(&out.stdout).unwrap();
+                schema_validator::validate_verification_result_summary(&sum).unwrap();
+                assert_eq!(
+                    sum["failure_excerpts"][0]["omitted_reason"], "unsafe_secret_boundary",
+                    "{label}: {sum}"
+                );
+                assert_eq!(sum["failure_excerpts"][0]["lines"], json!([]));
+            }
+        }
+    }
+
+    let wecom_single_marker = "wecom-single-secret-val";
+    let wecom_single_root = git_fixture(&format!(
+        "printf '%s%s=\"%s\"\\n' WECOM_ WEBHOOK_KEY '{wecom_single_marker}'\nexit 1"
+    ));
+    let wecom_single_out = run_gate(
+        wecom_single_root.path(),
+        &["verify", "--all", "--json", "--failure-tail-lines", "1"],
+    );
+    assert_eq!(wecom_single_out.status.code(), Some(1));
+    let wecom_single_stdout = String::from_utf8(wecom_single_out.stdout).unwrap();
+    assert!(!wecom_single_stdout.contains(wecom_single_marker));
+    let wecom_single_sum: Value = serde_json::from_str(&wecom_single_stdout).unwrap();
+    schema_validator::validate_verification_result_summary(&wecom_single_sum).unwrap();
+    assert!(wecom_single_sum["failure_excerpts"][0]["omitted_reason"].is_null());
+    assert!(wecom_single_sum["failure_excerpts"][0]["lines"][0]
+        .as_str()
+        .unwrap()
+        .contains("[REDACTED]"));
+
     let utf8_marker = "INVALID_UTF8_TAIL_MARKER";
     let utf8_root = git_fixture(&format!(
         "printf '\\377\\376\\npassword=inline-secret-val\\n%s\\n' '{utf8_marker}'\nexit 1"
