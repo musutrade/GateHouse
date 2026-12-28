@@ -526,23 +526,35 @@ fn read_bounded_regular_file(
     Ok(buf)
 }
 
-fn read_bounded_cached(
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CachedSourceDigest {
+    byte_len: usize,
+    sha256: String,
+}
+
+fn read_source_digest_cached(
     project_root: &Path,
     relative: &str,
     max_bytes: usize,
     label: &str,
-    cache: &mut BTreeMap<String, Vec<u8>>,
-) -> Result<Vec<u8>> {
+    cache: &mut BTreeMap<String, CachedSourceDigest>,
+) -> Result<String> {
     let key = normalize_rel(relative);
     if let Some(cached) = cache.get(&key) {
-        if cached.len() > max_bytes {
+        if cached.byte_len > max_bytes {
             bail!("{label} {relative:?} exceeds maximum size of {max_bytes} bytes");
         }
-        return Ok(cached.clone());
+        return Ok(cached.sha256.clone());
     }
     let bytes = read_bounded_regular_file(project_root, relative, max_bytes, label)?;
-    cache.insert(key, bytes.clone());
-    Ok(bytes)
+    let entry = CachedSourceDigest {
+        byte_len: bytes.len(),
+        sha256: sha256_hex(&bytes),
+    };
+    drop(bytes);
+    let digest = entry.sha256.clone();
+    cache.insert(key, entry);
+    Ok(digest)
 }
 
 fn check_deadline(rule: &DependencyRule, started: Instant) -> Result<()> {
@@ -686,7 +698,7 @@ fn verify_source_identity(
     doc: &DependencyGraphDocument,
     exclude_dirs: &[PathBuf],
     started: Instant,
-    cache: &mut BTreeMap<String, Vec<u8>>,
+    cache: &mut BTreeMap<String, CachedSourceDigest>,
 ) -> Result<BTreeSet<String>> {
     if normalize_rel(&doc.source_identity.workspace_manifest)
         != normalize_rel(&rule.workspace_manifest)
@@ -719,14 +731,13 @@ fn verify_source_identity(
                 rel
             );
         }
-        let bytes = read_bounded_cached(
+        let actual_sha = read_source_digest_cached(
             project_root,
             &rel,
             rule.max_graph_bytes,
             "dependency source input",
             cache,
         )?;
-        let actual_sha = sha256_hex(&bytes);
         if actual_sha != expected_sha {
             bail!(
                 "dependency rule {:?} stale graph: source input {:?} digest changed (expected {}, observed {})",
@@ -1136,15 +1147,14 @@ fn evaluate_single_rule(
     project_root: &Path,
     rule: &DependencyRule,
     exclude_dirs: &[PathBuf],
-    cache: &mut BTreeMap<String, Vec<u8>>,
+    cache: &mut BTreeMap<String, CachedSourceDigest>,
 ) -> Result<Vec<ArchViolation>> {
     let started = Instant::now();
-    let raw_bytes = read_bounded_cached(
+    let raw_bytes = read_bounded_regular_file(
         project_root,
         &rule.graph_path,
         rule.max_graph_bytes,
         "dependency graph fact",
-        cache,
     )?;
     check_deadline(rule, started)?;
     let actual_sha = sha256_hex(&raw_bytes);
@@ -1246,7 +1256,7 @@ pub(super) fn evaluate_dependency_rules(
     exclude_dirs: &[PathBuf],
 ) -> Result<Vec<ArchViolation>> {
     let mut violations = Vec::new();
-    let mut cache: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut cache: BTreeMap<String, CachedSourceDigest> = BTreeMap::new();
     for rule in rules {
         violations.extend(evaluate_single_rule(
             project_root,
@@ -1339,4 +1349,41 @@ pub(super) fn exercise_cycle_and_deadline_bounds_for_test(
     let deadline_err = detect_cycles_bounded(&rule, &nodes, &edges, expired_started, 64, 64 * 1024)
         .expect_err("expired evaluation deadline must fail closed");
     (count_err, bytes_err, deadline_err)
+}
+
+#[cfg(test)]
+pub(super) fn exercise_source_digest_cache_for_test(
+    project_root: &Path,
+    relative: &str,
+) -> Result<(usize, String, String, anyhow::Error)> {
+    let mut cache: BTreeMap<String, CachedSourceDigest> = BTreeMap::new();
+    let first = read_source_digest_cached(
+        project_root,
+        relative,
+        1024,
+        "dependency source input",
+        &mut cache,
+    )?;
+    let entry_len = cache
+        .get(&normalize_rel(relative))
+        .map(|entry| entry.byte_len)
+        .unwrap_or(0);
+    // Remove file from disk to prove subsequent rule hits metadata cache without retaining or re-reading bytes.
+    fs::remove_file(project_root.join(relative))?;
+    let second = read_source_digest_cached(
+        project_root,
+        &format!("./{relative}"),
+        entry_len,
+        "dependency source input",
+        &mut cache,
+    )?;
+    let smaller_limit_err = read_source_digest_cached(
+        project_root,
+        relative,
+        entry_len.saturating_sub(1),
+        "dependency source input",
+        &mut cache,
+    )
+    .expect_err("cached entry larger than current rule max_bytes must fail closed");
+    Ok((entry_len, first, second, smaller_limit_err))
 }

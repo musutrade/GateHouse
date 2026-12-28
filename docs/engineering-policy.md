@@ -92,19 +92,37 @@ requiring fresh paired base/head recollection under the same selection.
      repository configuration (`audit.toml`) owns the independent `expected_graph_sha256`
      pin and canonical `resolution` options; the graph carries an independent
      `options_digest` (never embedding `expected_graph_sha256`).
-   - **Fail-closed consumption**: Every node `manifest_path` and every edge
-     `source.file` must belong to the verified `source_inputs` set (capped at 4096
-     inputs and 256 features matching `schema/dependency-graph.schema.json`).
-     Producer failure/timeout leaving an older graph on disk is blocked by
-     `source_inputs` SHA-256 freshness checks; missing/incomplete/unresolved graphs,
-     tampered bytes, resolution drift, GH-196 `[paths].exclude` conflicts, explicit
-     empty `dependency_rules = []`, or cycle/time budget overflows all fail closed
-     without regex fallback.
-   - **Measured cost & rollback**: Normal valid-graph evaluation reads each bound
-     input once per audit invocation (`O(inputs + V + E)` with bounded 8 MiB file,
-     4096 nodes, 32768 edges, 64 cycles / 64 KiB witness, and 5 s default / 30 s
-     hard evaluation budgets; sub-10 ms on small multi-crate workspaces); error
-     paths fail before graph traversal on digest/schema/freshness/budget violation.
+   - **Fail-closed consumption & responsibility boundary**:
+     1. **External orchestration chain (CI / build step)**: When an external
+        producer fails or times out, the controlling execution chain must abort
+        immediately and not invoke `harness-gate audit` against a leftover graph
+        on disk (even when all inputs, graph bytes, and pins remain unchanged).
+     2. **Core consumption (`harness-gate`)**: Core never invokes Cargo or the
+        producer, and static digests do not claim to prove that an external
+        producer run succeeded. Instead, Core verifies graph integrity
+        (`expected_graph_sha256`), resolution options (`options_digest`), and
+        input freshness (`source_inputs` SHA-256). Every node `manifest_path`
+        and every edge `source.file` must belong to the verified `source_inputs`
+        set (capped at 4096 inputs and 256 features matching
+        `schema/dependency-graph.schema.json`). Missing/incomplete/unresolved
+        graphs, tampered bytes, resolution or source drift, GH-196
+        `[paths].exclude` conflicts, explicit empty `dependency_rules = []`, or
+        cycle/time budget overflows all fail closed without regex fallback.
+   - **Measured cost, budgets & rollback**: During an audit invocation each
+     bound source input is read with the rule's byte cap, hashed, and dropped
+     immediately; cross-rule caching retains only `(byte_len, sha256)` metadata
+     and re-checks the active rule's size cap on hits (preventing cumulative raw
+     file residency across many inputs). File byte caps (8 MiB default),
+     `source_inputs` count (4096), `resolution.features` count (256), node count
+     (4096), and edge count (32768) are rejected up front during load/graph
+     validation; cycle witness count (64), total witness bytes (64 KiB), and the
+     evaluation deadline (`max_eval_ms`: 5 s default / 30 s hard cap) are
+     checked continuously during traversal and cycle construction. Local debug
+     CLI measurements (`harness-gate audit --project-root <dir>` on a 3-member,
+     2-edge workspace fixture, 5 runs each): median 53.64 ms (51.67–56.98 ms)
+     for a valid graph and median 50.36 ms (49.79–52.78 ms) on a `source_inputs`
+     drift failure (`E1102`); peak RSS with 0 / 8 / 32 extra 1 MiB bound inputs
+     remained flat at 27,108 / 28,120 / 28,044 KiB (`/usr/bin/time -f "%M"`).
      Omitting `[[dependency_rules]]` preserves regex-only Audit v2 behavior with
      zero runtime cost; rolling back simply removes the optional section.
    - **Supported `audit.toml` v2 snippet**:

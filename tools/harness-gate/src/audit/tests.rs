@@ -1051,3 +1051,24 @@ fn dependency_graph_cycle_budget_and_deadline_fail_closed() {
         "{deadline_err:#}"
     );
 }
+
+#[test]
+fn dependency_graph_source_digest_cache_reuses_metadata_and_enforces_size_limit() {
+    let test_dir = TestDir::new("dep-graph-digest-cache");
+    let rel = "Cargo.lock";
+    let payload = b"version = 3\n[[package]]\nname = \"demo\"\n";
+    fs::write(test_dir.0.join(rel), payload).unwrap();
+
+    let (cached_len, first_sha, second_sha, smaller_limit_err) =
+        super::graph::exercise_source_digest_cache_for_test(&test_dir.0, rel)
+            .expect("digest metadata cache exercise should succeed");
+    assert_eq!(cached_len, payload.len());
+    assert_eq!(first_sha, second_sha);
+    assert_eq!(first_sha.len(), 64);
+    assert!(
+        smaller_limit_err
+            .to_string()
+            .contains("exceeds maximum size of"),
+        "{smaller_limit_err:#}"
+    );
+}

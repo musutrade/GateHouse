@@ -754,11 +754,21 @@ When declared, each rule is required and fail-closed:
   explicit member-to-layer mapping and ordered allowed layer pairs; wildcards,
   self-loops, and cycles are forbidden (with bounded cycle count and witness
   byte budgets plus continuous evaluation-deadline enforcement).
-- Fail-closed boundaries: missing/incomplete/unresolved graphs, raw SHA-256 or
-  source/lockfile/options drift, producer failure/timeout leaving a stale graph
-  behind, symlink escapes, size/node/edge/cycle/time budget overflows, or GH-196
-  `[paths].exclude` conflicts against required graph/member/edge inputs all fail
-  audit execution (never falling back to empty violations or regex scanning).
+- Fail-closed boundaries (two distinct, orthogonal guarantees):
+  1. **External orchestration responsibility**: When an external producer
+     generates or refreshes the graph, the controlling CI/build chain must
+     abort immediately on producer non-zero exit or timeout so `harness-gate`
+     is never invoked against a leftover graph when inputs and pins happen to
+     remain unchanged.
+  2. **Core consumption responsibility**: Core never executes Cargo or the
+     producer and does not claim static digests prove that a prior producer run
+     succeeded; instead, Core verifies graph integrity
+     (`expected_graph_sha256`), resolution identity (`options_digest`), and
+     input freshness (`source_inputs` SHA-256). Missing/incomplete/unresolved
+     graphs, raw SHA-256 or source/lockfile/options drift, symlink escapes,
+     size/node/edge/cycle/time budget overflows, or GH-196 `[paths].exclude`
+     conflicts against required graph/member/edge inputs all fail audit
+     execution (never falling back to empty violations or regex scanning).
   Structural violations appear in `arch_violations`, block `audit` and `verify`,
   and project read-only into `#204` summaries. For `#69` `findings normalize` /
   SARIF export, any `native/1` findings bundle must bind to the **exact same**

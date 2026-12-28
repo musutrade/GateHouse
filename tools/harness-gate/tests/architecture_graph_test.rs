@@ -1063,30 +1063,69 @@ to = "domain"
         stderr_str(&out_edge)
     );
 
-    // A1 (producer failure/timeout leaving leftover old graph):
-    // Start with a valid bound DAG; modify crates/domain/Cargo.toml; simulate a controlled
-    // external producer that fails/exits non-zero (leaving the old graph untouched on disk).
-    // Core must refuse to consume the leftover old graph!
+    // A1 (controlled external producer failure/timeout chain + independent Core drift check):
+    // Start with a valid bound DAG where all inputs, graph bytes, and pin stay unchanged.
     let f3 = WorkspaceFixture::new();
     let valid_graph = f3.build_graph(edges.clone());
     f3.write_graph_and_audit(&valid_graph, false, &[], "");
     assert_success(&f3.ctx.run_harness_gate(&["audit"]));
 
-    // Member manifest changes (e.g. adding reverse dep); external producer fails and leaves old graph behind.
+    // Guarantee (a): Controlled external orchestration chain must abort immediately when the
+    // producer exits non-zero or times out, preventing consumer (`harness-gate audit`) launch
+    // even when all inputs, leftover graph bytes, and pins remain completely unchanged.
+    let chain_dir = tempfile::TempDir::new().unwrap();
+    let consumer_sentinel = chain_dir.path().join("consumer-invoked.marker");
+    let gate_bin = env!("CARGO_BIN_EXE_harness-gate");
+    let run_controlled_chain = |producer_cmd: &str| {
+        Command::new("sh")
+            .env(
+                "HARNESS_GATE_PRESETS_DIR",
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/preset-compat"),
+            )
+            .args([
+                "-c",
+                "sh -c \"$1\" && touch \"$2\" && \"$3\" audit --project-root \"$4\"",
+                "--",
+                producer_cmd,
+                consumer_sentinel.to_str().unwrap(),
+                gate_bin,
+                f3.ctx.project_root.to_str().unwrap(),
+            ])
+            .current_dir(&f3.ctx.project_root)
+            .output()
+            .unwrap()
+    };
+
+    // Unchanged inputs/graph/pin + producer non-zero exit (7): chain aborts, consumer never starts.
+    let chain_fail = run_controlled_chain("exit 7");
+    assert_eq!(chain_fail.status.code(), Some(7));
+    assert!(
+        !consumer_sentinel.exists(),
+        "consumer must not start when external producer fails"
+    );
+
+    // Unchanged inputs/graph/pin + real producer timeout (exit 124): chain aborts, consumer never starts.
+    let chain_timeout = run_controlled_chain("timeout 0.05 sleep 1");
+    assert_eq!(chain_timeout.status.code(), Some(124));
+    assert!(
+        !consumer_sentinel.exists(),
+        "consumer must not start when external producer times out"
+    );
+
+    // Positive control on the same chain: producer exit 0 invokes sentinel and audit succeeds.
+    let chain_ok = run_controlled_chain("exit 0");
+    assert_success(&chain_ok);
+    assert!(
+        consumer_sentinel.exists(),
+        "positive control must prove the sentinel records consumer invocation"
+    );
+
+    // Guarantee (b): Independent Core consumption check. Even if an older graph remains on disk
+    // with its old pin, modifying a bound source input triggers Core source_inputs SHA-256 drift.
     f3.ctx.write_file(
         "crates/domain/Cargo.toml",
         "[package]\nname = \"domain\"\nversion = \"0.1.0\"\n[dependencies]\ninfra = { path = \"../infra\" }\n",
     );
-    let producer_status = Command::new("sh")
-        .args([
-            "-c",
-            "echo 'producer timeout / cargo metadata failed' >&2; exit 124",
-        ])
-        .current_dir(&f3.ctx.project_root)
-        .status()
-        .unwrap();
-    assert!(!producer_status.success());
-    // Leftover graph on disk still has old valid SHA, but Core detects source_inputs drift and blocks!
     let out_leftover = f3.ctx.run_harness_gate(&["audit"]);
     assert_failure(&out_leftover);
     assert!(
