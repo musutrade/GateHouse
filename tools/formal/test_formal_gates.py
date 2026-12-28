@@ -241,6 +241,266 @@ class FormalGatesUnitTests(unittest.TestCase):
         self.assertIn("theorem check_fraction_threshold_exact", replaced)
         self.assertIn("theorem ratio_within_total_exact (_a _b : Std.U64) : True := trivial", replaced)
 
+    def test_ci_mode_requires_independent_baseline(self) -> None:
+        rc = verify_k.main(["--ci", "--crate-dir", str(CRATE_DIR)])
+        self.assertEqual(rc, 2)
+        with mock.patch.dict(os.environ, {"CI": "true"}, clear=False):
+            rc_env = verify_k.main(["--crate-dir", str(CRATE_DIR)])
+            self.assertEqual(rc_env, 2)
+
+    def test_effective_lean_path_switch_and_reorder_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = self._copy_crate(Path(tmp) / "base")
+
+            # Case 1: candidate leaves SpecHelpers.lean untouched, but redirects [lean].helpers.
+            cand_helper_switch = self._copy_crate(Path(tmp) / "cand-helper-switch")
+            alt_helper = cand_helper_switch / "proofs" / "AltHelpers.lean"
+            alt_helper.write_text("-- alternate helper\n", encoding="utf-8")
+            cpath = cand_helper_switch / "proofs" / "formal-contract.toml"
+            cpath.write_text(
+                cpath.read_text(encoding="utf-8").replace(
+                    'helpers = ["proofs/SpecHelpers.lean"]',
+                    'helpers = ["proofs/AltHelpers.lean"]',
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            rep_helper = verify_k.audit_contract_against_baseline(cand_helper_switch, base)
+            self.assertFalse(rep_helper["passed"])
+            self.assertIn(
+                "effective [lean].helpers paths/order changed",
+                "\n".join(rep_helper["violations"]),
+            )
+
+            # Case 2: candidate redirects [lean].prelude while leaving Prelude.lean untouched.
+            cand_prelude_switch = self._copy_crate(Path(tmp) / "cand-prelude-switch")
+            alt_prelude = cand_prelude_switch / "proofs" / "AltPrelude.lean"
+            alt_prelude.write_text(
+                (cand_prelude_switch / "proofs" / "Prelude.lean").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            ppath = cand_prelude_switch / "proofs" / "formal-contract.toml"
+            ppath.write_text(
+                ppath.read_text(encoding="utf-8").replace(
+                    'prelude = "proofs/Prelude.lean"',
+                    'prelude = "proofs/AltPrelude.lean"',
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            rep_prelude = verify_k.audit_contract_against_baseline(cand_prelude_switch, base)
+            self.assertFalse(rep_prelude["passed"])
+            self.assertIn(
+                "effective [lean].prelude path changed",
+                "\n".join(rep_prelude["violations"]),
+            )
+
+            # Case 3: candidate reorders baseline specs.
+            cand_reorder = self._copy_crate(Path(tmp) / "cand-reorder")
+            rpath = cand_reorder / "proofs" / "formal-contract.toml"
+            rpath.write_text(
+                rpath.read_text(encoding="utf-8").replace(
+                    'specs = [\n  "proofs/ComparisonSpec.lean",\n  "proofs/VerdictSpec.lean",\n]',
+                    'specs = [\n  "proofs/VerdictSpec.lean",\n  "proofs/ComparisonSpec.lean",\n]',
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            rep_reorder = verify_k.audit_contract_against_baseline(cand_reorder, base)
+            self.assertFalse(rep_reorder["passed"])
+            self.assertIn(
+                "effective [lean].specs dropped or reordered",
+                "\n".join(rep_reorder["violations"]),
+            )
+
+    def test_approved_contract_dir_rejects_self_reference_and_accepts_independent_delta(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = self._copy_crate(Path(tmp) / "base")
+            cand = self._copy_crate(Path(tmp) / "cand")
+            cand_symlink = Path(tmp) / "cand-link"
+            cand_symlink.symlink_to(cand)
+
+            # Simulate an additive candidate PR relative to base.
+            bpath = base / "proofs" / "formal-contract.toml"
+            btext = bpath.read_text(encoding="utf-8")
+            marker = '[[theorems]]\nname = "decide_gate_verdict_exact"'
+            bpath.write_text(
+                btext[: btext.index(marker)]
+                + btext[btext.index("# -----------", btext.index(marker)) :].replace(
+                    '  "decide_gate_verdict_exact",\n', ""
+                ),
+                encoding="utf-8",
+            )
+
+            # Direct self-reference and symlink self-reference are rejected.
+            for bad_approved in (cand, cand_symlink):
+                rep_bad = verify_k.audit_contract_against_baseline(cand, base, bad_approved)
+                self.assertFalse(rep_bad["passed"])
+                self.assertTrue(rep_bad["pending_independent_approval"])
+                self.assertIn("self-approval forbidden", "\n".join(rep_bad["violations"]))
+
+                rc_verify = verify_k.main(
+                    [
+                        "--crate-dir",
+                        str(cand),
+                        "--baseline-dir",
+                        str(base),
+                        "--approved-contract-dir",
+                        str(bad_approved),
+                    ]
+                )
+                self.assertEqual(rc_verify, 2)
+
+                fake_tools = Path(tmp) / "tools"
+                fake_tools.mkdir(exist_ok=True)
+                fake_bin = Path(tmp) / "gateprobes-rust-lean"
+                fake_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                fake_bin.chmod(0o755)
+                with self.assertRaisesRegex(AssertionError, "approved contract directory must be independent"):
+                    strict_acc.main(
+                        [
+                            "--crate-dir",
+                            str(cand),
+                            "--baseline-dir",
+                            str(base),
+                            "--approved-contract-dir",
+                            str(bad_approved),
+                            "--tools-dir",
+                            str(fake_tools),
+                            "--plugin-bin",
+                            str(fake_bin),
+                        ]
+                    )
+
+            # Independent approved copy matching candidate clears pending_independent_approval.
+            approved = self._copy_crate(Path(tmp) / "approved-protected")
+            rep_ok = verify_k.audit_contract_against_baseline(cand, base, approved)
+            self.assertTrue(rep_ok["passed"], rep_ok)
+            self.assertTrue(rep_ok["approved_contract_matched"])
+            self.assertFalse(rep_ok["pending_independent_approval"])
+            self.assertEqual(rep_ok["added_theorems"], ["decide_gate_verdict_exact"])
+
+    def test_toolchain_manifest_resolves_rustup_proxy_nanoda_and_enforces_doctor_conflicts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tools_dir = root / "tools"
+            lean_bin_dir = tools_dir / "lean-4.36.0-linux" / "bin"
+            lean_bin_dir.mkdir(parents=True)
+            sysroot_bin = root / "sysroot" / "bin"
+            sysroot_bin.mkdir(parents=True)
+            proxy_bin = root / "cargo-bin"
+            proxy_bin.mkdir(parents=True)
+            hax_charon = tools_dir / "cache" / "hax" / "tools" / "charon" / "nightly-x"
+            hax_aeneas = tools_dir / "cache" / "hax" / "tools" / "aeneas" / "build-abc"
+            nightly_bin = tools_dir / "rustup" / "toolchains" / "nightly-2026-11-25-x86_64-unknown-linux-gnu" / "bin"
+            for d in (hax_charon, hax_aeneas, nightly_bin):
+                d.mkdir(parents=True)
+
+            def make_exe(path: Path, body: str) -> Path:
+                path.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8")
+                path.chmod(0o755)
+                return path
+
+            real_rustc = make_exe(
+                sysroot_bin / "rustc",
+                'if [ "$1" = "--print" ]; then echo "' + str(root / "sysroot") + '"; else echo "rustc 1.101.0 (abc 2026-12-22)"; echo "binary: rustc"; fi',
+            )
+            # Simulate rustup proxy: rustc is a symlink to rustup which dispatches by argv[0].
+            rustup_bin = make_exe(
+                proxy_bin / "rustup",
+                'base=$(basename "$0")\nif [ "$base" = "rustc" ]; then exec "' + str(real_rustc) + '" "$@"; else echo "rustup 1.29.4"; fi',
+            )
+            rustc_proxy = proxy_bin / "rustc"
+            rustc_proxy.symlink_to(rustup_bin)
+
+            cargo_hax = make_exe(
+                tools_dir / "cargo-hax",
+                'printf "hax \\nversion=0.5.1\\ncommit=deadbeef\\n"',
+            )
+            lean_exe = make_exe(lean_bin_dir / "lean", 'echo "Lean (version 4.36.0)"')
+            lake_exe = make_exe(lean_bin_dir / "lake", 'echo "Lake version 5.0.0"')
+            nanoda_exe = make_exe(lean_bin_dir / "nanoda_bin", 'echo "nanoda_bin 0.4.17"')
+            bwrap_exe = make_exe(proxy_bin / "bwrap", 'echo "bubblewrap 0.11.1"')
+            make_exe(hax_charon / "charon", 'echo "0.1.333 (cafebabe)"')
+            make_exe(hax_charon / "charon-driver", 'exit 0')
+            make_exe(hax_aeneas / "aeneas", 'echo "aeneas build-abc"')
+            make_exe(nightly_bin / "rustc", 'echo "rustc 1.102.0-nightly (123 2026-11-24)"')
+
+            doctor_json = {
+                "schema": "gateprobes-rust-lean-doctor/v1",
+                "mode": "critical",
+                "healthy": True,
+                "tools": [
+                    {"name": "rustc", "found": True, "path": str(rustc_proxy), "version": "rustc 1.101.0 (abc 2026-12-22)", "error": None},
+                    {"name": "cargo-hax", "found": True, "path": str(cargo_hax), "version": "hax version=0.5.1 commit=deadbeef", "error": None},
+                    {"name": "lean", "found": True, "path": str(lean_exe), "version": "Lean (version 4.36.0)", "error": None},
+                    {"name": "lake", "found": True, "path": str(lake_exe), "version": "Lake version 5.0.0", "error": None},
+                    {"name": "bwrap", "found": True, "path": str(bwrap_exe), "version": "bubblewrap 0.11.1", "error": None},
+                    {"name": "nanoda_bin", "found": True, "path": str(nanoda_exe), "version": "nanoda_bin 0.4.17", "error": None},
+                ],
+            }
+            plugin_bin = make_exe(
+                root / "gateprobes-rust-lean",
+                'if [ "$1" = "--version" ]; then echo "gateprobes-rust-lean 0.1.0"; else cat <<\'EOF\'\n'
+                + strict_acc.json.dumps(doctor_json)
+                + "\nEOF\nfi",
+            )
+
+            env = {"PATH": f"{proxy_bin}:/usr/bin:/bin"}
+            manifest = strict_acc.collect_toolchain_manifest(plugin_bin, tools_dir, base_env=env)
+            self.assertTrue(manifest["rustc"]["found"])
+            self.assertTrue(manifest["rustc"]["is_rustup_proxy"])
+            self.assertEqual(manifest["rustc"]["path"], str(real_rustc.resolve()))
+            self.assertEqual(manifest["rustc"]["version"], "rustc 1.101.0 (abc 2026-12-22)")
+            self.assertEqual(manifest["cargo_hax"]["version"], "hax version=0.5.1 commit=deadbeef")
+            self.assertTrue(manifest["nanoda_bin"]["found"])
+            self.assertEqual(manifest["nanoda_bin"]["version"], "nanoda_bin 0.4.17")
+            self.assertEqual(len(manifest["extraction_backends"]["charon"]), 1)
+            self.assertEqual(len(manifest["extraction_backends"]["aeneas"]), 1)
+            self.assertEqual(len(manifest["extraction_backends"]["nightly_rustc"]), 1)
+
+            audit_ok = strict_acc.verify_toolchain_manifest(manifest)
+            self.assertTrue(audit_ok["passed"], audit_ok)
+
+            # Conflict 1: rustc resolved to rustup binary/version fails closed.
+            bad_rustup = strict_acc.json.loads(strict_acc.json.dumps(manifest))
+            bad_rustup["rustc"]["path"] = str(rustup_bin)
+            bad_rustup["rustc"]["version"] = "rustup 1.29.4"
+            res_rustup = strict_acc.verify_toolchain_manifest(bad_rustup)
+            self.assertFalse(res_rustup["passed"])
+            self.assertIn("rustup proxy", "\n".join(res_rustup["violations"]))
+
+            # Conflict 2: missing nanoda_bin or truncated cargo_hax fails closed.
+            bad_nanoda = strict_acc.json.loads(strict_acc.json.dumps(manifest))
+            bad_nanoda["nanoda_bin"]["found"] = False
+            bad_nanoda["cargo_hax"]["version"] = "hax"
+            res_nanoda = strict_acc.verify_toolchain_manifest(bad_nanoda)
+            self.assertFalse(res_nanoda["passed"])
+            joined = "\n".join(res_nanoda["violations"])
+            self.assertIn("nanoda_bin", joined)
+            self.assertIn("cargo_hax version is incomplete", joined)
+
+            # Conflict 3: unhealthy doctor or version mismatch fails closed.
+            bad_doc = strict_acc.json.loads(strict_acc.json.dumps(manifest))
+            bad_doc["doctor_critical"]["healthy"] = False
+            res_doc = strict_acc.verify_toolchain_manifest(bad_doc)
+            self.assertFalse(res_doc["passed"])
+            self.assertIn("healthy=true", "\n".join(res_doc["violations"]))
+
+            bad_ver = strict_acc.json.loads(strict_acc.json.dumps(manifest))
+            bad_ver["doctor_critical"]["tools"][2]["version"] = "Lean (version 4.99.0)"
+            res_ver = strict_acc.verify_toolchain_manifest(bad_ver)
+            self.assertFalse(res_ver["passed"])
+            self.assertIn("tool version conflict for lean", "\n".join(res_ver["violations"]))
+
+            # Conflict 4: expected manifest sha256 mismatch fails closed.
+            res_pin = strict_acc.verify_toolchain_manifest(
+                manifest,
+                expected_manifest={"tools": {"lean": {"sha256": "0" * 64}}},
+            )
+            self.assertFalse(res_pin["passed"])
+            self.assertIn("trusted sha256 mismatch for lean", "\n".join(res_pin["violations"]))
+
 
 if __name__ == "__main__":
     unittest.main()

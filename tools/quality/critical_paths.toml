@@ -118,7 +118,7 @@ path = "src/verify/tests.rs"
 symbol = "non_zero_step_retains_exit_detail_and_log"
 start = 302
 end = 319
-sha256 = "d8b971cb709b21543ef0569e8aab069ee7468db8cfed324e94e5c43a6afb09bd"
+sha256 = "02e01146c118148625d97af3d6f07d6ed5b7ff8545f8246802b86553bd73cbd6"
 
 [[paths.probes]]
 line = 558
@@ -149,7 +149,7 @@ path = "src/verify/tests.rs"
 symbol = "service_failure_does_not_skip_unrelated_steps"
 start = 45
 end = 88
-sha256 = "d8b971cb709b21543ef0569e8aab069ee7468db8cfed324e94e5c43a6afb09bd"
+sha256 = "02e01146c118148625d97af3d6f07d6ed5b7ff8545f8246802b86553bd73cbd6"
 
 [[paths.probes]]
 line = 103
@@ -171,21 +171,21 @@ assertions = ["assert!(!report.passed);", "step.label == \"secret scan\" && !ste
 [paths.source]
 path = "src/verify/mod.rs"
 symbol = "run_selected"
-start = 318
-end = 462
-sha256 = "9d4e1ddbe675b153263aa35dd797cf217a4d4375dde9f92079c9c0316783571f"
+start = 321
+end = 466
+sha256 = "5c1846fe276abd4477a9d5de9b0f659c9051e3b4be5e940424c097955edeb9cb"
 
 [paths.test_source]
 path = "src/verify/tests.rs"
 symbol = "gate_failure_writes_compatible_report"
 start = 553
 end = 575
-sha256 = "d8b971cb709b21543ef0569e8aab069ee7468db8cfed324e94e5c43a6afb09bd"
+sha256 = "02e01146c118148625d97af3d6f07d6ed5b7ff8545f8246802b86553bd73cbd6"
 
 [[paths.probes]]
-line = 444
+line = 448
 column = 5
-text = "publish_report(&report, &invocation_project, project, &mut progress)?;"
+text = "publish_report(&mut report, &invocation_project, project, &mut progress)?;"
 
 [[paths]]
 id = "config.invalid"
@@ -242,7 +242,7 @@ path = "src/verify/tests.rs"
 symbol = "parser_failure_marks_step_failed"
 start = 348
 end = 381
-sha256 = "d8b971cb709b21543ef0569e8aab069ee7468db8cfed324e94e5c43a6afb09bd"
+sha256 = "02e01146c118148625d97af3d6f07d6ed5b7ff8545f8246802b86553bd73cbd6"
 
 [[paths.probes]]
 line = 485
@@ -264,19 +264,19 @@ assertions = ["assert!(matches!(error, VerifyError::Report { .. }));"]
 [paths.source]
 path = "src/verify/report.rs"
 symbol = "write_report_file"
-start = 1343
-end = 1353
-sha256 = "e4abc59266e532360b1d3b612cfd5e500b20bc273b64d59f3afc9770d23c12f9"
+start = 1364
+end = 1374
+sha256 = "590fd88d060e3474cfad3483574505cf6eb0cf31ff03bd16939d3fd8abffa852"
 
 [paths.test_source]
 path = "src/verify/tests.rs"
 symbol = "report_write_failure_returns_error"
 start = 605
 end = 614
-sha256 = "d8b971cb709b21543ef0569e8aab069ee7468db8cfed324e94e5c43a6afb09bd"
+sha256 = "02e01146c118148625d97af3d6f07d6ed5b7ff8545f8246802b86553bd73cbd6"
 
 [[paths.probes]]
-line = 1344
+line = 1365
 column = 5
 text = "report_target(project, relative)?;"
 
@@ -295,19 +295,19 @@ assertions = ["assert!(verify_manifest(&invocation_project).is_err());"]
 [paths.source]
 path = "src/verify/report.rs"
 symbol = "verify_manifest_without_result_at"
-start = 2003
-end = 2092
-sha256 = "e4abc59266e532360b1d3b612cfd5e500b20bc273b64d59f3afc9770d23c12f9"
+start = 2027
+end = 2116
+sha256 = "590fd88d060e3474cfad3483574505cf6eb0cf31ff03bd16939d3fd8abffa852"
 
 [paths.test_source]
 path = "src/verify/report.rs"
 symbol = "manifest_records_digests_and_detects_tampering"
-start = 3264
-end = 3336
-sha256 = "e4abc59266e532360b1d3b612cfd5e500b20bc273b64d59f3afc9770d23c12f9"
+start = 3289
+end = 3361
+sha256 = "590fd88d060e3474cfad3483574505cf6eb0cf31ff03bd16939d3fd8abffa852"
 
 [[paths.probes]]
-line = 2088
+line = 2112
 column = 13
 text = "bail!(\"artifact digest or size changed: {}\", artifact.path);"
 
@@ -326,9 +326,9 @@ assertions = ["assert_eq!(output.status.code(), Some(1), \"{payload}\");", "asse
 [paths.source]
 path = "src/verify/parser.rs"
 symbol = "count_json_results"
-start = 324
-end = 354
-sha256 = "d69be585b1d9d870f16d5ed78d037956218da58fd9cb2074a4779332cfea1d65"
+start = 335
+end = 365
+sha256 = "5c8b9cf04cb7390b6347604d52f53d7d7d6f46444cf87aa066f283415252a478"
 
 [paths.test_source]
 path = "tests/critical_paths_test.rs"
@@ -338,7 +338,7 @@ end = 92
 sha256 = "9969ff4f735d5a1fb65bf699fc6854ab436c2cf9a25756465f679f9342a9da4e"
 
 [[paths.probes]]
-line = 337
+line = 348
 column = 13
 text = "\"JSON test results contain no supported result array\""
 

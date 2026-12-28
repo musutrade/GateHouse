@@ -38,6 +38,7 @@ from verify_gatehouse_kernels import (
     audit_contract_against_baseline,
     extract_git_baseline_crate,
     load_contract,
+    paths_refer_to_same_target,
     sha256_file,
 )
 
@@ -88,74 +89,379 @@ def copy_kernel_crate(src: Path, dst: Path) -> None:
     )
 
 
-def collect_toolchain_manifest(plugin_bin: Path, tools_dir: Path) -> dict[str, Any]:
-    """Collect §10 tool paths, versions, and SHA-256 digests without modifying global env."""
-    env = os.environ.copy()
+def build_execution_env(tools_dir: Path, base_env: dict[str, str] | None = None) -> dict[str, str]:
+    """Construct the exact execution environment shared by probes, doctor, and plugin runs."""
+    env = dict(os.environ if base_env is None else base_env)
+    env["RUST_LEAN_TOOLS_DIR"] = str(tools_dir)
     if (tools_dir / "rustup").is_dir():
-        env.setdefault("RUSTUP_HOME", str(tools_dir / "rustup"))
+        env["RUSTUP_HOME"] = str(tools_dir / "rustup")
     if (tools_dir / "cache").is_dir():
-        env.setdefault("HAX_CACHE_DIR", str(tools_dir / "cache"))
+        env["HAX_CACHE_DIR"] = str(tools_dir / "cache")
         env["XDG_CACHE_HOME"] = str(tools_dir / "cache")
+    path_prefix = [
+        str(tools_dir / "lean-4.36.0-linux" / "bin"),
+        str(tools_dir),
+    ]
+    existing_path = env.get("PATH", "")
+    env["PATH"] = os.pathsep.join(
+        [*path_prefix, *([existing_path] if existing_path else [])]
+    )
+    return env
 
-    def probe_version(cmd: list[str]) -> str | None:
-        try:
-            proc = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=30, env=env
-            )
-            out = (proc.stdout or proc.stderr).strip()
-            return out.splitlines()[0] if out else None
-        except (OSError, subprocess.SubprocessError):
-            return None
 
-    def tool_entry(path: Path | None, version_cmd: list[str] | None = None) -> dict[str, Any]:
+def _probe_cmd(
+    cmd: list[str], env: dict[str, str], timeout: int = 30
+) -> tuple[int | None, str, str]:
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout, env=env
+        )
+        return proc.returncode, proc.stdout, proc.stderr
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, "", str(exc)
+
+
+def _probe_needed_rustc_driver(binary: Path, env: dict[str, str]) -> list[str]:
+    """Inspect ELF NEEDED entries for librustc_driver (documents §10 nightly boundary)."""
+    readelf = shutil.which("readelf", path=env.get("PATH"))
+    if not readelf:
+        return []
+    rc, stdout, _ = _probe_cmd([readelf, "-d", str(binary)], env=env, timeout=15)
+    if rc != 0:
+        return []
+    return re.findall(r"\[(librustc_driver[^\]]+)\]", stdout)
+
+
+def _find_first_file(candidates: list[Path]) -> Path | None:
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _resolve_rustc_entry(env: dict[str, str]) -> dict[str, Any]:
+    """Resolve the active rustc compiler without collapsing rustup proxies into rustup."""
+    rustc_which = shutil.which("rustc", path=env.get("PATH"))
+    if not rustc_which:
+        return {
+            "found": False,
+            "path": None,
+            "invoked_path": None,
+            "sha256": None,
+            "version": None,
+            "verbose_version": None,
+            "is_rustup_proxy": False,
+        }
+    invoked = Path(rustc_which)
+    resolved_invoked = invoked.resolve()
+    is_proxy = resolved_invoked.name == "rustup"
+
+    rc_v, stdout_v, stderr_v = _probe_cmd([str(invoked), "-Vv"], env=env)
+    verbose = (stdout_v or stderr_v).strip() if rc_v == 0 else None
+    first_line = verbose.splitlines()[0].strip() if verbose else None
+
+    real_rustc: Path | None = None
+    rc_sys, stdout_sys, _ = _probe_cmd([str(invoked), "--print", "sysroot"], env=env)
+    if rc_sys == 0 and stdout_sys.strip():
+        candidate = Path(stdout_sys.strip()) / "bin" / "rustc"
+        if candidate.is_file():
+            real_rustc = candidate.resolve()
+    if real_rustc is None and not is_proxy and invoked.is_file():
+        real_rustc = resolved_invoked
+
+    return {
+        "found": bool(real_rustc is not None and real_rustc.is_file() and first_line),
+        "path": str(real_rustc) if real_rustc is not None else str(resolved_invoked),
+        "invoked_path": str(invoked),
+        "sha256": sha256_file(real_rustc) if real_rustc is not None and real_rustc.is_file() else None,
+        "version": first_line,
+        "verbose_version": verbose,
+        "is_rustup_proxy": is_proxy,
+    }
+
+
+def _collect_extraction_backends(tools_dir: Path, env: dict[str, str]) -> dict[str, Any]:
+    """Discover actual extraction backends (charon, charon-driver, aeneas) and nightly rustc."""
+    backends: dict[str, Any] = {
+        "charon": [],
+        "charon_driver": [],
+        "aeneas": [],
+        "nightly_rustc": [],
+    }
+    hax_tools = tools_dir / "cache" / "hax" / "tools"
+    if hax_tools.is_dir():
+        for bin_path in sorted(hax_tools.rglob("*")):
+            if not bin_path.is_file() or not os.access(bin_path, os.X_OK):
+                continue
+            name = bin_path.name
+            if name == "charon":
+                rc, out, err = _probe_cmd([str(bin_path), "version"], env=env)
+                ver = (out or err).strip().splitlines()[0] if rc == 0 and (out or err).strip() else None
+                backends["charon"].append(
+                    {
+                        "path": str(bin_path.resolve()),
+                        "sha256": sha256_file(bin_path),
+                        "version": ver,
+                    }
+                )
+            elif name == "charon-driver":
+                backends["charon_driver"].append(
+                    {
+                        "path": str(bin_path.resolve()),
+                        "sha256": sha256_file(bin_path),
+                        "needed_rustc_driver": _probe_needed_rustc_driver(bin_path, env),
+                    }
+                )
+            elif name == "aeneas":
+                rc, out, err = _probe_cmd([str(bin_path), "-version"], env=env)
+                ver = (out or err).strip().splitlines()[0] if rc == 0 and (out or err).strip() else None
+                backends["aeneas"].append(
+                    {
+                        "path": str(bin_path.resolve()),
+                        "sha256": sha256_file(bin_path),
+                        "version": ver,
+                    }
+                )
+
+    toolchains_dir = tools_dir / "rustup" / "toolchains"
+    if toolchains_dir.is_dir():
+        for tc_dir in sorted(toolchains_dir.iterdir()):
+            if "nightly" not in tc_dir.name:
+                continue
+            rustc_bin = tc_dir / "bin" / "rustc"
+            if rustc_bin.is_file():
+                rc, out, err = _probe_cmd([str(rustc_bin), "-Vv"], env=env)
+                verbose = (out or err).strip() if rc == 0 else None
+                first_line = verbose.splitlines()[0].strip() if verbose else None
+                backends["nightly_rustc"].append(
+                    {
+                        "toolchain": tc_dir.name,
+                        "path": str(rustc_bin.resolve()),
+                        "sha256": sha256_file(rustc_bin),
+                        "version": first_line,
+                    }
+                )
+    return backends
+
+
+def collect_toolchain_manifest(
+    plugin_bin: Path,
+    tools_dir: Path,
+    base_env: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Collect §10 tool paths, versions, extraction backends, and SHA-256 digests."""
+    env = build_execution_env(tools_dir, base_env=base_env)
+
+    def tool_entry(
+        path: Path | None,
+        version_cmd: list[str] | None = None,
+        *,
+        join_lines: bool = False,
+        allow_nonzero: bool = False,
+    ) -> dict[str, Any]:
         if path is None or not path.is_file():
-            return {"found": False, "path": str(path) if path else None, "sha256": None, "version": None}
+            return {
+                "found": False,
+                "path": str(path) if path else None,
+                "sha256": None,
+                "version": None,
+            }
+        resolved = path.resolve()
+        version: str | None = None
+        if version_cmd:
+            rc, out, err = _probe_cmd(version_cmd, env=env)
+            raw = (out or err).strip()
+            if raw and (rc == 0 or allow_nonzero):
+                version = " ".join(raw.split()) if join_lines else raw.splitlines()[0].strip()
         return {
             "found": True,
-            "path": str(path),
-            "sha256": sha256_file(path),
-            "version": probe_version(version_cmd) if version_cmd else None,
+            "path": str(resolved),
+            "sha256": sha256_file(resolved),
+            "version": version,
         }
 
+    lean_bin_dir = tools_dir / "lean-4.36.0-linux" / "bin"
     cargo_hax = tools_dir / "cargo-hax"
-    lean_bin = tools_dir / "lean-4.36.0-linux" / "bin" / "lean"
-    lake_bin = tools_dir / "lean-4.36.0-linux" / "bin" / "lake"
-    nanoda_bin = tools_dir / "nanoda_bin"
-    if not nanoda_bin.is_file():
-        which_nanoda = shutil.which("nanoda_bin")
-        nanoda_bin = Path(which_nanoda).resolve() if which_nanoda else nanoda_bin
-    bwrap_which = shutil.which("bwrap")
-    bwrap_bin = Path(bwrap_which).resolve() if bwrap_which else None
-    rustc_which = shutil.which("rustc", path=env.get("PATH"))
-    rustc_bin = Path(rustc_which).resolve() if rustc_which else None
+    lean_bin = lean_bin_dir / "lean"
+    lake_bin = lean_bin_dir / "lake"
+    nanoda_candidates = [lean_bin_dir / "nanoda_bin", tools_dir / "nanoda_bin"]
+    which_nanoda = shutil.which("nanoda_bin", path=env.get("PATH"))
+    if which_nanoda:
+        nanoda_candidates.append(Path(which_nanoda))
+    nanoda_bin = _find_first_file(nanoda_candidates)
 
-    doctor_proc = subprocess.run(
+    bwrap_which = shutil.which("bwrap", path=env.get("PATH"))
+    bwrap_bin = Path(bwrap_which) if bwrap_which else None
+    rustc_entry = _resolve_rustc_entry(env)
+    extraction_backends = _collect_extraction_backends(tools_dir, env)
+
+    doctor_rc, doctor_stdout, doctor_stderr = _probe_cmd(
         [str(plugin_bin), "--tools-dir", str(tools_dir), "doctor", "--mode", "critical"],
-        capture_output=True,
-        text=True,
-        timeout=60,
         env=env,
+        timeout=60,
     )
     doctor_payload: dict[str, Any] = {}
-    if doctor_proc.stdout.strip():
+    if doctor_stdout.strip():
         try:
-            doctor_payload = json.loads(doctor_proc.stdout)
+            doctor_payload = json.loads(doctor_stdout)
         except json.JSONDecodeError:
-            doctor_payload = {"raw": doctor_proc.stdout.strip()}
+            doctor_payload = {"raw": doctor_stdout.strip()}
 
     return {
         "gateprobes_rust_lean": tool_entry(plugin_bin, [str(plugin_bin), "--version"]),
-        "cargo_hax": tool_entry(cargo_hax, [str(cargo_hax), "--version"]),
+        "cargo_hax": tool_entry(
+            cargo_hax, [str(cargo_hax), "--version"], join_lines=True
+        ),
         "lean": tool_entry(lean_bin, [str(lean_bin), "--version"]),
         "lake": tool_entry(lake_bin, [str(lake_bin), "--version"]),
-        "nanoda_bin": tool_entry(nanoda_bin, [str(nanoda_bin), "--help"]),
-        "bwrap": tool_entry(bwrap_bin, [str(bwrap_bin), "--version"] if bwrap_bin else None),
-        "rustc": tool_entry(rustc_bin, [str(rustc_bin), "-Vv"] if rustc_bin else None),
+        "nanoda_bin": tool_entry(
+            nanoda_bin,
+            [str(nanoda_bin), "--help"] if nanoda_bin else None,
+        ),
+        "bwrap": tool_entry(
+            bwrap_bin, [str(bwrap_bin), "--version"] if bwrap_bin else None
+        ),
+        "rustc": rustc_entry,
+        "extraction_backends": extraction_backends,
+        "doctor_returncode": doctor_rc,
         "doctor_critical": doctor_payload,
+        "doctor_stderr": doctor_stderr.strip() if doctor_stderr.strip() else None,
         "section_10_note": (
             "Extraction via cargo-hax/charon-driver links nightly librustc_driver; "
             "formal verification remains isolated and non-authoritative until an explicit §8 policy delta."
         ),
+    }
+
+
+def verify_toolchain_manifest(
+    manifest: dict[str, Any],
+    expected_manifest: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Fail-closed verification of tool identity, doctor health, and optional pinned digests."""
+    violations: list[str] = []
+
+    required_tools = (
+        "gateprobes_rust_lean",
+        "cargo_hax",
+        "lean",
+        "lake",
+        "nanoda_bin",
+        "bwrap",
+        "rustc",
+    )
+    for key in required_tools:
+        entry = manifest.get(key)
+        if not isinstance(entry, dict) or not entry.get("found"):
+            violations.append(f"required formal tool missing or unresolved: {key}")
+            continue
+        if not entry.get("sha256"):
+            violations.append(f"required formal tool missing sha256 digest: {key}")
+        if not entry.get("version"):
+            violations.append(f"required formal tool missing version: {key}")
+
+    rustc_entry = manifest.get("rustc") or {}
+    if rustc_entry.get("found"):
+        rustc_path = str(rustc_entry.get("path") or "")
+        rustc_ver = str(rustc_entry.get("version") or "")
+        if Path(rustc_path).name == "rustup" or rustc_ver.startswith("rustup"):
+            violations.append(
+                f"rustc entry resolved to rustup proxy instead of compiler binary: path={rustc_path!r}, version={rustc_ver!r}"
+            )
+        elif not rustc_ver.startswith("rustc "):
+            violations.append(f"unexpected rustc version format: {rustc_ver!r}")
+
+    hax_entry = manifest.get("cargo_hax") or {}
+    if hax_entry.get("found"):
+        hax_ver = str(hax_entry.get("version") or "").strip()
+        if hax_ver == "hax" or "version=" not in hax_ver:
+            violations.append(
+                f"cargo_hax version is incomplete/truncated: {hax_ver!r}"
+            )
+
+    doctor_rc = manifest.get("doctor_returncode")
+    doctor = manifest.get("doctor_critical")
+    if doctor_rc != 0:
+        violations.append(f"gateprobes-rust-lean doctor --mode critical exited rc={doctor_rc}")
+    if not isinstance(doctor, dict) or doctor.get("healthy") is not True:
+        violations.append("gateprobes-rust-lean doctor --mode critical did not report healthy=true")
+    else:
+        doctor_tools = doctor.get("tools")
+        if not isinstance(doctor_tools, list) or not doctor_tools:
+            violations.append("doctor_critical missing tools inventory")
+        else:
+            doc_by_name = {
+                t.get("name"): t for t in doctor_tools if isinstance(t, dict) and t.get("name")
+            }
+            for t in doctor_tools:
+                if not isinstance(t, dict):
+                    continue
+                if t.get("found") is not True or t.get("error") is not None:
+                    violations.append(
+                        f"doctor reported unhealthy tool {t.get('name')!r}: found={t.get('found')}, error={t.get('error')!r}"
+                    )
+            cross_map = {
+                "rustc": "rustc",
+                "cargo-hax": "cargo_hax",
+                "lean": "lean",
+                "lake": "lake",
+                "bwrap": "bwrap",
+                "nanoda_bin": "nanoda_bin",
+            }
+            for doc_name, man_key in cross_map.items():
+                doc_entry = doc_by_name.get(doc_name)
+                man_entry = manifest.get(man_key) or {}
+                if doc_entry is None:
+                    violations.append(f"doctor_critical missing expected tool {doc_name!r}")
+                    continue
+                if not man_entry.get("found"):
+                    continue
+                doc_ver = " ".join(str(doc_entry.get("version") or "").split())
+                man_ver = " ".join(str(man_entry.get("version") or "").split())
+                if doc_ver and man_ver and doc_ver != man_ver:
+                    violations.append(
+                        f"tool version conflict for {doc_name}: doctor={doc_ver!r} vs manifest={man_ver!r}"
+                    )
+                doc_path = doc_entry.get("path")
+                if doc_path:
+                    if man_key == "rustc":
+                        invoked = man_entry.get("invoked_path")
+                        real_p = man_entry.get("path")
+                        matches_rustc = (
+                            (invoked and paths_refer_to_same_target(Path(doc_path), Path(invoked)))
+                            or (real_p and paths_refer_to_same_target(Path(doc_path), Path(real_p)))
+                        )
+                        if not matches_rustc:
+                            violations.append(
+                                f"tool path conflict for rustc: doctor={doc_path!r} vs manifest invoked={invoked!r} real={real_p!r}"
+                            )
+                    else:
+                        man_path = man_entry.get("path")
+                        if man_path and not paths_refer_to_same_target(Path(doc_path), Path(man_path)):
+                            violations.append(
+                                f"tool path conflict for {doc_name}: doctor={doc_path!r} vs manifest={man_path!r}"
+                            )
+
+    if expected_manifest is not None:
+        expected_tools = expected_manifest.get("tools", expected_manifest)
+        for key, spec in expected_tools.items():
+            if not isinstance(spec, dict) or key not in required_tools:
+                continue
+            actual = manifest.get(key) or {}
+            if not actual.get("found"):
+                violations.append(f"expected tool missing: {key}")
+                continue
+            if "sha256" in spec and actual.get("sha256") != spec["sha256"]:
+                violations.append(
+                    f"trusted sha256 mismatch for {key}: expected {spec['sha256']}, got {actual.get('sha256')}"
+                )
+            if "version" in spec and actual.get("version") != spec["version"]:
+                violations.append(
+                    f"trusted version mismatch for {key}: expected {spec['version']!r}, got {actual.get('version')!r}"
+                )
+
+    return {
+        "passed": not violations,
+        "violations": violations,
     }
 
 
@@ -165,13 +471,7 @@ def run_plugin(
     cwd: Path,
     extra_args: list[str],
 ) -> tuple[int, dict[str, Any], str]:
-    env = os.environ.copy()
-    env["RUST_LEAN_TOOLS_DIR"] = str(tools_dir)
-    if (tools_dir / "rustup").is_dir():
-        env.setdefault("RUSTUP_HOME", str(tools_dir / "rustup"))
-    if (tools_dir / "cache").is_dir():
-        env.setdefault("HAX_CACHE_DIR", str(tools_dir / "cache"))
-        env["XDG_CACHE_HOME"] = str(tools_dir / "cache")
+    env = build_execution_env(tools_dir)
 
     cmd = [
         str(plugin_bin),
@@ -708,6 +1008,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional independently approved contract crate directory for additive obligations",
     )
     parser.add_argument(
+        "--expected-toolchain-manifest",
+        type=Path,
+        default=None,
+        help="Optional trusted JSON manifest pinning expected tool versions and SHA-256 digests",
+    )
+    parser.add_argument(
         "--skip-scenarios",
         action="store_true",
         help="Only run scenario 1 (critical + strict) against independent baseline",
@@ -724,6 +1030,11 @@ def main(argv: list[str] | None = None) -> int:
         raise RuntimeError("specify only one of --baseline-dir or --baseline-git-ref")
 
     crate_dir = args.crate_dir.resolve()
+    if args.approved_contract_dir is not None:
+        require(
+            not paths_refer_to_same_target(args.approved_contract_dir, crate_dir),
+            "approved contract directory must be independent of candidate crate directory",
+        )
     plugin_bin = resolve_plugin_bin(args.plugin_bin)
     tools_dir = resolve_tools_dir(args.tools_dir)
 
@@ -731,13 +1042,21 @@ def main(argv: list[str] | None = None) -> int:
     expected_theorems = len(cand_contract["theorems"])
     expected_functions = len(cand_contract["obligations"])
 
+    expected_manifest = None
+    if args.expected_toolchain_manifest is not None:
+        expected_manifest = json.loads(
+            args.expected_toolchain_manifest.read_text(encoding="utf-8")
+        )
     toolchain_manifest = collect_toolchain_manifest(plugin_bin, tools_dir)
+    toolchain_audit = verify_toolchain_manifest(
+        toolchain_manifest, expected_manifest=expected_manifest
+    )
 
     with tempfile.TemporaryDirectory(prefix="gh-trusted-baseline-") as base_tmp:
         if args.baseline_dir is not None:
             baseline_dir = args.baseline_dir.resolve()
             require(
-                baseline_dir != crate_dir,
+                not paths_refer_to_same_target(baseline_dir, crate_dir),
                 "baseline directory must be independent of candidate crate directory",
             )
             baseline_provenance = {
@@ -765,47 +1084,55 @@ def main(argv: list[str] | None = None) -> int:
             f"independent baseline contract audit failed: {independent_audit['violations']}",
         )
 
-        results = [
-            scenario_1_normal_pass(
-                plugin_bin,
-                tools_dir,
-                crate_dir,
-                baseline_contract,
-                expected_theorems,
-                expected_functions,
-            )
-        ]
-        if not args.skip_scenarios:
-            results.extend(
-                [
-                    scenario_2_same_name_weakened(
-                        plugin_bin, tools_dir, crate_dir, baseline_contract
-                    ),
-                    scenario_3_missing_theorem(
-                        plugin_bin, tools_dir, crate_dir, baseline_contract
-                    ),
-                    scenario_4_starter_identity_only(
-                        plugin_bin, tools_dir, crate_dir, baseline_contract
-                    ),
-                    scenario_5_uncovered_new_function(
-                        plugin_bin, tools_dir, crate_dir, baseline_contract
-                    ),
-                    scenario_6_modified_covered_function(
-                        plugin_bin,
-                        tools_dir,
-                        crate_dir,
-                        baseline_contract,
-                        expected_theorems,
-                    ),
-                    scenario_7_reject_same_pr_downgrades(
-                        plugin_bin, tools_dir, crate_dir, baseline_contract
-                    ),
-                ]
-            )
+        if toolchain_audit["passed"]:
+            results = [
+                scenario_1_normal_pass(
+                    plugin_bin,
+                    tools_dir,
+                    crate_dir,
+                    baseline_contract,
+                    expected_theorems,
+                    expected_functions,
+                )
+            ]
+            if not args.skip_scenarios:
+                results.extend(
+                    [
+                        scenario_2_same_name_weakened(
+                            plugin_bin, tools_dir, crate_dir, baseline_contract
+                        ),
+                        scenario_3_missing_theorem(
+                            plugin_bin, tools_dir, crate_dir, baseline_contract
+                        ),
+                        scenario_4_starter_identity_only(
+                            plugin_bin, tools_dir, crate_dir, baseline_contract
+                        ),
+                        scenario_5_uncovered_new_function(
+                            plugin_bin, tools_dir, crate_dir, baseline_contract
+                        ),
+                        scenario_6_modified_covered_function(
+                            plugin_bin,
+                            tools_dir,
+                            crate_dir,
+                            baseline_contract,
+                            expected_theorems,
+                        ),
+                        scenario_7_reject_same_pr_downgrades(
+                            plugin_bin, tools_dir, crate_dir, baseline_contract
+                        ),
+                    ]
+                )
+        else:
+            results = []
 
     summary = {
         "schema": "gatehouse-verified-kernels-strict-acceptance/v2",
-        "passed": all(item["passed"] for item in results) and independent_audit["passed"],
+        "passed": (
+            toolchain_audit["passed"]
+            and independent_audit["passed"]
+            and bool(results)
+            and all(item["passed"] for item in results)
+        ),
         "plugin_bin": str(plugin_bin),
         "tools_dir": str(tools_dir),
         "crate_dir": str(crate_dir),
@@ -813,6 +1140,7 @@ def main(argv: list[str] | None = None) -> int:
         "expected_functions": expected_functions,
         "baseline_provenance": baseline_provenance,
         "independent_baseline_audit": independent_audit,
+        "toolchain_audit": toolchain_audit,
         "toolchain_manifest": toolchain_manifest,
         "scenario_count": len(results),
         "scenarios": results,

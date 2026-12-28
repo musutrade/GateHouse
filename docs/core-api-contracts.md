@@ -136,11 +136,14 @@ leaving complete, verifiable invocation evidence intact, as can the later
 quality publication and legacy mirroring stages. A completed evidence document
 is therefore not proof that the entire publication call succeeded.
 
-`Ok(())` from `write` is not itself a PASS decision: when the verification already
-failed, an incomplete evidence assessment can be recorded without returning a
-second error. Callers and consumers must retain the report outcome and evidence
-completion state. Likewise `VerificationReport` serialization alone does not
-perform filesystem evidence finalization.
+`Ok(PublicationOutcome)` from `write` is not itself a PASS decision: when the
+verification already failed, an incomplete evidence assessment can be recorded
+(`evidence_complete = false`, `status = "FAIL"`) without returning a second
+error. Callers and consumers (including `publish_report` and compatibility JSON
+serialization) must retain the finalized report outcome and `evidence_complete`
+state rather than assuming completion or recomputing completeness from step
+metadata alone. Likewise `VerificationReport` serialization before publication
+does not perform filesystem evidence finalization.
 
 Output paths must be report-relative. Runtime checks reject traversal and
 pre-existing symlink escapes, including when callers bypass configuration

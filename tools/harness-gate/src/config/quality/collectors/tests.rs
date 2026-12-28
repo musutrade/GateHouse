@@ -909,6 +909,14 @@ impl Fixture {
     }
 }
 
+#[cfg(unix)]
+pub(crate) fn late_cancel_workflow_project() -> (TempDir, crate::project::Project) {
+    let fixture = Fixture::workflow("cancel-parent", true, false);
+    let project =
+        crate::project::Project::discover(Some(fixture.dir.path().to_path_buf()), None).unwrap();
+    (fixture.dir, project)
+}
+
 fn direct_equivalent(quality: &Value, root: &Path) {
     use clap::Parser;
     #[derive(Parser)]

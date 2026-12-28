@@ -231,11 +231,21 @@ struct MachineArtifactEvidence {
     sha256: Option<String>,
 }
 
+#[derive(Debug, Clone)]
+pub(super) struct PublicationOutcome {
+    pub status: &'static str,
+    pub evidence_complete: bool,
+    pub machine_result: serde_json::Value,
+}
+
 impl Serialize for VerificationReport {
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
+        if let Some(published) = &self.published_machine_result {
+            return published.serialize(serializer);
+        }
         machine_result(self).serialize(serializer)
     }
 }
@@ -765,7 +775,7 @@ pub(crate) fn dashboard_document(machine: &serde_json::Value, dashboard: &str) -
 
 /// Report output boundary. The verifier produces a report model; this module
 /// owns local serialization and two-phase evidence publication.
-pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<&'static str> {
+pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<PublicationOutcome> {
     let mut generated = BTreeMap::new();
     if let Some(quality) = &report.quality {
         if !quality.project_report.is_null() {
@@ -780,7 +790,7 @@ pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<&'
     // Publish an explicitly incomplete machine result before staging or
     // finalizing presentations. Only closed-set validation may replace it.
     if let Err(error) = write_preliminary_machine_result(report, project, &mut generated) {
-        return finish_incomplete_report(report, project, vec![error]).map(|()| "FAIL");
+        return finish_incomplete_report(report, project, vec![error]);
     }
 
     let disk_bytes = redact_invocation_files_with_generated(project, &generated)?;
@@ -790,42 +800,49 @@ pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<&'
         stage_report_presentations(report, project, &candidate_verdict, disk_bytes);
     if !render_failures.is_empty() {
         publish_failure_fallback_presentations(report, project, &staged);
-        return finish_incomplete_report(report, project, render_failures).map(|()| "FAIL");
+        return finish_incomplete_report(report, project, render_failures);
     }
 
     let assessment = assess_evidence_with_staged(report, project, &staged)?;
     if !assessment.complete() {
         let details = format_failures(&assessment.failures);
         publish_failure_fallback_presentations(report, project, &staged);
-        write_machine_result(report, project, &assessment, true)?;
+        let machine_result = write_machine_result(report, project, &assessment, true)?;
         if report.verdict_facts().all_required_satisfied {
             bail!("evidence finalization failed: {details}");
         }
-        return Ok("FAIL");
+        return Ok(PublicationOutcome {
+            status: gate_verdict_label(&report.gate_verdict(false)),
+            evidence_complete: false,
+            machine_result,
+        });
     }
 
     // Phase 2: publish validated staged presentations, then registry and
     // manifest, verify disk closed set, then commit final machine result and
     // run final combined verification.
-    if let Err(error) = publish_staged_presentations(project, &staged)
+    let published_machine_result = match publish_staged_presentations(project, &staged)
         .and_then(|()| write_registry(report, project, &assessment.bindings))
         .and_then(|()| write_manifest(report, project, &assessment.bindings))
         .and_then(|()| verify_manifest_without_result(project))
         .and_then(|()| write_machine_result(report, project, &assessment, true))
-        .and_then(|()| verify_manifest(project))
+        .and_then(|machine_result| verify_manifest(project).map(|()| machine_result))
     {
-        rollback_failed_publication(report, project, &staged);
-        let failure = EvidenceAssessment {
-            bindings: assessment.bindings.clone(),
-            failures: vec![MachineFailure {
-                step_id: None,
-                code: FailureCode::EvidenceFinalizationFailure.to_string(),
-                message: redact_text(&format!("{error:#}")),
-            }],
-        };
-        let _ = write_machine_result(report, project, &failure, true);
-        return Err(error);
-    }
+        Ok(machine_result) => machine_result,
+        Err(error) => {
+            rollback_failed_publication(report, project, &staged);
+            let failure = EvidenceAssessment {
+                bindings: assessment.bindings.clone(),
+                failures: vec![MachineFailure {
+                    step_id: None,
+                    code: FailureCode::EvidenceFinalizationFailure.to_string(),
+                    message: redact_text(&format!("{error:#}")),
+                }],
+            };
+            let _ = write_machine_result(report, project, &failure, true);
+            return Err(error);
+        }
+    };
 
     // Post-finalization archiving and retention run strictly after verified
     // publication and must never rewrite the verified result on error.
@@ -835,7 +852,11 @@ pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<&'
     prune_old_invocations(project, &report.invocation_id).with_context(|| {
         format!("completed report preserved (status={status}); invocation retention pruning failed")
     })?;
-    Ok(status)
+    Ok(PublicationOutcome {
+        status,
+        evidence_complete: true,
+        machine_result: published_machine_result,
+    })
 }
 
 fn write_preliminary_machine_result(
@@ -972,7 +993,7 @@ fn finish_incomplete_report(
     report: &VerificationReport,
     project: &Project,
     failures: Vec<anyhow::Error>,
-) -> Result<()> {
+) -> Result<PublicationOutcome> {
     let details = failures
         .iter()
         .map(|error| redact_text(&format!("{error:#}")))
@@ -986,7 +1007,7 @@ fn finish_incomplete_report(
             message: details.clone(),
         }],
     };
-    write_machine_result(report, project, &assessment, true)?;
+    let _ = write_machine_result(report, project, &assessment, true)?;
     bail!("one or more report outputs failed: {details}");
 }
 
@@ -1357,11 +1378,14 @@ fn write_machine_result(
     project: &Project,
     assessment: &EvidenceAssessment,
     _final: bool,
-) -> Result<()> {
+) -> Result<serde_json::Value> {
     let value = machine_result_with_assessment(report, assessment);
     let contents = redacted_json_bytes(&value).context("serialize machine result")?;
     ensure_supported_machine_result(&contents)?;
-    write_report_file(project, MACHINE_RESULT_FILE, contents)
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&contents).context("parse redacted machine result")?;
+    write_report_file(project, MACHINE_RESULT_FILE, contents)?;
+    Ok(parsed)
 }
 
 fn write_registry(
@@ -2502,6 +2526,7 @@ mod tests {
             skipped_steps: vec![],
             passed: false,
             verdict: None,
+            published_machine_result: None,
         }
     }
 
@@ -3623,7 +3648,11 @@ mod tests {
         current.passed = false;
         current.steps[0].passed = false;
         std::fs::remove_file(invocation.root.join("logs/unit.log")).unwrap();
-        write(&current, &project).expect("report an already failed execution");
+        let outcome = write(&current, &project).expect("report an already failed execution");
+        assert_eq!(outcome.status, "FAIL");
+        assert!(!outcome.evidence_complete);
+        assert_eq!(outcome.machine_result["evidence_complete"], false);
+        assert_eq!(outcome.machine_result["status"], "FAIL");
         assert_incomplete_result(&project);
         assert!(!invocation.root.join(MANIFEST_FILE).exists());
     }
@@ -5461,9 +5490,10 @@ mod tests {
             runtime: serde_json::Value::Null,
         });
 
-        let status =
+        let outcome =
             write(&current, &project).expect("late cancel with complete evidence publishes");
-        assert_eq!(status, "CANCELLED");
+        assert_eq!(outcome.status, "CANCELLED");
+        assert!(outcome.evidence_complete);
         verify_manifest(&project).expect("late cancel manifest verifies");
 
         let json: serde_json::Value = serde_json::from_slice(
@@ -5592,5 +5622,76 @@ mod tests {
         );
         super::verify_manifest_at(&invocation.root)
             .expect("verified invocation evidence must survive mirror failure");
+    }
+
+    #[test]
+    fn publish_report_and_compat_serialization_preserve_incomplete_and_mirror_failure_semantics() {
+        // Case 1: failed run with missing required log returns Ok(()), marks both on-disk
+        // and compat-serialized JSON as evidence_complete=false, and avoids completed wording.
+        let (_workspace, legacy_project, invocation, invocation_project, mut current) =
+            complete_invocation_fixture("publish-incomplete-failed-compat");
+        current.passed = false;
+        current.steps[0].passed = false;
+        current.steps[0].detail = Some("exit code 1".into());
+        std::fs::remove_file(invocation.root.join("logs/unit.log")).unwrap();
+
+        let mut progress = crate::ui::Progress::new(1);
+        super::super::publish_report(
+            &mut current,
+            &invocation_project,
+            &legacy_project,
+            &mut progress,
+        )
+        .expect("already failed run with missing log does not raise a second error");
+        assert!(!current.passed);
+        assert!(!invocation.root.join(MANIFEST_FILE).exists());
+
+        let disk_json: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(invocation.root.join(MACHINE_RESULT_FILE)).unwrap(),
+        )
+        .unwrap();
+        let compat_bytes =
+            serde_json::to_vec_pretty(&current).expect("serialize report like compat.rs");
+        let compat_json: serde_json::Value = serde_json::from_slice(&compat_bytes).unwrap();
+        assert_eq!(disk_json["evidence_complete"], false);
+        assert_eq!(disk_json["status"], "FAIL");
+        assert_eq!(compat_json["evidence_complete"], false);
+        assert_eq!(compat_json["status"], "FAIL");
+        assert_eq!(compat_json, disk_json);
+
+        // Case 2: mirror failure after an incomplete failed run must NOT claim "completed invocation".
+        let (_ws2, legacy2, inv2, inv_proj2, mut current2) =
+            complete_invocation_fixture("publish-incomplete-mirror-fail");
+        current2.passed = false;
+        current2.steps[0].passed = false;
+        std::fs::remove_file(inv2.root.join("logs/unit.log")).unwrap();
+        std::fs::create_dir_all(legacy2.reports.join("test_result.json")).unwrap();
+        let mut progress2 = crate::ui::Progress::new(1);
+        let err = super::super::publish_report(&mut current2, &inv_proj2, &legacy2, &mut progress2)
+            .expect_err("legacy mirror failure must surface");
+        let message = format!("{err:#}");
+        assert!(message.contains("incomplete invocation"), "{message}");
+        assert!(!message.contains("completed invocation"), "{message}");
+        let compat2: serde_json::Value = serde_json::to_value(&current2).unwrap();
+        assert_eq!(compat2["evidence_complete"], false);
+
+        // Case 3: mirror failure after a complete run retains "completed invocation" and verified manifest.
+        let (_ws3, legacy3, inv3, inv_proj3, mut current3) =
+            complete_invocation_fixture("publish-complete-mirror-fail");
+        std::fs::create_dir_all(legacy3.reports.join("test_result.json")).unwrap();
+        let mut progress3 = crate::ui::Progress::new(1);
+        let err3 =
+            super::super::publish_report(&mut current3, &inv_proj3, &legacy3, &mut progress3)
+                .expect_err("legacy mirror failure must surface");
+        let message3 = format!("{err3:#}");
+        assert!(
+            message3.contains("completed invocation") && message3.contains("status=PASS"),
+            "{message3}"
+        );
+        super::verify_manifest_at(&inv3.root)
+            .expect("complete invocation remains verifiable after mirror failure");
+        let compat3: serde_json::Value = serde_json::to_value(&current3).unwrap();
+        assert_eq!(compat3["evidence_complete"], true);
+        assert_eq!(compat3["status"], "PASS");
     }
 }

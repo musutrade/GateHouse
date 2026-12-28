@@ -435,4 +435,4 @@ pub(crate) fn collect(
 }
 
 #[cfg(all(test, unix))]
-mod tests;
+pub(crate) mod tests;

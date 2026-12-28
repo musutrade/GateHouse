@@ -135,6 +135,9 @@ pub struct VerificationReport {
     pub quality: Option<quality::QualityResult>,
     /// Execution facts frozen once at the final decision boundary.
     pub(crate) verdict: Option<VerdictFacts>,
+    /// Finalized redacted machine result captured at report publication so
+    /// compatibility serialization reflects on-disk evidence completion state.
+    pub(crate) published_machine_result: Option<serde_json::Value>,
 }
 
 impl VerificationReport {
@@ -415,7 +418,7 @@ fn run_selected(
         facts.any_cancelled,
     );
     let passed = gate_verdict_passed(&execution_verdict);
-    let report = VerificationReport {
+    let mut report = VerificationReport {
         invocation_id: invocation.id.clone(),
         executor_version: env!("CARGO_PKG_VERSION").into(),
         report_directory: invocation.root.to_string_lossy().into_owned(),
@@ -440,8 +443,9 @@ fn run_selected(
         passed,
         quality,
         verdict: Some(facts),
+        published_machine_result: None,
     };
-    publish_report(&report, &invocation_project, project, &mut progress)?;
+    publish_report(&mut report, &invocation_project, project, &mut progress)?;
 
     // Publication happens before returning cancellation or adapter failures so
     // callers retain the same report and log evidence as a normal run.
@@ -654,22 +658,32 @@ fn merge_results(
     (steps, skipped_steps)
 }
 
-fn publish_report(
-    report: &VerificationReport,
+pub(super) fn publish_report(
+    report: &mut VerificationReport,
     invocation_project: &Project,
     project: &Project,
     progress: &mut Progress,
 ) -> Result<(), VerifyError> {
-    let status = report::write(report, invocation_project).map_err(VerifyError::report)?;
+    let outcome = report::write(report, invocation_project).map_err(VerifyError::report)?;
+    report.published_machine_result = Some(outcome.machine_result);
+    if !outcome.evidence_complete {
+        report.passed = false;
+    }
+    let status = outcome.status;
+    let state = if outcome.evidence_complete {
+        "completed invocation"
+    } else {
+        "incomplete invocation"
+    };
     quality::publish(report, project).map_err(|error| {
         VerifyError::report(error.context(format!(
-            "completed invocation {} (status={status}) preserved; quality report copy failed",
+            "{state} {} (status={status}) preserved; quality report copy failed",
             report.invocation_id
         )))
     })?;
     report::mirror_legacy_outputs(invocation_project, project).map_err(|error| {
         VerifyError::report(error.context(format!(
-            "completed invocation {} (status={status}) preserved; legacy report mirror failed",
+            "{state} {} (status={status}) preserved; legacy report mirror failed",
             report.invocation_id
         )))
     })?;

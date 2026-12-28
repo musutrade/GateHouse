@@ -181,6 +181,113 @@ def normalize_statement(statement: str) -> str:
     return " ".join(statement.split())
 
 
+def paths_refer_to_same_target(left: Path, right: Path) -> bool:
+    """Return True if two paths refer to the same file/directory (including symlinks)."""
+    try:
+        if left.resolve() == right.resolve():
+            return True
+    except OSError:
+        pass
+    try:
+        if left.exists() and right.exists() and os.path.samefile(left, right):
+            return True
+    except OSError:
+        pass
+    return False
+
+
+def resolve_confined_rel_path(crate_dir: Path, raw_rel: Any, label: str) -> tuple[str, Path]:
+    """Resolve a crate-relative file path while rejecting traversal or symlink escapes."""
+    if not isinstance(raw_rel, str) or not raw_rel.strip():
+        raise ValueError(f"invalid empty {label} path")
+    rel_obj = Path(raw_rel)
+    if rel_obj.is_absolute() or ".." in rel_obj.parts:
+        raise ValueError(f"{label} path escapes crate root: {raw_rel!r}")
+    crate_root = crate_dir.resolve()
+    candidate = crate_root / rel_obj
+    resolved = candidate.resolve()
+    try:
+        norm_rel = resolved.relative_to(crate_root).as_posix()
+    except ValueError as exc:
+        raise ValueError(f"{label} path escapes crate root via symlink: {raw_rel!r}") from exc
+    if not resolved.is_file():
+        raise ValueError(f"missing {label} file: {raw_rel!r}")
+    return norm_rel, resolved
+
+
+def resolve_effective_lean_inputs(crate_dir: Path, contract: dict[str, Any]) -> dict[str, Any]:
+    """Resolve, confine, and hash the actual effective [lean] inputs declared by a contract."""
+    lean_cfg = contract.get("lean")
+    if not isinstance(lean_cfg, dict):
+        raise ValueError("contract is missing [lean] section")
+
+    prelude_rel, prelude_path = resolve_confined_rel_path(
+        crate_dir, lean_cfg.get("prelude"), "[lean].prelude"
+    )
+    prelude_sha = sha256_file(prelude_path)
+
+    raw_helpers = lean_cfg.get("helpers", [])
+    if not isinstance(raw_helpers, list):
+        raise ValueError("[lean].helpers must be a list")
+    helpers_rel: list[str] = []
+    helper_paths: list[Path] = []
+    helper_hashes: dict[str, str] = {}
+    for entry in raw_helpers:
+        rel, path = resolve_confined_rel_path(crate_dir, entry, "[lean].helpers")
+        if rel in helper_hashes:
+            raise ValueError(f"duplicate [lean].helpers entry: {rel}")
+        helpers_rel.append(rel)
+        helper_paths.append(path)
+        helper_hashes[rel] = sha256_file(path)
+
+    raw_specs = lean_cfg.get("specs", [])
+    if not isinstance(raw_specs, list) or not raw_specs:
+        raise ValueError("[lean].specs must be a non-empty list")
+    specs_rel: list[str] = []
+    spec_paths: list[Path] = []
+    spec_hashes: dict[str, str] = {}
+    for entry in raw_specs:
+        rel, path = resolve_confined_rel_path(crate_dir, entry, "[lean].specs")
+        if rel in spec_hashes:
+            raise ValueError(f"duplicate [lean].specs entry: {rel}")
+        specs_rel.append(rel)
+        spec_paths.append(path)
+        spec_hashes[rel] = sha256_file(path)
+
+    verdict_matches = [
+        (rel, path) for rel, path in zip(specs_rel, spec_paths) if Path(rel).name == "VerdictSpec.lean"
+    ]
+    if len(verdict_matches) != 1:
+        raise ValueError(
+            f"[lean].specs must declare exactly one VerdictSpec.lean entry, found {[r for r, _ in verdict_matches]}"
+        )
+    verdict_spec_rel, verdict_spec_path = verdict_matches[0]
+
+    manifest = {
+        "prelude": {"path": prelude_rel, "sha256": prelude_sha},
+        "helpers": [{"path": rel, "sha256": helper_hashes[rel]} for rel in helpers_rel],
+        "specs": [{"path": rel, "sha256": spec_hashes[rel]} for rel in specs_rel],
+        "verdict_spec": {
+            "path": verdict_spec_rel,
+            "sha256": spec_hashes[verdict_spec_rel],
+        },
+    }
+    return {
+        "prelude_rel": prelude_rel,
+        "prelude_path": prelude_path,
+        "prelude_sha256": prelude_sha,
+        "helpers_rel": helpers_rel,
+        "helper_paths": helper_paths,
+        "helper_hashes": helper_hashes,
+        "specs_rel": specs_rel,
+        "spec_paths": spec_paths,
+        "spec_hashes": spec_hashes,
+        "verdict_spec_rel": verdict_spec_rel,
+        "verdict_spec_path": verdict_spec_path,
+        "manifest": manifest,
+    }
+
+
 def audit_contract_against_baseline(
     candidate_crate: Path,
     baseline_crate: Path,
@@ -188,6 +295,10 @@ def audit_contract_against_baseline(
 ) -> dict[str, Any]:
     """Audit candidate contract/proofs against an independent trusted baseline."""
     violations: list[str] = []
+    if paths_refer_to_same_target(candidate_crate, baseline_crate):
+        violations.append(
+            "baseline crate directory must be independent of candidate crate directory"
+        )
     base_contract_path = baseline_crate / "proofs" / "formal-contract.toml"
     cand_contract_path = candidate_crate / "proofs" / "formal-contract.toml"
     base_contract = load_contract(base_contract_path)
@@ -217,20 +328,85 @@ def audit_contract_against_baseline(
         if cand_contract.get("waivers") != base_waivers:
             violations.append("candidate PR cannot self-approve new or modified waivers")
 
-    # Prelude and shared SpecHelpers must remain byte-identical to trusted baseline.
-    protected_files = ["proofs/Prelude.lean", "proofs/SpecHelpers.lean"]
+    # Audit actual effective [lean] inputs (paths, order, confinement, and content)
+    # against the protected baseline contract instead of hardcoded filenames alone.
     file_hashes: dict[str, dict[str, str]] = {}
-    for rel in protected_files:
-        base_file = baseline_crate / rel
-        cand_file = candidate_crate / rel
-        if not base_file.is_file() or not cand_file.is_file():
-            violations.append(f"missing protected proof file: {rel}")
-            continue
-        b_sha = sha256_file(base_file)
-        c_sha = sha256_file(cand_file)
-        file_hashes[rel] = {"baseline_sha256": b_sha, "candidate_sha256": c_sha}
-        if b_sha != c_sha:
-            violations.append(f"protected file modified relative to trusted baseline: {rel}")
+    effective_inputs_audit: dict[str, Any] = {}
+    try:
+        base_lean = resolve_effective_lean_inputs(baseline_crate, base_contract)
+    except ValueError as exc:
+        base_lean = None
+        violations.append(f"invalid baseline [lean] configuration: {exc}")
+    try:
+        cand_lean = resolve_effective_lean_inputs(candidate_crate, cand_contract)
+    except ValueError as exc:
+        cand_lean = None
+        violations.append(f"invalid candidate [lean] configuration: {exc}")
+
+    if base_lean is not None and cand_lean is not None:
+        effective_inputs_audit = {
+            "baseline": base_lean["manifest"],
+            "candidate": cand_lean["manifest"],
+        }
+        if cand_lean["prelude_rel"] != base_lean["prelude_rel"]:
+            violations.append(
+                f"effective [lean].prelude path changed relative to trusted baseline: "
+                f"{base_lean['prelude_rel']} -> {cand_lean['prelude_rel']}"
+            )
+        file_hashes[base_lean["prelude_rel"]] = {
+            "baseline_sha256": base_lean["prelude_sha256"],
+            "candidate_sha256": cand_lean["prelude_sha256"],
+            "candidate_path": cand_lean["prelude_rel"],
+        }
+        if cand_lean["prelude_sha256"] != base_lean["prelude_sha256"]:
+            violations.append(
+                f"protected file modified relative to trusted baseline: {base_lean['prelude_rel']}"
+            )
+
+        if cand_lean["helpers_rel"] != base_lean["helpers_rel"]:
+            violations.append(
+                f"effective [lean].helpers paths/order changed relative to trusted baseline: "
+                f"{base_lean['helpers_rel']} -> {cand_lean['helpers_rel']}"
+            )
+        for rel in base_lean["helpers_rel"]:
+            b_sha = base_lean["helper_hashes"][rel]
+            c_sha = cand_lean["helper_hashes"].get(rel)
+            file_hashes[rel] = {
+                "baseline_sha256": b_sha,
+                "candidate_sha256": c_sha or "",
+            }
+            if c_sha is None:
+                violations.append(f"missing protected helper in effective [lean].helpers: {rel}")
+            elif c_sha != b_sha:
+                violations.append(f"protected file modified relative to trusted baseline: {rel}")
+
+        # Verify all baseline specs remain present in the same relative order.
+        cand_specs = cand_lean["specs_rel"]
+        search_from = 0
+        ordered_ok = True
+        for base_spec in base_lean["specs_rel"]:
+            try:
+                idx = cand_specs.index(base_spec, search_from)
+            except ValueError:
+                ordered_ok = False
+                break
+            search_from = idx + 1
+        if not ordered_ok:
+            violations.append(
+                f"effective [lean].specs dropped or reordered baseline specs: "
+                f"expected order containing {base_lean['specs_rel']}, got {cand_specs}"
+            )
+
+        base_lean_cfg = base_contract.get("lean", {})
+        cand_lean_cfg = cand_contract.get("lean", {})
+        if cand_lean_cfg.get("keep_trait_impls") != base_lean_cfg.get("keep_trait_impls"):
+            violations.append(
+                "candidate [lean].keep_trait_impls differs from trusted baseline"
+            )
+        if cand_lean_cfg.get("extract_defs", []) != base_lean_cfg.get("extract_defs", []):
+            violations.append(
+                "candidate [lean].extract_defs differs from trusted baseline"
+            )
 
     base_theorems = {
         t["name"]: normalize_statement(t["statement"]) for t in base_contract["theorems"]
@@ -270,16 +446,29 @@ def audit_contract_against_baseline(
     approved_delta_match: bool | None = None
     if approved_crate is not None:
         approved_contract_path = approved_crate / "proofs" / "formal-contract.toml"
-        approved_sha = sha256_file(approved_contract_path)
-        cand_sha = sha256_file(cand_contract_path)
-        approved_delta_match = approved_sha == cand_sha
-        if not approved_delta_match:
+        if paths_refer_to_same_target(approved_crate, candidate_crate) or paths_refer_to_same_target(
+            approved_contract_path, cand_contract_path
+        ):
+            approved_delta_match = False
             violations.append(
-                "candidate formal-contract.toml does not match independently approved contract"
+                "approved contract directory must be independent of candidate crate directory (self-approval forbidden)"
             )
+        elif not approved_contract_path.is_file():
+            approved_delta_match = False
+            violations.append(
+                f"independently approved contract missing: {approved_contract_path}"
+            )
+        else:
+            approved_sha = sha256_file(approved_contract_path)
+            cand_sha = sha256_file(cand_contract_path)
+            approved_delta_match = approved_sha == cand_sha
+            if not approved_delta_match:
+                violations.append(
+                    "candidate formal-contract.toml does not match independently approved contract"
+                )
 
     pending_independent_approval = bool(
-        (added_theorems or added_obligations) and approved_crate is None
+        (added_theorems or added_obligations) and approved_delta_match is not True
     )
 
     return {
@@ -287,6 +476,7 @@ def audit_contract_against_baseline(
         "baseline_contract_sha256": sha256_file(base_contract_path),
         "candidate_contract_sha256": sha256_file(cand_contract_path),
         "protected_files": file_hashes,
+        "effective_lean_inputs": effective_inputs_audit,
         "baseline_theorem_count": len(base_theorems),
         "candidate_theorem_count": len(cand_theorems),
         "added_theorems": added_theorems,
@@ -739,7 +929,17 @@ def run_mutant_verification(
             "mutation": f"{MUTANT_TARGET} -> {MUTANT_REPLACEMENT}",
             "mutation_diff": mutation_diff,
             "target_theorem": MUTANT_TARGET_THEOREM,
-            "target_theorem_location": f"proofs/VerdictSpec.lean:{thm_start}-{thm_end}",
+            "target_theorem_location": f"{verdict_spec_path.name}:{thm_start}-{thm_end}",
+            "effective_lean_inputs": {
+                "prelude": {
+                    "path": str(prelude_path),
+                    "sha256": sha256_file(prelude_path),
+                },
+                "verdict_spec": {
+                    "path": str(verdict_spec_path),
+                    "sha256": sha256_file(verdict_spec_path),
+                },
+            },
             "extract_returncode": rc,
             "lean_returncode": lean_proc.returncode,
             "target_theorem_errors": target_theorem_errors,
@@ -823,17 +1023,30 @@ def main(argv: list[str] | None = None) -> int:
     if args.baseline_dir is not None and args.baseline_git_ref is not None:
         sys.stderr.write("error: specify at most one of --baseline-dir or --baseline-git-ref\n")
         return 2
+    if ci_mode and args.baseline_dir is None and args.baseline_git_ref is None:
+        sys.stderr.write(
+            "error: independent baseline required in CI mode (--baseline-dir or --baseline-git-ref)\n"
+        )
+        return 2
 
     crate_dir = args.crate_dir.resolve()
+    if args.approved_contract_dir is not None and paths_refer_to_same_target(
+        args.approved_contract_dir, crate_dir
+    ):
+        sys.stderr.write(
+            "error: --approved-contract-dir must be independent of candidate crate directory\n"
+        )
+        return 2
+
     proofs_dir = crate_dir / "proofs"
     contract_path = proofs_dir / "formal-contract.toml"
     contract = load_contract(contract_path)
     required_theorems = tuple(t["name"] for t in contract["theorems"])
 
-    prelude_path = crate_dir / contract["lean"]["prelude"]
-    helper_paths = [crate_dir / p for p in contract["lean"].get("helpers", [])]
-    spec_paths = helper_paths + [crate_dir / p for p in contract["lean"].get("specs", [])]
-    verdict_spec = proofs_dir / "VerdictSpec.lean"
+    effective_lean = resolve_effective_lean_inputs(crate_dir, contract)
+    prelude_path = effective_lean["prelude_path"]
+    spec_paths = effective_lean["helper_paths"] + effective_lean["spec_paths"]
+    verdict_spec = effective_lean["verdict_spec_path"]
 
     env, tool_info = build_hax_env(args.tools_dir)
 
@@ -843,7 +1056,7 @@ def main(argv: list[str] | None = None) -> int:
         baseline_crate: Path | None = None
         if args.baseline_dir is not None:
             baseline_crate = args.baseline_dir.resolve()
-            if baseline_crate == crate_dir:
+            if paths_refer_to_same_target(baseline_crate, crate_dir):
                 raise RuntimeError(
                     "baseline directory must be independent of candidate crate directory"
                 )
@@ -898,20 +1111,34 @@ def main(argv: list[str] | None = None) -> int:
         }
 
     all_errors = list(pos["errors"])
+    if ci_mode and baseline_audit is None:
+        all_errors.append("CI mode requires an independent baseline audit")
     if baseline_audit is not None:
         all_errors.extend(baseline_audit["violations"])
     all_errors.extend(mutant["errors"])
 
+    baseline_ok = (
+        baseline_audit is not None and baseline_audit["passed"]
+        if ci_mode
+        else (baseline_audit is None or baseline_audit["passed"])
+    )
     overall_passed = (
         pos["passed"]
         and mutant["passed"]
-        and (baseline_audit is None or baseline_audit["passed"])
+        and baseline_ok
         and not all_errors
     )
     verified_count = (
         sum(1 for t in pos["theorems"] if t["verified"]) if overall_passed else 0
     )
 
+    spec_helpers_sha = effective_lean["helper_hashes"].get(
+        "proofs/SpecHelpers.lean",
+        next(iter(effective_lean["helper_hashes"].values()), None),
+    )
+    comparison_spec_sha = effective_lean["spec_hashes"].get(
+        "proofs/ComparisonSpec.lean"
+    )
     payload = {
         "schema": "gatehouse-formal-kernels/v2",
         "passed": overall_passed,
@@ -925,10 +1152,13 @@ def main(argv: list[str] | None = None) -> int:
             "lib_rs_sha256": sha256_file(crate_dir / "src" / "lib.rs"),
             "comparison_rs_sha256": sha256_file(crate_dir / "src" / "comparison.rs"),
             "verdict_rs_sha256": sha256_file(crate_dir / "src" / "verdict.rs"),
-            "prelude_lean_sha256": sha256_file(prelude_path),
-            "spec_helpers_lean_sha256": sha256_file(proofs_dir / "SpecHelpers.lean"),
-            "comparison_spec_lean_sha256": sha256_file(proofs_dir / "ComparisonSpec.lean"),
-            "verdict_spec_lean_sha256": sha256_file(verdict_spec),
+            "prelude_lean_sha256": effective_lean["prelude_sha256"],
+            "spec_helpers_lean_sha256": spec_helpers_sha,
+            "comparison_spec_lean_sha256": comparison_spec_sha,
+            "verdict_spec_lean_sha256": effective_lean["spec_hashes"][
+                effective_lean["verdict_spec_rel"]
+            ],
+            "effective_lean_inputs": effective_lean["manifest"],
         },
         "baseline_provenance": baseline_provenance,
         "baseline_audit": baseline_audit,

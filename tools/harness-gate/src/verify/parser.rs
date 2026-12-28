@@ -99,6 +99,17 @@ pub(super) fn parse_result_count(content: &str, parser: &ParserConfig) -> Result
     }
 }
 
+fn parse_int_error_category(kind: &std::num::IntErrorKind) -> &'static str {
+    match kind {
+        std::num::IntErrorKind::Empty => "empty value",
+        std::num::IntErrorKind::InvalidDigit => "invalid non-negative integer",
+        std::num::IntErrorKind::PosOverflow => "integer overflow",
+        std::num::IntErrorKind::NegOverflow => "negative integer overflow",
+        std::num::IntErrorKind::Zero => "zero value not allowed",
+        _ => "invalid non-negative integer",
+    }
+}
+
 fn count_regex_results(content: &str, patterns: &[String], capture: usize) -> Result<usize> {
     let regexes = patterns
         .iter()
@@ -112,8 +123,8 @@ fn count_regex_results(content: &str, patterns: &[String], capture: usize) -> Re
             })?;
             let value = matched.as_str().parse::<usize>().map_err(|error| {
                 anyhow::anyhow!(
-                    "regex test result count {:?} is not a valid non-negative integer: {error}",
-                    matched.as_str()
+                    "regex test result capture group {capture} failed to parse as non-negative integer ({})",
+                    parse_int_error_category(error.kind())
                 )
             })?;
             count = count
@@ -608,7 +619,25 @@ mod tests {
             capture: 1,
             minimum: 1,
         };
-        assert!(parse_result_count("passed:", &empty_capture).is_err());
+        let empty_err = parse_result_count("passed:", &empty_capture).unwrap_err();
+        assert!(empty_err.to_string().contains("capture group 1"));
+        assert!(empty_err.to_string().contains("empty value"));
+
+        // Synthetic secret marker captured by regex must never be copied into parse diagnostics.
+        let secret_capture = ParserConfig::Regex {
+            patterns: vec![r"password=(\S+)".into()],
+            capture: 1,
+            minimum: 1,
+        };
+        let secret_err =
+            parse_result_count("password=fixture-marker", &secret_capture).unwrap_err();
+        let secret_msg = secret_err.to_string();
+        assert!(secret_msg.contains("capture group 1"), "{secret_msg}");
+        assert!(
+            secret_msg.contains("invalid non-negative integer"),
+            "{secret_msg}"
+        );
+        assert!(!secret_msg.contains("fixture-marker"), "{secret_msg}");
     }
 
     #[test]

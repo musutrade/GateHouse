@@ -1022,36 +1022,8 @@ fn authoritative_verdict_facts_cover_late_cancel_mixed_fail_cancel_quality_and_m
         "FAIL"
     );
 
-    // Hard fail + cancel in both step orders: complete evidence stays CANCELLED, incomplete evidence is FAIL.
-    let failed_step = make_step(false, false, false);
-    let cancelled_step = make_step(false, false, true);
-    for pair in [
-        vec![failed_step.clone(), cancelled_step.clone()],
-        vec![cancelled_step.clone(), failed_step.clone()],
-    ] {
-        let mixed = freeze_verdict_facts(2, &pair, &[], true, false, false, false, None);
-        assert!(mixed.any_cancelled && !mixed.all_required_satisfied);
-        assert_eq!(
-            gate_verdict_label(&gatehouse_verified_kernels::verdict::decide_gate_verdict(
-                true,
-                mixed.all_required_satisfied,
-                mixed.any_waived,
-                mixed.any_cancelled
-            )),
-            "CANCELLED"
-        );
-        assert_eq!(
-            gate_verdict_label(&gatehouse_verified_kernels::verdict::decide_gate_verdict(
-                false,
-                mixed.all_required_satisfied,
-                mixed.any_waived,
-                mixed.any_cancelled
-            )),
-            "FAIL"
-        );
-    }
-
     // Skipped step with wording mentioning "cancelled" (but cancelled=false) stays FAIL.
+    let failed_step = make_step(false, false, false);
     let misleading_skip = SkippedStep {
         id: "s2".into(),
         label: "dep".into(),
@@ -1300,4 +1272,171 @@ fn step_evaluation_wires_kernel_for_timeout_cancel_parser_and_flaky_retry() {
             .map(|p| (p.observed, p.minimum, p.complete)),
         Some((3, 3, true))
     );
+}
+
+#[test]
+fn mixed_fail_and_cancel_preserves_step_cancellation_without_outer_flags() {
+    let make_step = |id: &str, passed: bool, cancelled: bool| crate::process::TaskResult {
+        step_id: Some(id.into()),
+        invocation_id: Some("inv-mixed".into()),
+        attempt: Some(1),
+        started_at: None,
+        finished_at: None,
+        label: id.into(),
+        passed,
+        timed_out: false,
+        cancelled,
+        duration_ms: 1,
+        log: String::new(),
+        detail: None,
+        failure_code: None,
+        attempts: Vec::new(),
+        flaky: false,
+        retry_class: None,
+        parser: None,
+        waived: false,
+        waiver: None,
+        runner: None,
+        cache: None,
+    };
+
+    let failed_step = make_step("step.fail", false, false);
+    let cancelled_step = make_step("step.cancel", false, true);
+    // Both outer cancellation flags (scheduler_cancelled and global_cancelled) are false so
+    // cancellation MUST be preserved purely from step.cancelled in either step order.
+    for pair in [
+        vec![failed_step.clone(), cancelled_step.clone()],
+        vec![cancelled_step.clone(), failed_step.clone()],
+    ] {
+        let mixed = freeze_verdict_facts(2, &pair, &[], false, false, false, false, None);
+        assert!(mixed.any_cancelled && !mixed.all_required_satisfied);
+        assert_eq!(
+            gate_verdict_label(&gatehouse_verified_kernels::verdict::decide_gate_verdict(
+                true,
+                mixed.all_required_satisfied,
+                mixed.any_waived,
+                mixed.any_cancelled
+            )),
+            "CANCELLED"
+        );
+        assert_eq!(
+            gate_verdict_label(&gatehouse_verified_kernels::verdict::decide_gate_verdict(
+                false,
+                mixed.all_required_satisfied,
+                mixed.any_waived,
+                mixed.any_cancelled
+            )),
+            "FAIL"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn production_verify_run_reads_late_global_cancellation_after_passing_steps() {
+    crate::process::install_signal_handlers();
+    let (_dir, project) = crate::config::quality::collectors::tests::late_cancel_workflow_project();
+    let err = run(&project, ScopeResult::all(&project), "full", false)
+        .expect_err("late global cancellation after passing steps must return Cancelled");
+    assert!(
+        matches!(err, VerifyError::Cancelled),
+        "expected VerifyError::Cancelled, got: {err:?}"
+    );
+
+    let invocations_dir = project.reports.join("invocations");
+    let inv_root = fs::read_dir(&invocations_dir)
+        .expect("list invocations")
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .find(|path| path.is_dir())
+        .expect("published invocation directory");
+    verify_manifest_at(&inv_root).expect("late cancel invocation manifest must verify");
+
+    let json: serde_json::Value =
+        serde_json::from_slice(&fs::read(inv_root.join("test_result.json")).unwrap()).unwrap();
+    assert_eq!(json["status"], "CANCELLED");
+    assert_eq!(json["passed"], false);
+    assert_eq!(json["evidence_complete"], true);
+    let steps = json["steps"].as_array().unwrap();
+    assert!(!steps.is_empty());
+    assert!(
+        steps.iter().all(|step| step["status"] == "PASS"),
+        "all execution steps passed before late cancellation: {json}"
+    );
+    let md = fs::read_to_string(inv_root.join("test_result.md")).unwrap();
+    assert!(md.contains("TEST_SUMMARY: CANCELLED"), "{md}");
+    assert!(md.contains("- PASS: Configured execution check"), "{md}");
+}
+
+#[cfg(unix)]
+#[test]
+fn regex_parse_failure_redacts_captured_value_across_detail_reports_and_terminal() {
+    let (workspace, mut project) = generic_project("verify-parser-no-secret-leak");
+    let templates = workspace.root.join("templates");
+    fs::create_dir_all(&templates).unwrap();
+    fs::write(
+        templates.join("verification.html"),
+        include_str!("../../templates/verification.html"),
+    )
+    .unwrap();
+    project.config.report_templates.root = Some("templates".into());
+    project.config.report_templates.template = Some("templates/verification.html".into());
+    project.config.report_templates.junit = Some("junit.xml".into());
+
+    let step_id = project.config.steps[0].id.clone();
+    project.config.steps[0].program = "sh".into();
+    project.config.steps[0].args = vec![
+        "-c".into(),
+        "printf 'password=fixture-marker\\n'; exit 0".into(),
+    ];
+    project.config.steps[0].profiles.insert("full".into());
+    project.config.steps[0].parser = Some("secret-capture".into());
+    project.config.steps.truncate(1);
+    project.config.parsers.insert(
+        "secret-capture".into(),
+        ParserConfig::Regex {
+            patterns: vec![r"password=(\S+)".into()],
+            capture: 1,
+            minimum: 1,
+        },
+    );
+
+    let report = run(&project, ScopeResult::all(&project), "full", false)
+        .expect("parse failure publishes failed report");
+    assert!(!report.passed);
+    let step = report
+        .steps
+        .iter()
+        .find(|candidate| candidate.step_id.as_deref() == Some(step_id.as_str()))
+        .expect("configured step");
+    assert!(!step.passed);
+    assert_eq!(step.failure_code, Some(FailureCode::ResultParseFailure));
+    assert_eq!(
+        step.parser.as_ref().map(|parser| parser.complete),
+        Some(false)
+    );
+    let detail = step.detail.as_deref().unwrap_or("");
+    assert!(detail.contains("capture group 1"), "{detail}");
+    assert!(!detail.contains("fixture-marker"), "{detail}");
+
+    let terminal_msg = super::terminal::step_message(step).expect("terminal message");
+    assert!(
+        terminal_msg.contains("RESULT_PARSE_FAILURE"),
+        "{terminal_msg}"
+    );
+    assert!(!terminal_msg.contains("fixture-marker"), "{terminal_msg}");
+
+    let inv_root = PathBuf::from(&report.report_directory);
+    verify_manifest_at(&inv_root).expect("failed parse invocation manifest must verify");
+    for file in [
+        "test_result.json",
+        "test_result.md",
+        "test_result.html",
+        "junit.xml",
+    ] {
+        let content = fs::read_to_string(inv_root.join(file)).unwrap();
+        assert!(
+            !content.contains("fixture-marker"),
+            "{file} leaked captured value: {content}"
+        );
+    }
 }

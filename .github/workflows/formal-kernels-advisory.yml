@@ -6,8 +6,10 @@ name: Formal Kernels Advisory
 # Per Engineering Policy §10, extraction currently relies on cargo-hax /
 # charon-driver linked against a nightly librustc_driver, so this workflow is
 # strictly isolated from `ci.yml` / `quality-required`, uses read-only
-# permissions with no publish credentials, and fails closed (red) if the pinned
-# external toolchain or trusted baseline is absent.
+# permissions with no publish credentials, separates the independently approved
+# compatible verification runner from the base SHA contract checkout, and fails
+# closed (red) if the verified external toolchain or compatible trusted runner
+# is absent (never falling back to PR-authored scripts).
 
 on:
   workflow_dispatch:
@@ -38,57 +40,159 @@ jobs:
         with:
           path: candidate
 
-      - name: Checkout independent trusted base revision (read-only)
+      - name: Checkout independent trusted base contract revision (read-only)
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.event.pull_request.base.sha || github.event.before || 'main' }}
           path: trusted-base
 
+      - name: Checkout independently approved compatible runner (read-only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # Separate compatible runner ref (e.g. a protected tag/SHA carrying the
+          # v2 scripts for first-PR bootstrap) from the base contract SHA; once
+          # main carries v2 scripts, leaving GATEHOUSE_FORMAL_RUNNER_REF empty
+          # defaults to the trusted base SHA. Never falls back to `candidate`.
+          ref: ${{ vars.GATEHOUSE_FORMAL_RUNNER_REF || github.event.pull_request.base.sha || github.event.before || 'main' }}
+          path: trusted-runner
+
+      - name: Checkout independently approved additive contract (optional protected ref)
+        if: ${{ vars.GATEHOUSE_FORMAL_APPROVED_CONTRACT_REF != '' }}
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ vars.GATEHOUSE_FORMAL_APPROVED_CONTRACT_REF }}
+          path: approved-contract
+
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
         with:
           python-version: '3.12'
 
-      - name: Verify pinned external Lean/hax toolchain availability (fail-closed)
+      - name: Verify trusted runner compatibility & provision verified toolchain (fail-closed)
+        id: preflight
         env:
+          EVENT_NAME: ${{ github.event_name }}
           RUST_LEAN_TOOLS_DIR: ${{ vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR }}
           GATEPROBES_RUST_LEAN_BIN: ${{ vars.GATEPROBES_RUST_LEAN_BIN }}
+          RUST_LEAN_BUNDLE_URL: ${{ vars.GATEHOUSE_RUST_LEAN_BUNDLE_URL }}
+          RUST_LEAN_BUNDLE_SHA256: ${{ vars.GATEHOUSE_RUST_LEAN_BUNDLE_SHA256 }}
+          PLUGIN_URL: ${{ vars.GATEPROBES_RUST_LEAN_URL }}
+          PLUGIN_SHA256: ${{ vars.GATEPROBES_RUST_LEAN_SHA256 }}
         run: |
+          set -euo pipefail
           mkdir -p formal-evidence
-          if [ -z "$RUST_LEAN_TOOLS_DIR" ] || [ ! -d "$RUST_LEAN_TOOLS_DIR" ]; then
-            echo "::error::Missing pinned RUST_LEAN_TOOLS_DIR (vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR); failing closed instead of reporting empty green."
-            printf '{"schema":"formal-ci-preflight/v1","passed":false,"reason":"missing_rust_lean_tools_dir"}\n' > formal-evidence/preflight.json
-            exit 1
-          fi
-          if [ -z "$GATEPROBES_RUST_LEAN_BIN" ] && ! command -v gateprobes-rust-lean >/dev/null 2>&1; then
-            echo "::error::Missing pinned gateprobes-rust-lean binary; failing closed."
-            printf '{"schema":"formal-ci-preflight/v1","passed":false,"reason":"missing_gateprobes_rust_lean_bin"}\n' > formal-evidence/preflight.json
+
+          cand_sha="$(git -C candidate rev-parse HEAD)"
+          runner_sha="$(git -C trusted-runner rev-parse HEAD)"
+          base_sha="$(git -C trusted-base rev-parse HEAD)"
+
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$runner_sha" = "$cand_sha" ]; then
+            echo "::error::trusted-runner resolves to the PR candidate commit ($cand_sha); self-authored PR runners are forbidden."
+            printf '{"schema":"formal-ci-preflight/v2","passed":false,"reason":"runner_matches_candidate","candidate_sha":"%s","runner_sha":"%s","base_sha":"%s"}\n' \
+              "$cand_sha" "$runner_sha" "$base_sha" > formal-evidence/preflight.json
             exit 1
           fi
 
+          verify_script="trusted-runner/tools/formal/verify_gatehouse_kernels.py"
+          strict_script="trusted-runner/tools/formal/accept_verified_kernels_strict.py"
+          if [ ! -f "$verify_script" ] || [ ! -f "$strict_script" ]; then
+            echo "::error::Trusted runner ($runner_sha) is missing formal verification scripts."
+            printf '{"schema":"formal-ci-preflight/v2","passed":false,"reason":"missing_trusted_runner_scripts","runner_sha":"%s","base_sha":"%s"}\n' \
+              "$runner_sha" "$base_sha" > formal-evidence/preflight.json
+            exit 1
+          fi
+
+          verify_help="$(python3 "$verify_script" --help 2>&1 || true)"
+          strict_help="$(python3 "$strict_script" --help 2>&1 || true)"
+          if ! printf '%s' "$verify_help" | grep -q -- '--ci' \
+             || ! printf '%s' "$verify_help" | grep -q -- '--baseline-dir' \
+             || ! printf '%s' "$verify_help" | grep -q -- '--output' \
+             || ! printf '%s' "$strict_help" | grep -q -- '--baseline-dir' \
+             || ! printf '%s' "$strict_help" | grep -q -- '--output'; then
+            echo "::error::Trusted runner ($runner_sha) does not support the required v2 CLI (--ci/--baseline-dir/--output); set vars.GATEHOUSE_FORMAL_RUNNER_REF to an independently approved compatible runner instead of using PR scripts."
+            printf '{"schema":"formal-ci-preflight/v2","passed":false,"reason":"incompatible_trusted_runner","runner_sha":"%s","base_sha":"%s"}\n' \
+              "$runner_sha" "$base_sha" > formal-evidence/preflight.json
+            exit 1
+          fi
+
+          resolved_tools_dir=""
+          if [ -n "$RUST_LEAN_TOOLS_DIR" ] && [ -d "$RUST_LEAN_TOOLS_DIR" ]; then
+            resolved_tools_dir="$RUST_LEAN_TOOLS_DIR"
+          elif [ -n "$RUST_LEAN_BUNDLE_URL" ] && [ -n "$RUST_LEAN_BUNDLE_SHA256" ]; then
+            mkdir -p "$RUNNER_TEMP/formal-tools"
+            curl -fsSL "$RUST_LEAN_BUNDLE_URL" -o "$RUNNER_TEMP/formal-tools.tar.gz"
+            printf '%s  %s\n' "$RUST_LEAN_BUNDLE_SHA256" "$RUNNER_TEMP/formal-tools.tar.gz" | sha256sum -c -
+            tar -xzf "$RUNNER_TEMP/formal-tools.tar.gz" -C "$RUNNER_TEMP/formal-tools"
+            resolved_tools_dir="$RUNNER_TEMP/formal-tools"
+          else
+            echo "::error::Missing verified external Lean/hax toolchain (configure vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR or vars.GATEHOUSE_RUST_LEAN_BUNDLE_URL + vars.GATEHOUSE_RUST_LEAN_BUNDLE_SHA256); failing closed."
+            printf '{"schema":"formal-ci-preflight/v2","passed":false,"reason":"missing_verified_toolchain","runner_sha":"%s","base_sha":"%s"}\n' \
+              "$runner_sha" "$base_sha" > formal-evidence/preflight.json
+            exit 1
+          fi
+
+          resolved_plugin_bin=""
+          if [ -n "$GATEPROBES_RUST_LEAN_BIN" ] && [ -x "$GATEPROBES_RUST_LEAN_BIN" ]; then
+            resolved_plugin_bin="$GATEPROBES_RUST_LEAN_BIN"
+          elif [ -n "$PLUGIN_URL" ] && [ -n "$PLUGIN_SHA256" ]; then
+            curl -fsSL "$PLUGIN_URL" -o "$RUNNER_TEMP/gateprobes-rust-lean"
+            printf '%s  %s\n' "$PLUGIN_SHA256" "$RUNNER_TEMP/gateprobes-rust-lean" | sha256sum -c -
+            chmod 0755 "$RUNNER_TEMP/gateprobes-rust-lean"
+            resolved_plugin_bin="$RUNNER_TEMP/gateprobes-rust-lean"
+          elif command -v gateprobes-rust-lean >/dev/null 2>&1; then
+            resolved_plugin_bin="$(command -v gateprobes-rust-lean)"
+          else
+            echo "::error::Missing verified gateprobes-rust-lean binary (configure vars.GATEPROBES_RUST_LEAN_BIN or vars.GATEPROBES_RUST_LEAN_URL + vars.GATEPROBES_RUST_LEAN_SHA256); failing closed."
+            printf '{"schema":"formal-ci-preflight/v2","passed":false,"reason":"missing_verified_plugin","runner_sha":"%s","base_sha":"%s"}\n' \
+              "$runner_sha" "$base_sha" > formal-evidence/preflight.json
+            exit 1
+          fi
+
+          printf '{"schema":"formal-ci-preflight/v2","passed":true,"candidate_sha":"%s","runner_sha":"%s","base_sha":"%s"}\n' \
+            "$cand_sha" "$runner_sha" "$base_sha" > formal-evidence/preflight.json
+          echo "tools_dir=$resolved_tools_dir" >> "$GITHUB_OUTPUT"
+          echo "plugin_bin=$resolved_plugin_bin" >> "$GITHUB_OUTPUT"
+
       - name: Run isolated Lean 4 + strict mutant verification against trusted base
         env:
-          RUST_LEAN_TOOLS_DIR: ${{ vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR }}
-          RUSTUP_HOME: ${{ vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR }}/rustup
-          HAX_CACHE_DIR: ${{ vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR }}/cache
+          RUST_LEAN_TOOLS_DIR: ${{ steps.preflight.outputs.tools_dir }}
+          RUSTUP_HOME: ${{ steps.preflight.outputs.tools_dir }}/rustup
+          HAX_CACHE_DIR: ${{ steps.preflight.outputs.tools_dir }}/cache
+          APPROVED_REF: ${{ vars.GATEHOUSE_FORMAL_APPROVED_CONTRACT_REF }}
         run: |
-          python3 trusted-base/tools/formal/verify_gatehouse_kernels.py \
+          extra_args=()
+          if [ -n "$APPROVED_REF" ]; then
+            extra_args+=(--approved-contract-dir approved-contract/tools/harness-gate/quality-core/verified-kernels)
+          fi
+          python3 trusted-runner/tools/formal/verify_gatehouse_kernels.py \
             --ci \
             --crate-dir candidate/tools/harness-gate/quality-core/verified-kernels \
             --tools-dir "$RUST_LEAN_TOOLS_DIR" \
             --baseline-dir trusted-base/tools/harness-gate/quality-core/verified-kernels \
+            "${extra_args[@]}" \
             --output formal-evidence/verify-gatehouse-kernels.json
 
       - name: Run dual-kernel strict/critical acceptance against trusted base
         env:
-          RUST_LEAN_TOOLS_DIR: ${{ vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR }}
-          RUSTUP_HOME: ${{ vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR }}/rustup
-          HAX_CACHE_DIR: ${{ vars.GATEHOUSE_RUST_LEAN_TOOLS_DIR }}/cache
-          GATEPROBES_RUST_LEAN_BIN: ${{ vars.GATEPROBES_RUST_LEAN_BIN }}
+          RUST_LEAN_TOOLS_DIR: ${{ steps.preflight.outputs.tools_dir }}
+          RUSTUP_HOME: ${{ steps.preflight.outputs.tools_dir }}/rustup
+          HAX_CACHE_DIR: ${{ steps.preflight.outputs.tools_dir }}/cache
+          GATEPROBES_RUST_LEAN_BIN: ${{ steps.preflight.outputs.plugin_bin }}
+          APPROVED_REF: ${{ vars.GATEHOUSE_FORMAL_APPROVED_CONTRACT_REF }}
+          EXPECTED_MANIFEST: ${{ vars.GATEHOUSE_FORMAL_TOOLCHAIN_MANIFEST }}
         run: |
-          python3 trusted-base/tools/formal/accept_verified_kernels_strict.py \
+          extra_args=()
+          if [ -n "$APPROVED_REF" ]; then
+            extra_args+=(--approved-contract-dir approved-contract/tools/harness-gate/quality-core/verified-kernels)
+          fi
+          if [ -n "$EXPECTED_MANIFEST" ]; then
+            extra_args+=(--expected-toolchain-manifest "$EXPECTED_MANIFEST")
+          fi
+          python3 trusted-runner/tools/formal/accept_verified_kernels_strict.py \
             --crate-dir candidate/tools/harness-gate/quality-core/verified-kernels \
             --tools-dir "$RUST_LEAN_TOOLS_DIR" \
+            --plugin-bin "$GATEPROBES_RUST_LEAN_BIN" \
             --baseline-dir trusted-base/tools/harness-gate/quality-core/verified-kernels \
+            "${extra_args[@]}" \
             --output formal-evidence/accept-verified-kernels-strict.json
 
       - name: Upload isolated formal evidence

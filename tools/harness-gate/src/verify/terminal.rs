@@ -16,7 +16,7 @@ pub(super) fn print(report: &VerificationReport) {
     }
 }
 
-fn step_message(step: &crate::process::TaskResult) -> Option<String> {
+pub(super) fn step_message(step: &crate::process::TaskResult) -> Option<String> {
     let default_code = match step_outcome(step) {
         StepOutcome::Pass | StepOutcome::Waived => return None,
         StepOutcome::Cancelled => FailureCode::StepCancelled,
