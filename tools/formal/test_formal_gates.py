@@ -501,6 +501,131 @@ class FormalGatesUnitTests(unittest.TestCase):
             self.assertFalse(res_pin["passed"])
             self.assertIn("trusted sha256 mismatch for lean", "\n".join(res_pin["violations"]))
 
+            # Also test multi-entry charon_driver layout matching real hax cache (aeneas + charon).
+            make_exe(hax_aeneas / "charon", 'echo "0.1.333 (cafebabe)"')
+            make_exe(hax_aeneas / "charon-driver", 'exit 0')
+            manifest_dual = strict_acc.collect_toolchain_manifest(
+                plugin_bin, tools_dir, base_env=env
+            )
+            self.assertEqual(len(manifest_dual["extraction_backends"]["charon_driver"]), 2)
+
+            # (d) Exact match between actual and expected extraction_backends passes.
+            expected_matching = strict_acc.json.loads(strict_acc.json.dumps(manifest_dual))
+            res_match = strict_acc.verify_toolchain_manifest(
+                manifest_dual, expected_manifest=expected_matching
+            )
+            self.assertTrue(res_match["passed"], res_match)
+
+            # (a) Tampering only both extraction_backends.charon_driver sha256s to 64 zeros fails
+            # both verify_toolchain_manifest AND strict_acc.main overall verdict!
+            expected_tampered_driver = strict_acc.json.loads(
+                strict_acc.json.dumps(manifest_dual)
+            )
+            for item in expected_tampered_driver["extraction_backends"]["charon_driver"]:
+                item["sha256"] = "0" * 64
+            res_driver = strict_acc.verify_toolchain_manifest(
+                manifest_dual, expected_manifest=expected_tampered_driver
+            )
+            self.assertFalse(res_driver["passed"])
+            self.assertIn(
+                "trusted extraction_backends.charon_driver",
+                "\n".join(res_driver["violations"]),
+            )
+
+            base_crate = self._copy_crate(root / "base-crate")
+            cand_crate = self._copy_crate(root / "cand-crate")
+            tampered_manifest_path = root / "expected-tampered-driver.json"
+            tampered_manifest_path.write_text(
+                strict_acc.json.dumps(expected_tampered_driver), encoding="utf-8"
+            )
+            strict_out_path = root / "strict-driver-fail.json"
+            with mock.patch.object(
+                strict_acc, "collect_toolchain_manifest", return_value=manifest_dual
+            ), mock.patch.object(
+                strict_acc,
+                "scenario_1_normal_pass",
+                side_effect=AssertionError("scenarios must not run when toolchain audit fails"),
+            ):
+                rc_strict = strict_acc.main(
+                    [
+                        "--crate-dir",
+                        str(cand_crate),
+                        "--baseline-dir",
+                        str(base_crate),
+                        "--tools-dir",
+                        str(tools_dir),
+                        "--plugin-bin",
+                        str(plugin_bin),
+                        "--expected-toolchain-manifest",
+                        str(tampered_manifest_path),
+                        "--output",
+                        str(strict_out_path),
+                    ]
+                )
+            self.assertEqual(rc_strict, 1)
+            strict_payload = strict_acc.json.loads(
+                strict_out_path.read_text(encoding="utf-8")
+            )
+            self.assertFalse(strict_payload["passed"])
+            self.assertFalse(strict_payload["toolchain_audit"]["passed"])
+            self.assertEqual(strict_payload["scenario_count"], 0)
+            self.assertIn(
+                "trusted extraction_backends.charon_driver",
+                "\n".join(strict_payload["toolchain_audit"]["violations"]),
+            )
+
+            # (b) Removing extraction_backends or a required backend from actual manifest fails closed.
+            no_backends = strict_acc.json.loads(strict_acc.json.dumps(manifest_dual))
+            no_backends.pop("extraction_backends")
+            res_no_backends = strict_acc.verify_toolchain_manifest(
+                no_backends, expected_manifest=expected_matching
+            )
+            self.assertFalse(res_no_backends["passed"])
+            self.assertIn(
+                "missing extraction_backends inventory",
+                "\n".join(res_no_backends["violations"]),
+            )
+            res_no_backends_unpinned = strict_acc.verify_toolchain_manifest(no_backends)
+            self.assertFalse(res_no_backends_unpinned["passed"])
+
+            missing_aeneas = strict_acc.json.loads(strict_acc.json.dumps(manifest_dual))
+            missing_aeneas["extraction_backends"]["aeneas"] = []
+            res_missing_aeneas = strict_acc.verify_toolchain_manifest(missing_aeneas)
+            self.assertFalse(res_missing_aeneas["passed"])
+            self.assertIn(
+                "required extraction backend missing from toolchain manifest: aeneas",
+                "\n".join(res_missing_aeneas["violations"]),
+            )
+
+            # (c) Unrecognized backend constraint key (or unrecognized field) in expected_manifest fails closed.
+            bad_backend_key = {
+                "extraction_backends": {
+                    "unknown_backend": [{"sha256": "a" * 64}],
+                }
+            }
+            res_unknown_key = strict_acc.verify_toolchain_manifest(
+                manifest_dual, expected_manifest=bad_backend_key
+            )
+            self.assertFalse(res_unknown_key["passed"])
+            self.assertIn(
+                "unrecognized extraction_backends constraint key",
+                "\n".join(res_unknown_key["violations"]),
+            )
+
+            bad_backend_field = {
+                "extraction_backends": {
+                    "charon_driver": [{"unknown_field": "x"}],
+                }
+            }
+            res_unknown_field = strict_acc.verify_toolchain_manifest(
+                manifest_dual, expected_manifest=bad_backend_field
+            )
+            self.assertFalse(res_unknown_field["passed"])
+            self.assertIn(
+                "unrecognized constraint field",
+                "\n".join(res_unknown_field["violations"]),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -333,11 +333,173 @@ def collect_toolchain_manifest(
     }
 
 
+REQUIRED_EXTRACTION_BACKENDS = (
+    "charon",
+    "charon_driver",
+    "aeneas",
+    "nightly_rustc",
+)
+
+BACKEND_CONSTRAINT_FIELDS: dict[str, frozenset[str]] = {
+    "charon": frozenset({"path", "sha256", "version"}),
+    "charon_driver": frozenset({"path", "sha256", "needed_rustc_driver"}),
+    "aeneas": frozenset({"path", "sha256", "version"}),
+    "nightly_rustc": frozenset({"toolchain", "path", "sha256", "version"}),
+}
+
+
+def _backend_entry_matches_constraint(
+    actual: dict[str, Any], constraint: dict[str, Any], backend_key: str
+) -> bool:
+    for field, expected_value in constraint.items():
+        if field == "needed_rustc_driver":
+            act_val = actual.get("needed_rustc_driver")
+            if not isinstance(act_val, list) or not isinstance(expected_value, list):
+                return False
+            if sorted(str(v) for v in act_val) != sorted(str(v) for v in expected_value):
+                return False
+        else:
+            if actual.get(field) != expected_value:
+                return False
+    return True
+
+
+def _verify_extraction_backends(
+    manifest: dict[str, Any],
+    expected_backends: Any,
+    violations: list[str],
+) -> None:
+    backends = manifest.get("extraction_backends")
+    if not isinstance(backends, dict):
+        violations.append("toolchain manifest missing extraction_backends inventory")
+        actual_by_key: dict[str, list[dict[str, Any]]] = {}
+    else:
+        actual_by_key = {}
+        for key in REQUIRED_EXTRACTION_BACKENDS:
+            entries = backends.get(key)
+            if not isinstance(entries, list) or not entries:
+                violations.append(
+                    f"required extraction backend missing from toolchain manifest: {key}"
+                )
+                continue
+            valid_entries: list[dict[str, Any]] = []
+            for idx, item in enumerate(entries):
+                if not isinstance(item, dict):
+                    violations.append(
+                        f"extraction_backends.{key}[{idx}] must be an object"
+                    )
+                    continue
+                if not item.get("path"):
+                    violations.append(
+                        f"extraction_backends.{key}[{idx}] missing binary path"
+                    )
+                sha = item.get("sha256")
+                if not isinstance(sha, str) or len(sha) != 64:
+                    violations.append(
+                        f"extraction_backends.{key}[{idx}] missing valid sha256 digest"
+                    )
+                if key in ("charon", "aeneas", "nightly_rustc"):
+                    ver = item.get("version")
+                    if not isinstance(ver, str) or not ver.strip():
+                        violations.append(
+                            f"extraction_backends.{key}[{idx}] missing version"
+                        )
+                    elif key == "nightly_rustc" and (
+                        not ver.startswith("rustc ") or "nightly" not in ver
+                    ):
+                        violations.append(
+                            f"extraction_backends.nightly_rustc[{idx}] unexpected version: {ver!r}"
+                        )
+                if key == "nightly_rustc":
+                    tc = item.get("toolchain")
+                    if not isinstance(tc, str) or not tc.strip():
+                        violations.append(
+                            f"extraction_backends.nightly_rustc[{idx}] missing toolchain name"
+                        )
+                if key == "charon_driver":
+                    needed = item.get("needed_rustc_driver")
+                    if not isinstance(needed, list):
+                        violations.append(
+                            f"extraction_backends.charon_driver[{idx}] missing needed_rustc_driver list"
+                        )
+                valid_entries.append(item)
+            actual_by_key[key] = valid_entries
+
+    if expected_backends is None:
+        return
+    if not isinstance(expected_backends, dict):
+        violations.append("expected_manifest extraction_backends must be an object")
+        return
+
+    unknown_backend_keys = sorted(
+        set(expected_backends.keys()) - set(REQUIRED_EXTRACTION_BACKENDS)
+    )
+    if unknown_backend_keys:
+        violations.append(
+            f"unrecognized extraction_backends constraint key(s) in expected_manifest: {unknown_backend_keys}"
+        )
+
+    for key, raw_spec in expected_backends.items():
+        if key not in REQUIRED_EXTRACTION_BACKENDS:
+            continue
+        if isinstance(raw_spec, dict):
+            constraints = [raw_spec]
+        elif isinstance(raw_spec, list) and raw_spec:
+            constraints = raw_spec
+        else:
+            violations.append(
+                f"expected_manifest extraction_backends.{key} must be a non-empty list or object"
+            )
+            continue
+
+        allowed_fields = BACKEND_CONSTRAINT_FIELDS[key]
+        valid_constraints: list[dict[str, Any]] = []
+        for idx, item in enumerate(constraints):
+            if not isinstance(item, dict) or not item:
+                violations.append(
+                    f"expected_manifest extraction_backends.{key}[{idx}] must be a non-empty object"
+                )
+                continue
+            unknown_fields = sorted(set(item.keys()) - allowed_fields)
+            if unknown_fields:
+                violations.append(
+                    f"unrecognized constraint field(s) in expected_manifest extraction_backends.{key}[{idx}]: {unknown_fields}"
+                )
+                continue
+            valid_constraints.append(item)
+
+        actual_entries = actual_by_key.get(key, [])
+        if not actual_entries:
+            violations.append(
+                f"expected extraction backend missing from manifest: {key}"
+            )
+            continue
+
+        for idx, constraint in enumerate(valid_constraints):
+            if not any(
+                _backend_entry_matches_constraint(act, constraint, key)
+                for act in actual_entries
+            ):
+                violations.append(
+                    f"trusted extraction_backends.{key}[{idx}] mismatch: no actual entry satisfies {constraint}"
+                )
+
+        if valid_constraints:
+            for idx, act in enumerate(actual_entries):
+                if not any(
+                    _backend_entry_matches_constraint(act, constraint, key)
+                    for constraint in valid_constraints
+                ):
+                    violations.append(
+                        f"untrusted actual extraction_backends.{key}[{idx}] ({act.get('path')}, sha256={act.get('sha256')}) does not match expected_manifest"
+                    )
+
+
 def verify_toolchain_manifest(
     manifest: dict[str, Any],
     expected_manifest: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Fail-closed verification of tool identity, doctor health, and optional pinned digests."""
+    """Fail-closed verification of tool identity, extraction backends, doctor health, and optional pinned digests."""
     violations: list[str] = []
 
     required_tools = (
@@ -441,23 +603,68 @@ def verify_toolchain_manifest(
                                 f"tool path conflict for {doc_name}: doctor={doc_path!r} vs manifest={man_path!r}"
                             )
 
+    expected_backends = None
     if expected_manifest is not None:
-        expected_tools = expected_manifest.get("tools", expected_manifest)
-        for key, spec in expected_tools.items():
-            if not isinstance(spec, dict) or key not in required_tools:
-                continue
-            actual = manifest.get(key) or {}
-            if not actual.get("found"):
-                violations.append(f"expected tool missing: {key}")
-                continue
-            if "sha256" in spec and actual.get("sha256") != spec["sha256"]:
-                violations.append(
-                    f"trusted sha256 mismatch for {key}: expected {spec['sha256']}, got {actual.get('sha256')}"
-                )
-            if "version" in spec and actual.get("version") != spec["version"]:
-                violations.append(
-                    f"trusted version mismatch for {key}: expected {spec['version']!r}, got {actual.get('version')!r}"
-                )
+        if not isinstance(expected_manifest, dict):
+            violations.append("expected_manifest must be a JSON object")
+        else:
+            unwrapped = (
+                expected_manifest["toolchain_manifest"]
+                if isinstance(expected_manifest.get("toolchain_manifest"), dict)
+                and "tools" not in expected_manifest
+                else expected_manifest
+            )
+            if "tools" in unwrapped:
+                expected_tools = unwrapped["tools"]
+                if not isinstance(expected_tools, dict):
+                    violations.append("expected_manifest.tools must be a JSON object")
+                    expected_tools = {}
+                else:
+                    unknown_tools = sorted(set(expected_tools.keys()) - set(required_tools))
+                    if unknown_tools:
+                        violations.append(
+                            f"unrecognized tool constraint key(s) in expected_manifest.tools: {unknown_tools}"
+                        )
+            else:
+                expected_tools = unwrapped
+                known_manifest_keys = set(required_tools) | {
+                    "extraction_backends",
+                    "doctor_returncode",
+                    "doctor_critical",
+                    "doctor_stderr",
+                    "section_10_note",
+                }
+                unknown_top = sorted(set(unwrapped.keys()) - known_manifest_keys)
+                if unknown_top:
+                    violations.append(
+                        f"unrecognized constraint key(s) in expected_manifest: {unknown_top}"
+                    )
+
+            for key, spec in expected_tools.items():
+                if key not in required_tools:
+                    continue
+                if not isinstance(spec, dict):
+                    violations.append(
+                        f"expected_manifest tool constraint for {key} must be an object"
+                    )
+                    continue
+                actual = manifest.get(key) or {}
+                if not actual.get("found"):
+                    violations.append(f"expected tool missing: {key}")
+                    continue
+                if "sha256" in spec and actual.get("sha256") != spec["sha256"]:
+                    violations.append(
+                        f"trusted sha256 mismatch for {key}: expected {spec['sha256']}, got {actual.get('sha256')}"
+                    )
+                if "version" in spec and actual.get("version") != spec["version"]:
+                    violations.append(
+                        f"trusted version mismatch for {key}: expected {spec['version']!r}, got {actual.get('version')!r}"
+                    )
+
+            if "extraction_backends" in unwrapped:
+                expected_backends = unwrapped["extraction_backends"]
+
+    _verify_extraction_backends(manifest, expected_backends, violations)
 
     return {
         "passed": not violations,
