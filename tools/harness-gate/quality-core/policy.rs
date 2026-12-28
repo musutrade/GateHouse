@@ -42,7 +42,7 @@ fn state(value: &str) -> Result<GateState> {
     serde_json::from_value(json!(value)).map_err(|_| error("unknown gate state"))
 }
 
-fn parse_violation(value: &str) -> Result<Violation> {
+pub(crate) fn parse_violation(value: &str) -> Result<Violation> {
     match value {
         "fail" => Ok(Violation::Fail),
         "warning" => Ok(Violation::Warning),
@@ -51,7 +51,7 @@ fn parse_violation(value: &str) -> Result<Violation> {
     }
 }
 
-fn validate_rule_combination(rule: &Value) -> Result<()> {
+pub(crate) fn validate_rule_combination(rule: &Value) -> Result<()> {
     let required = rule["required"]
         .as_bool()
         .ok_or_else(|| error("policy required must be a boolean"))?;

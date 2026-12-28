@@ -887,13 +887,13 @@ auditor 是确定性的整文件正则扫描器，不是语言 parser。正则�
 
 ### 13.3 可选结构依赖方向规则（`[[dependency_rules]]`）
 
-Audit v2 新增可选 `[[dependency_rules]]` 用于单一关系的结构化依赖方向审计（缺省时与既有正则 Audit v2 完全等价）。声明即必需且 fail-closed：
+Audit v2 新增可选 `[[dependency_rules]]` 用于单一关系的结构化依赖方向审计（缺省时与既有正则 Audit v2 完全等价；显式声明空数组 `dependency_rules = []` 会 fail-closed 报错）。声明即必需且 fail-closed：
 
 - `relation`：当前仅支持 `"cargo-workspace-direct-normal/v1"`（单个 Cargo workspace 固定 target/features 下的直接 `normal` 包依赖 `consumer -> dependency`）；
-- `graph_path` 与 `expected_graph_sha256`：外部受控生成的 [dependency-graph/v1](../schema/dependency-graph.schema.json) 事实相对路径及其固定 SHA-256（在有界读取后对同一份原始字节先验摘要再解析）；
-- `workspace_manifest`、`lockfile`、`source_inputs` 与 `resolution`：绑定当前 `execution_root`（含 staged snapshot）与独立解析选项摘要（避免循环嵌入）；
-- `member_layers`、`allowed_edges`、`allow_same_layer`、`forbid_cycles = true`：显式成员→层映射与允许有序层对，禁止通配符、自环与环；
-- 缺失、未解析、不完整、摘要/源/锁/选项漂移、越界/链接、超限/超时或命中 `[paths].exclude` 覆盖冲突一律 fail-closed 阻断（无正则兜底），违规计入 `arch_violations` 并透传至 `verify`、`#204` 摘要与 `#69` 只读 findings/SARIF。
+- `graph_path` 与 `expected_graph_sha256`：外部受控生成的 [dependency-graph/v1](../schema/dependency-graph.schema.json) 事实相对路径及其固定 SHA-256（在有界读取后对同一份原始字节先验摘要再单遍严格解析，拒绝重复键与可选列字面 `null`）；
+- `workspace_manifest`、`lockfile`、`source_inputs` 与 `resolution`：绑定当前 `execution_root`（含 staged snapshot）与独立解析选项摘要（避免循环嵌入）；每个成员 `manifest_path` 与每条边 `source.file` 都必须纳入已核验的 `source_inputs`（上限与发布 Schema 一致：最多 4096 项输入、256 个 features）；
+- `member_layers`、`allowed_edges`、`allow_same_layer`、`forbid_cycles = true`：显式成员→层映射与允许有序层对，禁止通配符、自环与环（含环数量/见证字节上限与持续超时预算检查）；
+- 缺失、未解析、不完整、摘要/源/锁/选项漂移、受控生产者失败/超时残留旧图、越界/链接、超限/超时或命中 `[paths].exclude` 覆盖冲突一律 fail-closed 阻断（无正则兜底），违规计入 `arch_violations` 并透传至 `verify` 与 `#204` 摘要；在 `#69` 只读 `findings normalize` / SARIF 导出中，`native/1` 发现包必须绑定**同一次**不可变 `verify --staged` 核心产出的 `report_sha256` 与 Git `tree`（跨调用或不完整包一律拒绝且不改写已封存核心报告）。
 
 ## 15. 最小完整示例
 

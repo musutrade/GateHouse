@@ -220,6 +220,11 @@ fn debt_str(debt: RatchetDebt) -> &'static str {
 }
 
 pub fn decision(rule: &Value, head: &Value, base: Option<&Value>) -> Result<(String, Value)> {
+    if rule.get("required").is_some() {
+        super::policy::validate_rule_combination(rule)?;
+    } else {
+        super::policy::parse_violation(string(&rule["on_violation"]))?;
+    }
     let op_str = string(&rule["operator"]);
     let absolute = compare(head, op_str, &rule["limit"])?;
     let base_pass = base

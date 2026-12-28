@@ -429,11 +429,13 @@ fn disallowed_edge_cycle_and_self_loop_block_audit_verify_summary_and_findings()
         .all(|v| v["rule"] == "workspace.layer-direction"));
     assert!(projected.iter().all(|v| v["severity"] == "arch"));
 
-    // 3. #69 read-only findings normalize + SARIF export consumes an immutable staged Core report cleanly.
+    // 3. #69 read-only findings normalize + SARIF export consumes the SAME immutable staged Core invocation cleanly.
     let staged_fail = f.ctx.run_harness_gate(&["verify", "--staged", "--json"]);
     assert_failure(&staged_fail);
     let staged_summary: Value = serde_json::from_str(&stdout_str(&staged_fail)).unwrap();
     assert_eq!(staged_summary["status"], "FAIL");
+    let staged_projected = staged_summary["audit_violations"].as_array().unwrap();
+    assert!(!staged_projected.is_empty(), "{staged_summary}");
     let inv_dir = Path::new(staged_summary["invocation_id"].as_str().unwrap());
     let report_dir = f
         .ctx
@@ -465,7 +467,7 @@ fn disallowed_edge_cycle_and_self_loop_block_audit_verify_summary_and_findings()
     .unwrap()
     .trim()
     .to_string();
-    let native_findings: Vec<Value> = projected
+    let native_findings: Vec<Value> = staged_projected
         .iter()
         .map(|v| {
             json!({
@@ -561,6 +563,41 @@ fn disallowed_edge_cycle_and_self_loop_block_audit_verify_summary_and_findings()
     ]);
     assert_failure(&bad_norm);
     assert!(!bad_norm_path.exists());
+
+    // Cross-invocation mismatch: a second staged run on different staged content yields a new
+    // report_sha256 & tree, so pairing run 1's bundle with run 2's Core report MUST be rejected!
+    f.ctx
+        .write_file("crates/app/src/lib.rs", "pub fn app() { /* rev 2 */ }\n");
+    assert!(Command::new("git")
+        .args(["add", "crates/app/src/lib.rs"])
+        .current_dir(&f.ctx.project_root)
+        .status()
+        .unwrap()
+        .success());
+    let staged_fail_2 = f.ctx.run_harness_gate(&["verify", "--staged", "--json"]);
+    assert_failure(&staged_fail_2);
+    let staged_summary_2: Value = serde_json::from_str(&stdout_str(&staged_fail_2)).unwrap();
+    let core_path_2 = f
+        .ctx
+        .project_root
+        .join(".harness-gate/reports/invocations")
+        .join(staged_summary_2["invocation_id"].as_str().unwrap())
+        .join("test_result.json");
+    assert_ne!(sha256_hex(&fs::read(&core_path_2).unwrap()), machine_sha);
+    let cross_norm_path = f.ctx.project_root.join("cross-normalized.json");
+    let cross_norm = f.ctx.run_harness_gate(&[
+        "findings",
+        "normalize",
+        "--input",
+        bundle_arg,
+        "--report",
+        core_path_2.to_str().unwrap(),
+        "--output",
+        cross_norm_path.to_str().unwrap(),
+    ]);
+    assert_failure(&cross_norm);
+    assert!(!cross_norm_path.exists());
+
     // Verify the sealed machine result was not mutated after findings consumption.
     assert_eq!(sha256_hex(&fs::read(&core_path).unwrap()), machine_sha);
 }
@@ -568,14 +605,25 @@ fn disallowed_edge_cycle_and_self_loop_block_audit_verify_summary_and_findings()
 #[test]
 fn fail_closed_matrix_rejects_drift_tamper_partial_bounds_excludes_and_staged_mismatch() {
     let f = WorkspaceFixture::new();
-    let valid_edges = json!([{
-        "from": "app",
-        "to": "domain",
-        "kind": "normal",
-        "declared_name": "domain",
-        "optional": false,
-        "source": {"file": "crates/app/Cargo.toml", "start_line": 5, "end_line": 5}
-    }]);
+    // Matches the fixture Cargo.toml declarations: app -> domain and infra -> domain.
+    let valid_edges = json!([
+        {
+            "from": "app",
+            "to": "domain",
+            "kind": "normal",
+            "declared_name": "domain",
+            "optional": false,
+            "source": {"file": "crates/app/Cargo.toml", "start_line": 5, "end_line": 5}
+        },
+        {
+            "from": "infra",
+            "to": "domain",
+            "kind": "normal",
+            "declared_name": "domain",
+            "optional": false,
+            "source": {"file": "crates/infra/Cargo.toml", "start_line": 5, "end_line": 5}
+        }
+    ]);
     let base_graph = f.build_graph(valid_edges);
     f.write_graph_and_audit(&base_graph, false, &[], "");
     f.init_git_commit();
@@ -679,14 +727,93 @@ fn fail_closed_matrix_rejects_drift_tamper_partial_bounds_excludes_and_staged_mi
         stderr_str(&out)
     );
 
-    // 8. #205 diagnose --file expands when declared dependency_rules source input (Cargo.toml) changes!
-    let diag = f
+    // 8. #205 diagnose --file: unrelated source edit stays bounded; ordinary member Cargo.toml
+    //    edit (not Cargo.lock!) AND non-default graph fact edit expand with CONTROL_OR_LOCK_CHANGED.
+    let mut f_diag = WorkspaceFixture::new();
+    f_diag.graph_rel = "arch/workspace-graph.json".into();
+    fs::create_dir_all(f_diag.ctx.project_root.join("arch")).unwrap();
+    let diag_graph = f_diag.build_graph(json!([
+        {
+            "from": "app",
+            "to": "domain",
+            "kind": "normal",
+            "declared_name": "domain",
+            "optional": false,
+            "source": {"file": "crates/app/Cargo.toml", "start_line": 5, "end_line": 5}
+        },
+        {
+            "from": "infra",
+            "to": "domain",
+            "kind": "normal",
+            "declared_name": "domain",
+            "optional": false,
+            "source": {"file": "crates/infra/Cargo.toml", "start_line": 5, "end_line": 5}
+        }
+    ]));
+    f_diag.write_graph_and_audit(&diag_graph, false, &[], "");
+    f_diag.init_git_commit();
+
+    // 8a. Control: editing an unrelated app source file stays bounded to ["app"].
+    f_diag
         .ctx
-        .run_harness_gate(&["diagnose", "--file", "crates/app/src/lib.rs", "--json"]);
-    assert_success(&diag);
-    let diag_json: Value = serde_json::from_str(&stdout_str(&diag)).unwrap();
-    assert_eq!(diag_json["authoritative"], false);
-    assert_eq!(diag_json["status"], "expanded");
+        .write_file("crates/app/src/lib.rs", "pub fn app() { /* bounded */ }\n");
+    let diag_bounded =
+        f_diag
+            .ctx
+            .run_harness_gate(&["diagnose", "--file", "crates/app/src/lib.rs", "--json"]);
+    assert_success(&diag_bounded);
+    let bounded_json: Value = serde_json::from_str(&stdout_str(&diag_bounded)).unwrap();
+    assert_eq!(bounded_json["authoritative"], false);
+    assert_eq!(bounded_json["status"], "bounded");
+    assert_eq!(bounded_json["affected_components"], json!(["app"]));
+
+    // 8b. Editing ordinary member crates/domain/Cargo.toml (not Cargo.lock!) triggers CONTROL_OR_LOCK_CHANGED.
+    let orig_domain_toml = f_diag.ctx.read_file("crates/domain/Cargo.toml");
+    f_diag.ctx.write_file(
+        "crates/domain/Cargo.toml",
+        &format!("{orig_domain_toml}# touched member manifest\n"),
+    );
+    let diag_member =
+        f_diag
+            .ctx
+            .run_harness_gate(&["diagnose", "--file", "crates/app/src/lib.rs", "--json"]);
+    assert_success(&diag_member);
+    let member_json: Value = serde_json::from_str(&stdout_str(&diag_member)).unwrap();
+    assert_eq!(member_json["status"], "expanded");
+    assert!(member_json["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["code"] == "CONTROL_OR_LOCK_CHANGED"));
+    assert_eq!(
+        member_json["affected_components"],
+        json!(["app", "domain", "infra"])
+    );
+
+    // 8c. Restore member manifest, edit non-default-dir graph fact arch/workspace-graph.json -> expands!
+    f_diag
+        .ctx
+        .write_file("crates/domain/Cargo.toml", &orig_domain_toml);
+    let orig_graph = f_diag.ctx.read_file("arch/workspace-graph.json");
+    f_diag
+        .ctx
+        .write_file("arch/workspace-graph.json", &format!("{orig_graph}\n"));
+    let diag_graph_edit =
+        f_diag
+            .ctx
+            .run_harness_gate(&["diagnose", "--file", "crates/app/src/lib.rs", "--json"]);
+    assert_success(&diag_graph_edit);
+    let graph_edit_json: Value = serde_json::from_str(&stdout_str(&diag_graph_edit)).unwrap();
+    assert_eq!(graph_edit_json["status"], "expanded");
+    assert!(graph_edit_json["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["code"] == "CONTROL_OR_LOCK_CHANGED"));
+    assert_eq!(
+        graph_edit_json["affected_components"],
+        json!(["app", "domain", "infra"])
+    );
 
     // 9. Staged hook evaluates against the staged snapshot (un-staged Cargo.lock drift does not break clean staged commit, while staged Cargo.lock drift DOES fail hook!).
     let hook_clean = f.ctx.run_harness_gate(&["hook", "--json"]);
@@ -801,4 +928,292 @@ to = "domain"
             stderr_str(&out)
         );
     }
+
+    // Explicit empty `dependency_rules = []` must be rejected by runtime audit.
+    let explicit_empty = r#"version = 2
+dependency_rules = []
+[engine]
+ignore_filename = ".auditignore"
+json_report_filename = "audit-report.json"
+markdown_report_filename = "audit-report.md"
+markdown_max_bytes = 65536
+markdown_occurrences_per_rule = 20
+"#;
+    f.ctx.write_file(".harness-gate/audit.toml", explicit_empty);
+    let out_empty = f.ctx.run_harness_gate(&["audit"]);
+    assert_failure(&out_empty);
+    assert!(
+        stderr_str(&out_empty).contains("empty `dependency_rules = []`"),
+        "{}",
+        stderr_str(&out_empty)
+    );
+}
+
+#[test]
+fn unbound_member_manifest_edge_source_producer_failure_and_schema_runtime_bounds_fail_closed() {
+    // A1: Omitting a member Cargo.toml (crates/domain/Cargo.toml) from BOTH audit.toml source_inputs
+    // and graph source_identity.inputs while keeping the `domain` node must fail closed in both
+    // working-tree `audit` and `--staged` `hook` (prevents bypassing stale checks via unmonitored manifest).
+    let mut f = WorkspaceFixture::new();
+    f.source_inputs = vec![
+        "Cargo.toml".into(),
+        "Cargo.lock".into(),
+        "crates/app/Cargo.toml".into(),
+        "crates/infra/Cargo.toml".into(),
+    ];
+    let edges = json!([
+        {
+            "from": "app",
+            "to": "domain",
+            "kind": "normal",
+            "declared_name": "domain",
+            "optional": false,
+            "source": {"file": "crates/app/Cargo.toml", "start_line": 5, "end_line": 5}
+        },
+        {
+            "from": "infra",
+            "to": "domain",
+            "kind": "normal",
+            "declared_name": "domain",
+            "optional": false,
+            "source": {"file": "crates/infra/Cargo.toml", "start_line": 5, "end_line": 5}
+        }
+    ]);
+    let graph_missing_domain_input = f.build_graph(edges.clone());
+    let graph_bytes = serde_json::to_vec_pretty(&graph_missing_domain_input).unwrap();
+    let graph_sha = sha256_hex(&graph_bytes);
+    fs::write(f.ctx.project_root.join(&f.graph_rel), &graph_bytes).unwrap();
+    f.ctx.write_file(
+        ".harness-gate/audit.toml",
+        &format!(
+            r#"version = 2
+[engine]
+ignore_filename = ".auditignore"
+json_report_filename = "audit-report.json"
+markdown_report_filename = "audit-report.md"
+markdown_max_bytes = 65536
+markdown_occurrences_per_rule = 20
+
+[[dependency_rules]]
+id = "workspace.layer-direction"
+relation = "cargo-workspace-direct-normal/v1"
+graph_path = "{graph_rel}"
+expected_graph_sha256 = "{graph_sha}"
+workspace_manifest = "Cargo.toml"
+lockfile = "Cargo.lock"
+source_inputs = ["Cargo.toml", "Cargo.lock", "crates/app/Cargo.toml", "crates/infra/Cargo.toml"]
+allow_same_layer = false
+forbid_cycles = true
+suggestion = "Bind all member manifests."
+
+[dependency_rules.resolution]
+target = "x86_64-unknown-linux-gnu"
+features = []
+no_default_features = false
+all_features = false
+dependency_kind = "normal"
+
+[dependency_rules.member_layers]
+app = "app"
+domain = "domain"
+infra = "infra"
+
+[[dependency_rules.allowed_edges]]
+from = "app"
+to = "domain"
+
+[[dependency_rules.allowed_edges]]
+from = "infra"
+to = "domain"
+"#,
+            graph_rel = f.graph_rel,
+        ),
+    );
+    f.init_git_commit();
+
+    let out_wt = f.ctx.run_harness_gate(&["audit"]);
+    assert_failure(&out_wt);
+    assert!(
+        stderr_str(&out_wt).contains("is not bound in source_inputs"),
+        "{}",
+        stderr_str(&out_wt)
+    );
+    let out_hook = f.ctx.run_harness_gate(&["hook", "--json"]);
+    assert_failure(&out_hook);
+
+    // A1 (edge source): An edge declaring a source file not bound in source_inputs must fail closed.
+    let f2 = WorkspaceFixture::new();
+    let unbound_edge_graph = f2.build_graph(json!([
+        {
+            "from": "app",
+            "to": "domain",
+            "kind": "normal",
+            "declared_name": "domain",
+            "optional": false,
+            "source": {"file": "crates/app/src/lib.rs", "start_line": 1, "end_line": 1}
+        }
+    ]));
+    f2.write_graph_and_audit(&unbound_edge_graph, false, &[], "");
+    let out_edge = f2.ctx.run_harness_gate(&["audit"]);
+    assert_failure(&out_edge);
+    assert!(
+        stderr_str(&out_edge).contains("edge source")
+            && stderr_str(&out_edge).contains("is not bound in source_inputs"),
+        "{}",
+        stderr_str(&out_edge)
+    );
+
+    // A1 (producer failure/timeout leaving leftover old graph):
+    // Start with a valid bound DAG; modify crates/domain/Cargo.toml; simulate a controlled
+    // external producer that fails/exits non-zero (leaving the old graph untouched on disk).
+    // Core must refuse to consume the leftover old graph!
+    let f3 = WorkspaceFixture::new();
+    let valid_graph = f3.build_graph(edges.clone());
+    f3.write_graph_and_audit(&valid_graph, false, &[], "");
+    assert_success(&f3.ctx.run_harness_gate(&["audit"]));
+
+    // Member manifest changes (e.g. adding reverse dep); external producer fails and leaves old graph behind.
+    f3.ctx.write_file(
+        "crates/domain/Cargo.toml",
+        "[package]\nname = \"domain\"\nversion = \"0.1.0\"\n[dependencies]\ninfra = { path = \"../infra\" }\n",
+    );
+    let producer_status = Command::new("sh")
+        .args([
+            "-c",
+            "echo 'producer timeout / cargo metadata failed' >&2; exit 124",
+        ])
+        .current_dir(&f3.ctx.project_root)
+        .status()
+        .unwrap();
+    assert!(!producer_status.success());
+    // Leftover graph on disk still has old valid SHA, but Core detects source_inputs drift and blocks!
+    let out_leftover = f3.ctx.run_harness_gate(&["audit"]);
+    assert_failure(&out_leftover);
+    assert!(
+        stderr_str(&out_leftover).contains("stale graph")
+            && stderr_str(&out_leftover).contains("crates/domain/Cargo.toml"),
+        "{}",
+        stderr_str(&out_leftover)
+    );
+
+    // A2 (runtime bounds parity with schema): resolution.features 256 passes, 257 fails;
+    // explicit JSON null on optional edge source fields fails runtime parsing.
+    let f4 = WorkspaceFixture::new();
+    let feats_256: Vec<String> = (0..256).map(|i| format!("f{i}")).collect();
+    let feats_256_refs: Vec<&str> = feats_256.iter().map(String::as_str).collect();
+    let mut g256 = f4.build_graph(edges.clone());
+    g256["resolution"]["features"] = json!(feats_256);
+    g256["resolution"]["options_digest"] = json!(options_digest(
+        "cargo-workspace-direct-normal/v1",
+        "Cargo.toml",
+        "Cargo.lock",
+        "x86_64-unknown-linux-gnu",
+        &feats_256_refs,
+        false,
+        false,
+        "normal",
+    ));
+    let feat_toml_256 = feats_256
+        .iter()
+        .map(|s| format!("{s:?}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let g256_bytes = serde_json::to_vec_pretty(&g256).unwrap();
+    let g256_sha = sha256_hex(&g256_bytes);
+    fs::write(f4.ctx.project_root.join(&f4.graph_rel), &g256_bytes).unwrap();
+    let make_feat_audit = |sha: &str, feat_list: &str| {
+        format!(
+            r#"version = 2
+[engine]
+ignore_filename = ".auditignore"
+json_report_filename = "audit-report.json"
+markdown_report_filename = "audit-report.md"
+markdown_max_bytes = 65536
+markdown_occurrences_per_rule = 20
+
+[[dependency_rules]]
+id = "workspace.features-bound"
+relation = "cargo-workspace-direct-normal/v1"
+graph_path = ".harness-gate/dependency-graph.json"
+expected_graph_sha256 = "{sha}"
+workspace_manifest = "Cargo.toml"
+lockfile = "Cargo.lock"
+source_inputs = ["Cargo.toml", "Cargo.lock", "crates/app/Cargo.toml", "crates/domain/Cargo.toml", "crates/infra/Cargo.toml"]
+allow_same_layer = false
+forbid_cycles = true
+suggestion = "Bound features."
+
+[dependency_rules.resolution]
+target = "x86_64-unknown-linux-gnu"
+features = [{feat_list}]
+no_default_features = false
+all_features = false
+dependency_kind = "normal"
+
+[dependency_rules.member_layers]
+app = "app"
+domain = "domain"
+infra = "infra"
+
+[[dependency_rules.allowed_edges]]
+from = "app"
+to = "domain"
+
+[[dependency_rules.allowed_edges]]
+from = "infra"
+to = "domain"
+"#
+        )
+    };
+    f4.ctx.write_file(
+        ".harness-gate/audit.toml",
+        &make_feat_audit(&g256_sha, &feat_toml_256),
+    );
+    assert_success(&f4.ctx.run_harness_gate(&["audit"]));
+
+    let feats_257: Vec<String> = (0..257).map(|i| format!("f{i}")).collect();
+    let feats_257_refs: Vec<&str> = feats_257.iter().map(String::as_str).collect();
+    let mut g257 = f4.build_graph(edges.clone());
+    g257["resolution"]["features"] = json!(feats_257);
+    g257["resolution"]["options_digest"] = json!(options_digest(
+        "cargo-workspace-direct-normal/v1",
+        "Cargo.toml",
+        "Cargo.lock",
+        "x86_64-unknown-linux-gnu",
+        &feats_257_refs,
+        false,
+        false,
+        "normal",
+    ));
+    let feat_toml_257 = feats_257
+        .iter()
+        .map(|s| format!("{s:?}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let g257_bytes = serde_json::to_vec_pretty(&g257).unwrap();
+    let g257_sha = sha256_hex(&g257_bytes);
+    fs::write(f4.ctx.project_root.join(&f4.graph_rel), &g257_bytes).unwrap();
+    f4.ctx.write_file(
+        ".harness-gate/audit.toml",
+        &make_feat_audit(&g257_sha, &feat_toml_257),
+    );
+    let out_257 = f4.ctx.run_harness_gate(&["audit"]);
+    assert_failure(&out_257);
+    assert!(
+        stderr_str(&out_257).contains("resolution.features count 257 exceeds maximum 256"),
+        "{}",
+        stderr_str(&out_257)
+    );
+
+    // Explicit JSON null on optional edge source column fails closed at runtime too.
+    let mut g_null = f4.build_graph(edges);
+    g_null["edges"][0]["source"]["column_unit"] = Value::Null;
+    f4.write_graph_and_audit(&g_null, false, &[], "");
+    let out_null = f4.ctx.run_harness_gate(&["audit"]);
+    assert_failure(&out_null);
+    assert!(
+        stderr_str(&out_null).contains("parse dependency graph"),
+        "{}",
+        stderr_str(&out_null)
+    );
 }

@@ -710,6 +710,43 @@ class FormalGatesUnitTests(unittest.TestCase):
             self.assertFalse(res_to["passed"])
             self.assertIn("timeout cannot kill mutant", "\n".join(res_to["errors"]))
 
+    def test_expected_mutant_reconciliation_rejects_missing_targets(self) -> None:
+        specs = (
+            "proofs/ComparisonSpec.lean",
+            "proofs/VerdictSpec.lean",
+            "proofs/PolicySpec.lean",
+            "proofs/RatchetSpec.lean",
+        )
+        expected = verify_k.expected_mutant_ids_for_specs(specs)
+        self.assertEqual(
+            expected,
+            [
+                "waiver_expiry",
+                "policy_required_informational",
+                "policy_required_warning_nonblocking",
+                "policy_join_fail_measurement_error",
+                "ratchet_trend_direction_flip",
+                "ratchet_legacy_regression",
+                "ratchet_deny_regression",
+            ],
+        )
+
+        # Having only waiver_expiry pass must NOT satisfy reconciliation when Policy/Ratchet specs are present.
+        exp_out, missing, errors = verify_k.reconcile_mutant_coverage(
+            specs, [{"id": "waiver_expiry", "passed": True, "errors": []}]
+        )
+        self.assertEqual(exp_out, expected)
+        self.assertEqual(len(missing), 6)
+        self.assertIn("policy_required_warning_nonblocking", missing)
+        self.assertIn("ratchet_trend_direction_flip", missing)
+        self.assertTrue(any("missing required targeted mutant check" in e for e in errors))
+
+        # Full set of 7 mutants reconciles cleanly with zero missing IDs.
+        all_ok = [{"id": mid, "passed": True, "errors": []} for mid in expected]
+        _, missing_ok, errors_ok = verify_k.reconcile_mutant_coverage(specs, all_ok)
+        self.assertEqual(missing_ok, [])
+        self.assertEqual(errors_ok, [])
+
 
 if __name__ == "__main__":
     unittest.main()

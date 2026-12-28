@@ -3529,18 +3529,59 @@ mod tests {
         assert_eq!(compat3["status"], "PASS");
     }
 
+    struct ExclusiveDirGuard {
+        path: Option<std::path::PathBuf>,
+    }
+
+    impl Drop for ExclusiveDirGuard {
+        fn drop(&mut self) {
+            if let Some(ref p) = self.path {
+                let _ = std::fs::remove_dir_all(p);
+            }
+        }
+    }
+
+    fn create_exclusive_equiv_root(path: &std::path::Path) -> std::io::Result<ExclusiveDirGuard> {
+        std::fs::create_dir(path)?;
+        Ok(ExclusiveDirGuard {
+            path: Some(path.to_path_buf()),
+        })
+    }
+
+    #[test]
+    fn exclusive_equiv_root_refuses_preexisting_dir_without_deletion() {
+        let parent = tempfile::tempdir().unwrap();
+        let existing = parent.path().join("fixed-root");
+        std::fs::create_dir(&existing).unwrap();
+        let sentinel = existing.join("preexisting.txt");
+        std::fs::write(&sentinel, b"must-survive").unwrap();
+
+        let err = create_exclusive_equiv_root(&existing)
+            .err()
+            .expect("pre-existing fixed equivalence root must be rejected");
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&sentinel).unwrap(), b"must-survive");
+    }
+
     #[test]
     fn report_split_equivalence_snapshot() {
         let out_dir = std::env::var_os("HARNESS_GATE_EQUIV_OUT_DIR").map(std::path::PathBuf::from);
         let temp = tempfile::tempdir().unwrap();
-        // Use a deterministic workspace root path when capturing cross-version byte equivalence.
-        let fixed_root = if out_dir.is_some() {
-            let p = std::path::PathBuf::from("/tmp/gh207-report-equiv-fixed-root");
-            let _ = std::fs::remove_dir_all(&p);
-            std::fs::create_dir_all(&p).unwrap();
-            p
+        // Use a deterministic workspace root path when capturing cross-version byte equivalence,
+        // refusing to touch or delete any pre-existing directory at that path.
+        let (_exclusive_guard, fixed_root) = if out_dir.is_some() {
+            let p = std::env::var_os("HARNESS_GATE_EQUIV_FIXED_ROOT")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| std::path::PathBuf::from("/tmp/gh207-report-equiv-fixed-root"));
+            let guard = create_exclusive_equiv_root(&p).unwrap_or_else(|e| {
+                panic!(
+                    "refusing to reuse or delete pre-existing equivalence root {}: {e}",
+                    p.display()
+                )
+            });
+            (Some(guard), p)
         } else {
-            temp.path().to_path_buf()
+            (None, temp.path().to_path_buf())
         };
         crate::preset::init(&fixed_root, "generic", false).unwrap();
         std::fs::create_dir_all(fixed_root.join(".harness-gate/templates")).unwrap();
@@ -3692,7 +3733,6 @@ mod tests {
                 serde_json::to_vec_pretty(&serde_json::Value::Object(hashes)).unwrap(),
             )
             .unwrap();
-            let _ = std::fs::remove_dir_all(&fixed_root);
         }
     }
 

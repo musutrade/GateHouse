@@ -1001,6 +1001,33 @@ fn ratchet_three_commit_no_rebound_and_full_matrix() {
     assert_eq!(sne_same, "pass");
     assert_eq!(ine_same["trend"], "unchanged");
 
+    // B1: Public single-rule entry `ratchet::decision` must reject `required=true && on_violation=informational`
+    // while retaining legal `LegacyInfo` ("informational") for required=true/fail rules.
+    let bad_direct_rule = make_crap_rule(true, "informational", "le", "30", Some((true, true)));
+    let bad_err = ratchet::decision(
+        &bad_direct_rule,
+        &json!({"type":"decimal","value":"38"}),
+        Some(&json!({"type":"decimal","value":"35"})),
+    )
+    .expect_err(
+        "public ratchet::decision must reject required=true with on_violation=informational",
+    );
+    assert!(
+        bad_err
+            .message
+            .contains("required=true with on_violation=informational"),
+        "unexpected error: {}",
+        bad_err.message
+    );
+    let optional_info_rule = make_crap_rule(false, "informational", "le", "30", Some((true, true)));
+    let (opt_state, _) = ratchet::decision(
+        &optional_info_rule,
+        &json!({"type":"decimal","value":"38"}),
+        Some(&json!({"type":"decimal","value":"35"})),
+    )
+    .unwrap();
+    assert_eq!(opt_state, "informational");
+
     // Direct kernel sanity
     assert!(matches!(
         ratchet_trend(CmpOp::Le, false, Prior::New),

@@ -29,6 +29,10 @@ pub(super) const DEFAULT_MAX_EDGES: usize = 8192;
 pub(super) const HARD_MAX_EDGES: usize = 32768;
 pub(super) const DEFAULT_MAX_EVAL_MS: u64 = 5_000;
 pub(super) const HARD_MAX_EVAL_MS: u64 = 30_000;
+const MAX_SOURCE_INPUTS: usize = 4096;
+const MAX_RESOLUTION_FEATURES: usize = 256;
+const MAX_REPORTED_CYCLES: usize = 64;
+const MAX_CYCLE_WITNESS_BYTES: usize = 64 * 1024;
 const MAX_IDENTIFIER_LEN: usize = 128;
 const MAX_PATH_LEN: usize = 512;
 
@@ -108,17 +112,35 @@ struct GraphEdge {
     source: GraphEdgeSource,
 }
 
+fn deserialize_present_string<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    String::deserialize(deserializer).map(Some)
+}
+
+fn deserialize_present_usize<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<usize>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    usize::deserialize(deserializer).map(Some)
+}
+
 #[derive(Debug, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 struct GraphEdgeSource {
     file: String,
     start_line: usize,
     end_line: usize,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_present_string")]
     column_unit: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_present_usize")]
     start_column: Option<usize>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_present_usize")]
     end_column: Option<usize>,
 }
 
@@ -160,7 +182,20 @@ fn is_sha256_hex(value: &str) -> bool {
 }
 
 fn normalize_rel(raw: &str) -> String {
-    raw.replace('\\', "/")
+    let replaced = raw.replace('\\', "/");
+    let mut parts = Vec::new();
+    for comp in Path::new(&replaced).components() {
+        match comp {
+            Component::Normal(seg) => parts.push(seg.to_string_lossy().into_owned()),
+            Component::CurDir => {}
+            _ => return replaced,
+        }
+    }
+    if parts.is_empty() {
+        replaced
+    } else {
+        parts.join("/")
+    }
 }
 
 fn is_safe_relative_path(raw: &str) -> bool {
@@ -232,6 +267,31 @@ fn validate_bounds(rule: &DependencyRule) -> Result<()> {
     Ok(())
 }
 
+fn validate_resolution_features(rule: &DependencyRule) -> Result<()> {
+    if rule.resolution.features.len() > MAX_RESOLUTION_FEATURES {
+        bail!(
+            "dependency rule {:?} resolution.features count {} exceeds maximum {}",
+            rule.id,
+            rule.resolution.features.len(),
+            MAX_RESOLUTION_FEATURES
+        );
+    }
+    let mut seen_features = BTreeSet::new();
+    for feat in &rule.resolution.features {
+        if feat.trim().is_empty()
+            || feat.len() > MAX_IDENTIFIER_LEN
+            || !seen_features.insert(feat.as_str())
+        {
+            bail!(
+                "dependency rule {:?} contains empty or duplicate resolution feature {:?}",
+                rule.id,
+                feat
+            );
+        }
+    }
+    Ok(())
+}
+
 fn validate_resolution_config(rule: &DependencyRule) -> Result<()> {
     if rule.resolution.target.trim().is_empty() || rule.resolution.target.len() > MAX_IDENTIFIER_LEN
     {
@@ -253,20 +313,7 @@ fn validate_resolution_config(rule: &DependencyRule) -> Result<()> {
             rule.id
         );
     }
-    let mut seen_features = BTreeSet::new();
-    for feat in &rule.resolution.features {
-        if feat.trim().is_empty()
-            || feat.len() > MAX_IDENTIFIER_LEN
-            || !seen_features.insert(feat.as_str())
-        {
-            bail!(
-                "dependency rule {:?} contains empty or duplicate resolution feature {:?}",
-                rule.id,
-                feat
-            );
-        }
-    }
-    Ok(())
+    validate_resolution_features(rule)
 }
 
 fn validate_member_layer_entries(rule: &DependencyRule) -> Result<BTreeSet<&str>> {
@@ -374,10 +421,12 @@ fn validate_rule_paths(
     ] {
         validate_single_rule_path(project_root, &rule.id, label, rel, exclude_dirs)?;
     }
-    if rule.source_inputs.is_empty() {
+    if rule.source_inputs.is_empty() || rule.source_inputs.len() > MAX_SOURCE_INPUTS {
         bail!(
-            "dependency rule {:?} requires non-empty source_inputs",
-            rule.id
+            "dependency rule {:?} source_inputs count {} outside 1..={}",
+            rule.id,
+            rule.source_inputs.len(),
+            MAX_SOURCE_INPUTS
         );
     }
     let mut seen_inputs = BTreeSet::new();
@@ -477,6 +526,25 @@ fn read_bounded_regular_file(
     Ok(buf)
 }
 
+fn read_bounded_cached(
+    project_root: &Path,
+    relative: &str,
+    max_bytes: usize,
+    label: &str,
+    cache: &mut BTreeMap<String, Vec<u8>>,
+) -> Result<Vec<u8>> {
+    let key = normalize_rel(relative);
+    if let Some(cached) = cache.get(&key) {
+        if cached.len() > max_bytes {
+            bail!("{label} {relative:?} exceeds maximum size of {max_bytes} bytes");
+        }
+        return Ok(cached.clone());
+    }
+    let bytes = read_bounded_regular_file(project_root, relative, max_bytes, label)?;
+    cache.insert(key, bytes.clone());
+    Ok(bytes)
+}
+
 fn check_deadline(rule: &DependencyRule, started: Instant) -> Result<()> {
     if started.elapsed() > Duration::from_millis(rule.max_eval_ms) {
         bail!(
@@ -488,10 +556,7 @@ fn check_deadline(rule: &DependencyRule, started: Instant) -> Result<()> {
     Ok(())
 }
 
-fn verify_graph_header_and_resolution(
-    rule: &DependencyRule,
-    doc: &DependencyGraphDocument,
-) -> Result<()> {
+fn verify_graph_header(rule: &DependencyRule, doc: &DependencyGraphDocument) -> Result<()> {
     if doc.schema != DEPENDENCY_GRAPH_SCHEMA {
         bail!(
             "dependency rule {:?} unsupported graph schema {:?}; expected {:?}",
@@ -533,6 +598,18 @@ fn verify_graph_header_and_resolution(
             first_unresolved
         );
     }
+    Ok(())
+}
+
+fn verify_graph_resolution(rule: &DependencyRule, doc: &DependencyGraphDocument) -> Result<()> {
+    if doc.resolution.features.len() > MAX_RESOLUTION_FEATURES {
+        bail!(
+            "dependency rule {:?} graph resolution.features count {} exceeds maximum {}",
+            rule.id,
+            doc.resolution.features.len(),
+            MAX_RESOLUTION_FEATURES
+        );
+    }
     let expected_digest = resolution_options_digest(
         &rule.relation,
         &rule.workspace_manifest,
@@ -558,10 +635,27 @@ fn verify_graph_header_and_resolution(
     Ok(())
 }
 
+fn verify_graph_header_and_resolution(
+    rule: &DependencyRule,
+    doc: &DependencyGraphDocument,
+) -> Result<()> {
+    verify_graph_header(rule, doc)?;
+    verify_graph_resolution(rule, doc)
+}
+
 fn collect_doc_source_inputs<'a>(
     rule: &DependencyRule,
     doc: &'a DependencyGraphDocument,
 ) -> Result<BTreeMap<String, &'a str>> {
+    if doc.source_identity.inputs.is_empty() || doc.source_identity.inputs.len() > MAX_SOURCE_INPUTS
+    {
+        bail!(
+            "dependency rule {:?} graph source_identity.inputs count {} outside 1..={}",
+            rule.id,
+            doc.source_identity.inputs.len(),
+            MAX_SOURCE_INPUTS
+        );
+    }
     let mut doc_inputs = BTreeMap::new();
     for entry in &doc.source_identity.inputs {
         let norm = normalize_rel(&entry.path);
@@ -592,7 +686,8 @@ fn verify_source_identity(
     doc: &DependencyGraphDocument,
     exclude_dirs: &[PathBuf],
     started: Instant,
-) -> Result<()> {
+    cache: &mut BTreeMap<String, Vec<u8>>,
+) -> Result<BTreeSet<String>> {
     if normalize_rel(&doc.source_identity.workspace_manifest)
         != normalize_rel(&rule.workspace_manifest)
         || normalize_rel(&doc.source_identity.lockfile) != normalize_rel(&rule.lockfile)
@@ -624,11 +719,12 @@ fn verify_source_identity(
                 rel
             );
         }
-        let bytes = read_bounded_regular_file(
+        let bytes = read_bounded_cached(
             project_root,
             &rel,
             rule.max_graph_bytes,
             "dependency source input",
+            cache,
         )?;
         let actual_sha = sha256_hex(&bytes);
         if actual_sha != expected_sha {
@@ -641,7 +737,7 @@ fn verify_source_identity(
             );
         }
     }
-    Ok(())
+    Ok(actual_inputs)
 }
 
 fn validate_graph_node(
@@ -649,6 +745,7 @@ fn validate_graph_node(
     rule: &DependencyRule,
     node: &GraphNode,
     exclude_dirs: &[PathBuf],
+    verified_inputs: &BTreeSet<String>,
     node_ids: &mut BTreeSet<String>,
 ) -> Result<()> {
     if node.id.trim().is_empty()
@@ -691,6 +788,14 @@ fn validate_graph_node(
             manifest_rel
         );
     }
+    if !verified_inputs.contains(&manifest_rel) {
+        bail!(
+            "dependency rule {:?} node {:?} manifest_path {:?} is not bound in source_inputs",
+            rule.id,
+            node.id,
+            manifest_rel
+        );
+    }
     Ok(())
 }
 
@@ -699,6 +804,9 @@ fn validate_graph_edges(
     rule: &DependencyRule,
     edges: &[GraphEdge],
     node_ids: &BTreeSet<String>,
+    exclude_dirs: &[PathBuf],
+    verified_inputs: &BTreeSet<String>,
+    started: Instant,
 ) -> Result<Vec<GraphEdge>> {
     #[derive(PartialEq, Eq, PartialOrd, Ord)]
     struct EdgeDedupKey {
@@ -712,6 +820,7 @@ fn validate_graph_edges(
     }
     let mut deduped: BTreeMap<EdgeDedupKey, GraphEdge> = BTreeMap::new();
     for edge in edges {
+        check_deadline(rule, started)?;
         if edge.kind != "normal" {
             bail!(
                 "dependency rule {:?} unsupported edge kind {:?} on {} -> {}",
@@ -735,7 +844,13 @@ fn validate_graph_edges(
                 rule.id
             );
         }
-        validate_edge_source(project_root, rule, &edge.source)?;
+        validate_edge_source(
+            project_root,
+            rule,
+            &edge.source,
+            exclude_dirs,
+            verified_inputs,
+        )?;
         let key = EdgeDedupKey {
             from: edge.from.clone(),
             to: edge.to.clone(),
@@ -792,11 +907,21 @@ fn validate_and_canonicalize_graph(
     rule: &DependencyRule,
     doc: &DependencyGraphDocument,
     exclude_dirs: &[PathBuf],
+    verified_inputs: &BTreeSet<String>,
+    started: Instant,
 ) -> Result<(Vec<String>, Vec<GraphEdge>)> {
     let expected_members = validate_graph_bounds_and_members(rule, doc)?;
     let mut node_ids = BTreeSet::new();
     for node in &doc.nodes {
-        validate_graph_node(project_root, rule, node, exclude_dirs, &mut node_ids)?;
+        check_deadline(rule, started)?;
+        validate_graph_node(
+            project_root,
+            rule,
+            node,
+            exclude_dirs,
+            verified_inputs,
+            &mut node_ids,
+        )?;
     }
 
     let configured_members: BTreeSet<&str> =
@@ -809,38 +934,19 @@ fn validate_and_canonicalize_graph(
         );
     }
 
-    let canonical_edges = validate_graph_edges(project_root, rule, &doc.edges, &node_ids)?;
+    let canonical_edges = validate_graph_edges(
+        project_root,
+        rule,
+        &doc.edges,
+        &node_ids,
+        exclude_dirs,
+        verified_inputs,
+        started,
+    )?;
     Ok((node_ids.into_iter().collect(), canonical_edges))
 }
 
-fn validate_edge_source(
-    project_root: &Path,
-    rule: &DependencyRule,
-    src: &GraphEdgeSource,
-) -> Result<()> {
-    let rel = normalize_rel(&src.file);
-    if !is_safe_relative_path(&rel) {
-        bail!(
-            "dependency rule {:?} edge source file escapes repo: {:?}",
-            rule.id,
-            src.file
-        );
-    }
-    resolve_repo_path(
-        project_root,
-        Path::new(&rel),
-        "dependency edge source",
-        true,
-    )?;
-    if src.start_line == 0 || src.end_line < src.start_line {
-        bail!(
-            "dependency rule {:?} invalid edge source lines {}:{}..{}",
-            rule.id,
-            rel,
-            src.start_line,
-            src.end_line
-        );
-    }
+fn validate_edge_source_columns(rule: &DependencyRule, src: &GraphEdgeSource) -> Result<()> {
     if let Some(unit) = &src.column_unit {
         if !["utf8-byte", "utf16", "char"].contains(&unit.as_str()) {
             bail!(
@@ -859,7 +965,112 @@ fn validate_edge_source(
     Ok(())
 }
 
-fn detect_cycles(nodes: &[String], edges: &[GraphEdge]) -> Vec<(Vec<String>, GraphEdge)> {
+fn validate_edge_source(
+    project_root: &Path,
+    rule: &DependencyRule,
+    src: &GraphEdgeSource,
+    exclude_dirs: &[PathBuf],
+    verified_inputs: &BTreeSet<String>,
+) -> Result<()> {
+    let rel = normalize_rel(&src.file);
+    if !is_safe_relative_path(&rel) {
+        bail!(
+            "dependency rule {:?} edge source file escapes repo: {:?}",
+            rule.id,
+            src.file
+        );
+    }
+    resolve_repo_path(
+        project_root,
+        Path::new(&rel),
+        "dependency edge source",
+        true,
+    )?;
+    if path_hits_exclude(project_root, &rel, exclude_dirs) {
+        bail!(
+            "dependency rule {:?} coverage conflict: edge source {:?} is excluded",
+            rule.id,
+            rel
+        );
+    }
+    if !verified_inputs.contains(&rel) {
+        bail!(
+            "dependency rule {:?} edge source {:?} is not bound in source_inputs",
+            rule.id,
+            rel
+        );
+    }
+    if src.start_line == 0 || src.end_line < src.start_line {
+        bail!(
+            "dependency rule {:?} invalid edge source lines {}:{}..{}",
+            rule.id,
+            rel,
+            src.start_line,
+            src.end_line
+        );
+    }
+    validate_edge_source_columns(rule, src)
+}
+
+fn cycle_witness_bytes(cycle: &[String]) -> usize {
+    let names_len: usize = cycle.iter().map(String::len).sum();
+    let close_len = cycle.first().map_or(0, String::len);
+    names_len
+        .saturating_add(close_len)
+        .saturating_add(cycle.len().saturating_mul(4))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn record_cycle_witness(
+    rule: &DependencyRule,
+    path: &[&str],
+    next: &str,
+    edge: &GraphEdge,
+    reported: &mut BTreeSet<Vec<String>>,
+    cycles: &mut Vec<(Vec<String>, GraphEdge)>,
+    total_witness_bytes: &mut usize,
+    max_cycles: usize,
+    max_witness_bytes: usize,
+) -> Result<()> {
+    let Some(pos) = path.iter().position(|n| *n == next) else {
+        return Ok(());
+    };
+    let mut cycle: Vec<String> = path[pos..].iter().map(|s| (*s).to_owned()).collect();
+    if let Some((min_idx, _)) = cycle.iter().enumerate().min_by(|a, b| a.1.cmp(b.1)) {
+        cycle.rotate_left(min_idx);
+    }
+    if reported.contains(&cycle) {
+        return Ok(());
+    }
+    if cycles.len() >= max_cycles {
+        bail!(
+            "dependency rule {:?} exceeded maximum reported cycle count ({})",
+            rule.id,
+            max_cycles
+        );
+    }
+    let added_bytes = cycle_witness_bytes(&cycle);
+    if total_witness_bytes.saturating_add(added_bytes) > max_witness_bytes {
+        bail!(
+            "dependency rule {:?} exceeded maximum cycle witness output budget ({} bytes)",
+            rule.id,
+            max_witness_bytes
+        );
+    }
+    *total_witness_bytes = total_witness_bytes.saturating_add(added_bytes);
+    reported.insert(cycle.clone());
+    cycles.push((cycle, edge.clone()));
+    Ok(())
+}
+
+fn detect_cycles_bounded(
+    rule: &DependencyRule,
+    nodes: &[String],
+    edges: &[GraphEdge],
+    started: Instant,
+    max_cycles: usize,
+    max_witness_bytes: usize,
+) -> Result<Vec<(Vec<String>, GraphEdge)>> {
     let mut adj: BTreeMap<&str, Vec<&GraphEdge>> = BTreeMap::new();
     for node in nodes {
         adj.insert(node.as_str(), Vec::new());
@@ -869,12 +1080,14 @@ fn detect_cycles(nodes: &[String], edges: &[GraphEdge]) -> Vec<(Vec<String>, Gra
             adj.entry(edge.from.as_str()).or_default().push(edge);
         }
     }
-    // 0 = unvisited, 1 = on active stack, 2 = completed (linear O(V + E))
+    // 0 = unvisited, 1 = on active stack, 2 = completed (linear O(V + E) traversal)
     let mut color: BTreeMap<&str, u8> = nodes.iter().map(|n| (n.as_str(), 0u8)).collect();
     let mut reported: BTreeSet<Vec<String>> = BTreeSet::new();
     let mut cycles = Vec::new();
+    let mut total_witness_bytes = 0usize;
 
     for start in nodes {
+        check_deadline(rule, started)?;
         if color[start.as_str()] != 0 {
             continue;
         }
@@ -882,6 +1095,7 @@ fn detect_cycles(nodes: &[String], edges: &[GraphEdge]) -> Vec<(Vec<String>, Gra
         let mut path: Vec<&str> = vec![start.as_str()];
         color.insert(start.as_str(), 1);
         while let Some((node, idx)) = stack.last_mut() {
+            check_deadline(rule, started)?;
             let neighbors = &adj[*node];
             if *idx < neighbors.len() {
                 let edge = neighbors[*idx];
@@ -894,19 +1108,17 @@ fn detect_cycles(nodes: &[String], edges: &[GraphEdge]) -> Vec<(Vec<String>, Gra
                         stack.push((next, 0));
                     }
                     1 => {
-                        if let Some(pos) = path.iter().position(|n| *n == next) {
-                            let mut cycle: Vec<String> =
-                                path[pos..].iter().map(|s| (*s).to_owned()).collect();
-                            // Canonicalize cycle rotation by lexicographically smallest node.
-                            if let Some((min_idx, _)) =
-                                cycle.iter().enumerate().min_by(|a, b| a.1.cmp(b.1))
-                            {
-                                cycle.rotate_left(min_idx);
-                            }
-                            if reported.insert(cycle.clone()) {
-                                cycles.push((cycle, edge.clone()));
-                            }
-                        }
+                        record_cycle_witness(
+                            rule,
+                            &path,
+                            next,
+                            edge,
+                            &mut reported,
+                            &mut cycles,
+                            &mut total_witness_bytes,
+                            max_cycles,
+                            max_witness_bytes,
+                        )?;
                     }
                     _ => {}
                 }
@@ -917,81 +1129,22 @@ fn detect_cycles(nodes: &[String], edges: &[GraphEdge]) -> Vec<(Vec<String>, Gra
             }
         }
     }
-    cycles
-}
-
-fn reject_duplicate_json_keys(text: &str) -> Result<()> {
-    struct UniqueJson;
-    impl<'de> serde::Deserialize<'de> for UniqueJson {
-        fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
-        where
-            D: serde::Deserializer<'de>,
-        {
-            struct V;
-            impl<'de> serde::de::Visitor<'de> for V {
-                type Value = UniqueJson;
-                fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                    f.write_str("a JSON value without duplicate object keys")
-                }
-                fn visit_bool<E>(self, _: bool) -> std::result::Result<Self::Value, E> {
-                    Ok(UniqueJson)
-                }
-                fn visit_i64<E>(self, _: i64) -> std::result::Result<Self::Value, E> {
-                    Ok(UniqueJson)
-                }
-                fn visit_u64<E>(self, _: u64) -> std::result::Result<Self::Value, E> {
-                    Ok(UniqueJson)
-                }
-                fn visit_f64<E>(self, _: f64) -> std::result::Result<Self::Value, E> {
-                    Ok(UniqueJson)
-                }
-                fn visit_str<E>(self, _: &str) -> std::result::Result<Self::Value, E> {
-                    Ok(UniqueJson)
-                }
-                fn visit_unit<E>(self) -> std::result::Result<Self::Value, E> {
-                    Ok(UniqueJson)
-                }
-                fn visit_seq<A: serde::de::SeqAccess<'de>>(
-                    self,
-                    mut seq: A,
-                ) -> std::result::Result<Self::Value, A::Error> {
-                    while seq.next_element::<UniqueJson>()?.is_some() {}
-                    Ok(UniqueJson)
-                }
-                fn visit_map<A: serde::de::MapAccess<'de>>(
-                    self,
-                    mut map: A,
-                ) -> std::result::Result<Self::Value, A::Error> {
-                    let mut seen = BTreeSet::new();
-                    while let Some(key) = map.next_key::<String>()? {
-                        if !seen.insert(key.clone()) {
-                            return Err(serde::de::Error::custom(format!(
-                                "duplicate JSON key: {key}"
-                            )));
-                        }
-                        let _ = map.next_value::<UniqueJson>()?;
-                    }
-                    Ok(UniqueJson)
-                }
-            }
-            deserializer.deserialize_any(V)
-        }
-    }
-    let _parsed: UniqueJson = serde_json::from_str(text)?;
-    Ok(())
+    Ok(cycles)
 }
 
 fn evaluate_single_rule(
     project_root: &Path,
     rule: &DependencyRule,
     exclude_dirs: &[PathBuf],
+    cache: &mut BTreeMap<String, Vec<u8>>,
 ) -> Result<Vec<ArchViolation>> {
     let started = Instant::now();
-    let raw_bytes = read_bounded_regular_file(
+    let raw_bytes = read_bounded_cached(
         project_root,
         &rule.graph_path,
         rule.max_graph_bytes,
         "dependency graph fact",
+        cache,
     )?;
     check_deadline(rule, started)?;
     let actual_sha = sha256_hex(&raw_bytes);
@@ -1004,17 +1157,24 @@ fn evaluate_single_rule(
             actual_sha
         );
     }
-    let text = std::str::from_utf8(&raw_bytes)
+    let _text = std::str::from_utf8(&raw_bytes)
         .with_context(|| format!("dependency graph {:?} is not valid UTF-8", rule.graph_path))?;
-    // Reject duplicate JSON keys fail-closed before typed deserialization.
-    reject_duplicate_json_keys(text)
-        .with_context(|| format!("invalid dependency graph JSON {:?}", rule.graph_path))?;
+    // Every object in DependencyGraphDocument is a named #[serde(deny_unknown_fields)]
+    // struct, so typed serde_json deserialization rejects duplicate keys in a single pass.
     let doc: DependencyGraphDocument = serde_json::from_slice(&raw_bytes)
         .with_context(|| format!("parse dependency graph {:?}", rule.graph_path))?;
 
     verify_graph_header_and_resolution(rule, &doc)?;
-    verify_source_identity(project_root, rule, &doc, exclude_dirs, started)?;
-    let (nodes, edges) = validate_and_canonicalize_graph(project_root, rule, &doc, exclude_dirs)?;
+    let verified_inputs =
+        verify_source_identity(project_root, rule, &doc, exclude_dirs, started, cache)?;
+    let (nodes, edges) = validate_and_canonicalize_graph(
+        project_root,
+        rule,
+        &doc,
+        exclude_dirs,
+        &verified_inputs,
+        started,
+    )?;
     check_deadline(rule, started)?;
 
     let allowed_pairs: BTreeSet<(&str, &str)> = rule
@@ -1025,6 +1185,7 @@ fn evaluate_single_rule(
     let mut violations = Vec::new();
 
     for edge in &edges {
+        check_deadline(rule, started)?;
         let from_layer = rule.member_layers[&edge.from].as_str();
         let to_layer = rule.member_layers[&edge.to].as_str();
         if edge.from == edge.to {
@@ -1054,7 +1215,15 @@ fn evaluate_single_rule(
         }
     }
 
-    for (cycle, edge) in detect_cycles(&nodes, &edges) {
+    for (cycle, edge) in detect_cycles_bounded(
+        rule,
+        &nodes,
+        &edges,
+        started,
+        MAX_REPORTED_CYCLES,
+        MAX_CYCLE_WITNESS_BYTES,
+    )? {
+        check_deadline(rule, started)?;
         let mut display = cycle.clone();
         if let Some(first) = cycle.first() {
             display.push(first.clone());
@@ -1077,8 +1246,14 @@ pub(super) fn evaluate_dependency_rules(
     exclude_dirs: &[PathBuf],
 ) -> Result<Vec<ArchViolation>> {
     let mut violations = Vec::new();
+    let mut cache: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     for rule in rules {
-        violations.extend(evaluate_single_rule(project_root, rule, exclude_dirs)?);
+        violations.extend(evaluate_single_rule(
+            project_root,
+            rule,
+            exclude_dirs,
+            &mut cache,
+        )?);
     }
     Ok(violations)
 }
@@ -1103,4 +1278,65 @@ pub(crate) fn dependency_control_inputs(audit_config: &Path) -> BTreeSet<String>
         }
     }
     out
+}
+
+#[cfg(test)]
+pub(super) fn parse_graph_json_for_test(raw_bytes: &[u8]) -> Result<()> {
+    let _doc: DependencyGraphDocument = serde_json::from_slice(raw_bytes)?;
+    Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn exercise_cycle_and_deadline_bounds_for_test(
+    expired_started: Instant,
+) -> (anyhow::Error, anyhow::Error, anyhow::Error) {
+    let rule = DependencyRule {
+        id: "cycle-budget-test".into(),
+        relation: CARGO_DIRECT_NORMAL_RELATION.into(),
+        graph_path: ".harness-gate/graph.json".into(),
+        expected_graph_sha256: "a".repeat(64),
+        workspace_manifest: "Cargo.toml".into(),
+        lockfile: "Cargo.lock".into(),
+        source_inputs: vec!["Cargo.toml".into(), "Cargo.lock".into()],
+        resolution: DependencyResolutionConfig {
+            target: "x86_64-unknown-linux-gnu".into(),
+            features: Vec::new(),
+            no_default_features: false,
+            all_features: false,
+            dependency_kind: "normal".into(),
+        },
+        member_layers: BTreeMap::new(),
+        allowed_edges: Vec::new(),
+        allow_same_layer: false,
+        forbid_cycles: true,
+        suggestion: "break cycles".into(),
+        max_graph_bytes: DEFAULT_MAX_GRAPH_BYTES,
+        max_nodes: DEFAULT_MAX_NODES,
+        max_edges: DEFAULT_MAX_EDGES,
+        max_eval_ms: 1,
+    };
+    let nodes: Vec<String> = vec!["a".into(), "b".into(), "c".into(), "d".into()];
+    let mk = |from: &str, to: &str| GraphEdge {
+        from: from.into(),
+        to: to.into(),
+        kind: "normal".into(),
+        declared_name: to.into(),
+        optional: false,
+        source: GraphEdgeSource {
+            file: "Cargo.toml".into(),
+            start_line: 1,
+            end_line: 1,
+            column_unit: None,
+            start_column: None,
+            end_column: None,
+        },
+    };
+    let edges = vec![mk("a", "b"), mk("b", "a"), mk("c", "d"), mk("d", "c")];
+    let count_err = detect_cycles_bounded(&rule, &nodes, &edges, Instant::now(), 1, 64 * 1024)
+        .expect_err("exceeding max_cycles must fail closed");
+    let bytes_err = detect_cycles_bounded(&rule, &nodes, &edges, Instant::now(), 64, 4)
+        .expect_err("exceeding max_witness_bytes must fail closed");
+    let deadline_err = detect_cycles_bounded(&rule, &nodes, &edges, expired_started, 64, 64 * 1024)
+        .expect_err("expired evaluation deadline must fail closed");
+    (count_err, bytes_err, deadline_err)
 }

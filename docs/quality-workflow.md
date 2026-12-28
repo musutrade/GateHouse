@@ -101,12 +101,14 @@ When piloting GateHouse on its own repository (Issue #208 Track A), run an
      (`default-members` covers only the first two), alongside
      `python3 tools/quality/docs_consistency.py --pure --output <isolated-path>`,
      explicit per-step timeouts, and fixed host platform/feature flags.
-   - Set `minimum_tests` from a real same-platform successful workspace
-     `cargo nextest` run (retaining the raw summary log and per-package count),
-     matching only the unique final `Summary [...] N tests run: M passed` line so
-     regex accumulation cannot double-count intermediate progress lines.
+   - Set the parser `minimum` field (`[parsers.<name>].minimum`, since `flow.toml`
+     parser definitions use `deny_unknown_fields`) from a real same-platform
+     successful workspace `cargo nextest` run (retaining the raw summary log and
+     per-package count), matching only the unique final
+     `Summary [...] N tests run: M passed` line so regex accumulation cannot
+     double-count intermediate progress lines.
 4. **Required negative matrix (both binaries)**: valid run, invalid config,
-   missing dependency, failing test, zero tests / below `minimum_tests`,
+   missing dependency, failing test, zero tests / below parser `minimum`,
    built-in `secret-scan` FAIL (using synthetic test fixtures), and built-in
    `architecture-audit` FAIL.
 5. **Non-substitutive boundary**: this flow-only pilot exercises local/inner-loop

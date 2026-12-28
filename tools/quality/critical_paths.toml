@@ -304,7 +304,7 @@ path = "src/verify/report.rs"
 symbol = "manifest_records_digests_and_detects_tampering"
 start = 1123
 end = 1195
-sha256 = "aeda3115e0f7eeac40359d80acdb9ed0aab8c38192e280aa72d1bac2361c7015"
+sha256 = "f973cd2bdcc9dd14f7f9dbf28ee99d68766661e5abcaa86d40461fd9959fac3a"
 
 [[paths.probes]]
 line = 776

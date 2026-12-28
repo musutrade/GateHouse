@@ -4,7 +4,6 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 import tomllib
@@ -52,10 +51,9 @@ def run(binary: Path, output: Path) -> None:
         raise RuntimeError(f"missing expected step ids in fixture import: {sorted(set(ids) - set(steps))}")
     before = snapshot_frozen_inputs()
     output.mkdir(parents=True, exist_ok=True)
-    scratch = output / ".scratch"
-    scratch.mkdir(parents=True, exist_ok=True)
     cases = []
-    try:
+    with tempfile.TemporaryDirectory(prefix="arc-admin-negative-", dir=output) as scratch_dir:
+        scratch = Path(scratch_dir)
         for step_id in ids:
             for status in [0, 7]:
                 with tempfile.TemporaryDirectory(prefix="command-", dir=scratch) as directory:
@@ -159,9 +157,6 @@ timeout_secs = 20
                     )
                     cases.append(json.loads(rendered))
                 assert not root.exists()
-    finally:
-        if scratch.exists():
-            shutil.rmtree(scratch)
     after = snapshot_frozen_inputs()
     assert after == before
     (output / "commands.json").write_text(

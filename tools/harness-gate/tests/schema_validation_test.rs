@@ -1078,4 +1078,40 @@ fn dependency_graph_schema_accepts_valid_fact_and_rejects_unknown_or_invalid_fie
     let mut bad_line = valid.clone();
     bad_line["edges"][0]["source"]["start_line"] = json!(0);
     assert!(schema_validator::validate_dependency_graph(&bad_line).is_err());
+
+    // Explicit JSON null on optional edge source fields rejected
+    for field in ["column_unit", "start_column", "end_column"] {
+        let mut null_col = valid.clone();
+        null_col["edges"][0]["source"]
+            .as_object_mut()
+            .unwrap()
+            .insert(field.into(), Value::Null);
+        assert!(
+            schema_validator::validate_dependency_graph(&null_col).is_err(),
+            "schema must reject explicit null on {field}"
+        );
+    }
+
+    // resolution.features boundary: 256 accepted, 257 rejected
+    let mut feat_256 = valid.clone();
+    feat_256["resolution"]["features"] =
+        json!((0..256).map(|i| format!("f{i}")).collect::<Vec<_>>());
+    schema_validator::validate_dependency_graph(&feat_256).unwrap();
+    let mut feat_257 = valid.clone();
+    feat_257["resolution"]["features"] =
+        json!((0..257).map(|i| format!("f{i}")).collect::<Vec<_>>());
+    assert!(schema_validator::validate_dependency_graph(&feat_257).is_err());
+
+    // source_identity.inputs boundary: 4096 accepted, 4097 rejected
+    let sha = "a".repeat(64);
+    let mut inputs_4096 = valid.clone();
+    inputs_4096["source_identity"]["inputs"] = json!((0..4096)
+        .map(|i| json!({"path": format!("crates/m{i}/Cargo.toml"), "sha256": sha}))
+        .collect::<Vec<_>>());
+    schema_validator::validate_dependency_graph(&inputs_4096).unwrap();
+    let mut inputs_4097 = valid.clone();
+    inputs_4097["source_identity"]["inputs"] = json!((0..4097)
+        .map(|i| json!({"path": format!("crates/m{i}/Cargo.toml"), "sha256": sha}))
+        .collect::<Vec<_>>());
+    assert!(schema_validator::validate_dependency_graph(&inputs_4097).is_err());
 }

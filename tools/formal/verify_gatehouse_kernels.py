@@ -75,6 +75,47 @@ end PolicyCombWitnessReplay
         "expected_mutated": "true",
     },
     {
+        "id": "policy_required_warning_nonblocking",
+        "rust_rel": "src/policy.rs",
+        "target": (
+            "PolicyGate::Pass | PolicyGate::Informational => BlockerContribution::NonBlocking,\n"
+            "        PolicyGate::MeasurementError => BlockerContribution::MeasurementError,\n"
+            "        PolicyGate::Fail => BlockerContribution::Fail,\n"
+            "        PolicyGate::Warning\n"
+            "        | PolicyGate::Skipped"
+        ),
+        "replacement": (
+            "PolicyGate::Pass | PolicyGate::Informational | PolicyGate::Warning => {\n"
+            "            BlockerContribution::NonBlocking\n"
+            "        }\n"
+            "        PolicyGate::MeasurementError => BlockerContribution::MeasurementError,\n"
+            "        PolicyGate::Fail => BlockerContribution::Fail,\n"
+            "        PolicyGate::Skipped"
+        ),
+        "extracted_def": "policy.contribution",
+        "spec_rel": "proofs/PolicySpec.lean",
+        "target_theorem": "contribution_exact",
+        "witness_input": {"required": True, "state": "Warning"},
+        "witness_snippet": """
+section PolicyWarnWitnessReplay
+open gatehouse_verified_kernels
+
+def policyWarnWitnessLabel : RustM policy.BlockerContribution → String
+  | .ok policy.BlockerContribution.NonBlocking => "NonBlocking"
+  | .ok policy.BlockerContribution.Blocked => "Blocked"
+  | .ok policy.BlockerContribution.Fail => "Fail"
+  | .ok policy.BlockerContribution.MeasurementError => "MeasurementError"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ policyWarnWitnessLabel
+  (policy.contribution true policy.PolicyGate.Warning))
+
+end PolicyWarnWitnessReplay
+""",
+        "expected_unmutated": "Blocked",
+        "expected_mutated": "NonBlocking",
+    },
+    {
         "id": "policy_join_fail_measurement_error",
         "rust_rel": "src/policy.rs",
         "target": (
@@ -107,6 +148,48 @@ end PolicyJoinWitnessReplay
 """,
         "expected_unmutated": "MeasurementError",
         "expected_mutated": "Fail",
+    },
+    {
+        "id": "ratchet_trend_direction_flip",
+        "rust_rel": "src/ratchet.rs",
+        "target": (
+            "CmpOrder::Less => match op {\n"
+            "                CmpOp::Lt | CmpOp::Le => RatchetTrend::Improved,\n"
+            "                CmpOp::Gt | CmpOp::Ge => RatchetTrend::Regressed,"
+        ),
+        "replacement": (
+            "CmpOrder::Less => match op {\n"
+            "                CmpOp::Lt | CmpOp::Le => RatchetTrend::Regressed,\n"
+            "                CmpOp::Gt | CmpOp::Ge => RatchetTrend::Improved,"
+        ),
+        "extracted_def": "ratchet.ratchet_trend",
+        "spec_rel": "proofs/RatchetSpec.lean",
+        "target_theorem": "trend_exact",
+        "witness_input": {
+            "op": "Le",
+            "head_pass": False,
+            "base_pass": False,
+            "order": "Less",
+        },
+        "witness_snippet": """
+section RatchetTrendWitnessReplay
+open gatehouse_verified_kernels
+
+def ratchetTrendWitnessLabel : RustM ratchet.RatchetTrend → String
+  | .ok ratchet.RatchetTrend.New => "New"
+  | .ok ratchet.RatchetTrend.Unchanged => "Unchanged"
+  | .ok ratchet.RatchetTrend.Improved => "Improved"
+  | .ok ratchet.RatchetTrend.Regressed => "Regressed"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ ratchetTrendWitnessLabel
+  (ratchet.ratchet_trend comparison.CmpOp.Le false
+    (ratchet.Prior.Existing false comparison.CmpOrder.Less)))
+
+end RatchetTrendWitnessReplay
+""",
+        "expected_unmutated": "Improved",
+        "expected_mutated": "Regressed",
     },
     {
         "id": "ratchet_legacy_regression",
@@ -184,6 +267,44 @@ end RatchetDenyWitnessReplay
         "expected_mutated": "Pass",
     },
 )
+
+EXPECTED_MUTANT_IDS_BY_SPEC: dict[str, tuple[str, ...]] = {
+    "proofs/VerdictSpec.lean": ("waiver_expiry",),
+    "proofs/PolicySpec.lean": (
+        "policy_required_informational",
+        "policy_required_warning_nonblocking",
+        "policy_join_fail_measurement_error",
+    ),
+    "proofs/RatchetSpec.lean": (
+        "ratchet_trend_direction_flip",
+        "ratchet_legacy_regression",
+        "ratchet_deny_regression",
+    ),
+}
+
+
+def expected_mutant_ids_for_specs(specs_rel: tuple[str, ...] | list[str]) -> list[str]:
+    expected: list[str] = []
+    for spec_rel in specs_rel:
+        for mid in EXPECTED_MUTANT_IDS_BY_SPEC.get(spec_rel, ()):
+            if mid not in expected:
+                expected.append(mid)
+    return expected
+
+
+def reconcile_mutant_coverage(
+    specs_rel: tuple[str, ...] | list[str],
+    mutant_checks: list[dict[str, Any]],
+) -> tuple[list[str], list[str], list[str]]:
+    expected = expected_mutant_ids_for_specs(specs_rel)
+    present_by_id = {m.get("id"): m for m in mutant_checks if m.get("id")}
+    missing = [mid for mid in expected if mid not in present_by_id]
+    errors: list[str] = []
+    if not expected:
+        errors.append("no expected targeted mutant checks resolved from contract specs")
+    for mid in missing:
+        errors.append(f"missing required targeted mutant check: {mid}")
+    return expected, missing, errors
 
 MUTANT_COUNTEREXAMPLE_PROBE = """
 section MutantCounterexampleProbe
@@ -1521,6 +1642,10 @@ def main(argv: list[str] | None = None) -> int:
         }
         mutant_checks.append(mutant)
 
+    expected_mutant_ids, missing_mutant_ids, mutant_coverage_errors = reconcile_mutant_coverage(
+        effective_lean["specs_rel"], mutant_checks
+    )
+
     all_errors = list(pos["errors"])
     if ci_mode and baseline_audit is None:
         all_errors.append("CI mode requires an independent baseline audit")
@@ -1528,13 +1653,18 @@ def main(argv: list[str] | None = None) -> int:
         all_errors.extend(baseline_audit["violations"])
     for m_res in mutant_checks:
         all_errors.extend(m_res["errors"])
+    all_errors.extend(mutant_coverage_errors)
 
     baseline_ok = (
         baseline_audit is not None and baseline_audit["passed"]
         if ci_mode
         else (baseline_audit is None or baseline_audit["passed"])
     )
-    all_mutants_passed = bool(mutant_checks) and all(m["passed"] for m in mutant_checks)
+    all_mutants_passed = (
+        bool(mutant_checks)
+        and not missing_mutant_ids
+        and all(m["passed"] for m in mutant_checks)
+    )
     overall_passed = (
         pos["passed"]
         and all_mutants_passed
@@ -1590,6 +1720,8 @@ def main(argv: list[str] | None = None) -> int:
             "required_theorems": len(required_theorems),
             "verified_theorems": verified_count,
             "mutant_blocked": all_mutants_passed,
+            "expected_mutant_ids": expected_mutant_ids,
+            "missing_mutant_ids": missing_mutant_ids,
             "mutants_total": len(mutant_checks),
             "mutants_killed": sum(1 for m in mutant_checks if m["passed"]),
             "error_count": len(all_errors),

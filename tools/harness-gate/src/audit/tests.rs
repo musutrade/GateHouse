@@ -928,3 +928,126 @@ fn validate_audit_config_checks_arch_rules_positive_and_negative() {
         .expect_err("blank suggestion in arch rule must fail");
     assert!(err.to_string().contains("requires layer, suggestion"));
 }
+
+#[test]
+fn parse_audit_config_rejects_explicit_empty_dependency_rules_but_allows_omitted() {
+    let base = r#"version = 2
+[engine]
+ignore_filename = ".auditignore"
+json_report_filename = "audit-report.json"
+markdown_report_filename = "audit-report.md"
+markdown_max_bytes = 65536
+markdown_occurrences_per_rule = 20
+"#;
+    let omitted = parse_audit_config(base).expect("omitted dependency_rules stays v2-compatible");
+    assert!(omitted.dependency_rules.is_empty());
+
+    let explicit_empty = format!(
+        "version = 2\ndependency_rules = []\n{}",
+        base.trim_start_matches("version = 2\n")
+    );
+    let err = parse_audit_config(&explicit_empty)
+        .expect_err("explicit empty dependency_rules = [] must be rejected");
+    assert!(
+        err.to_string().contains("empty `dependency_rules = []`"),
+        "{err:#}"
+    );
+}
+
+#[test]
+fn dependency_graph_rejects_duplicate_json_keys_and_explicit_null_optional_fields() {
+    let valid_json = r#"{
+        "schema": "dependency-graph/v1",
+        "relation": "cargo-workspace-direct-normal/v1",
+        "generator": {"name": "gen", "version": "1.0.0"},
+        "source_identity": {
+            "workspace_manifest": "Cargo.toml",
+            "lockfile": "Cargo.lock",
+            "inputs": [{"path": "Cargo.toml", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]
+        },
+        "resolution": {
+            "target": "x86_64-unknown-linux-gnu",
+            "features": [],
+            "no_default_features": false,
+            "all_features": false,
+            "dependency_kind": "normal",
+            "options_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "status": "complete",
+        "complete": true,
+        "expected_members": ["app"],
+        "resolved_members": ["app"],
+        "unresolved": [],
+        "nodes": [{"id": "app", "manifest_path": "Cargo.toml", "version": "0.1.0"}],
+        "edges": [{
+            "from": "app",
+            "to": "app",
+            "kind": "normal",
+            "declared_name": "app",
+            "optional": false,
+            "source": {"file": "Cargo.toml", "start_line": 1, "end_line": 1}
+        }]
+    }"#;
+    let parsed_ok = super::graph::parse_graph_json_for_test(valid_json.as_bytes());
+    assert!(parsed_ok.is_ok(), "{parsed_ok:?}");
+
+    // Duplicate key at top-level, nested resolution, and edge source must be rejected in single pass.
+    for (needle, replacement) in [
+        (
+            r#""status": "complete","#,
+            r#""status": "complete", "status": "complete","#,
+        ),
+        (
+            r#""target": "x86_64-unknown-linux-gnu","#,
+            r#""target": "x86_64-unknown-linux-gnu", "target": "other","#,
+        ),
+        (r#""end_line": 1}"#, r#""end_line": 1, "end_line": 2}"#),
+    ] {
+        let dup = valid_json.replacen(needle, replacement, 1);
+        let err = super::graph::parse_graph_json_for_test(dup.as_bytes())
+            .expect_err("duplicate JSON key must be rejected");
+        assert!(err.to_string().contains("duplicate field"), "{err:#}");
+    }
+
+    // Explicit JSON null for optional edge-source fields must be rejected (matching schema).
+    for null_field in [
+        r#""end_line": 1, "column_unit": null}"#,
+        r#""end_line": 1, "start_column": null}"#,
+        r#""end_line": 1, "end_column": null}"#,
+    ] {
+        let with_null = valid_json.replacen(r#""end_line": 1}"#, null_field, 1);
+        let err = super::graph::parse_graph_json_for_test(with_null.as_bytes())
+            .expect_err("explicit JSON null on optional edge source column must be rejected");
+        assert!(err.to_string().contains("invalid type: null"), "{err:#}");
+    }
+}
+
+#[test]
+fn dependency_graph_cycle_budget_and_deadline_fail_closed() {
+    use std::time::{Duration, Instant};
+
+    let (count_err, bytes_err, deadline_err) =
+        super::graph::exercise_cycle_and_deadline_bounds_for_test(
+            Instant::now()
+                .checked_sub(Duration::from_secs(1))
+                .unwrap_or_else(Instant::now),
+        );
+    assert!(
+        count_err
+            .to_string()
+            .contains("exceeded maximum reported cycle count"),
+        "{count_err:#}"
+    );
+    assert!(
+        bytes_err
+            .to_string()
+            .contains("exceeded maximum cycle witness output budget"),
+        "{bytes_err:#}"
+    );
+    assert!(
+        deadline_err
+            .to_string()
+            .contains("exceeded evaluation time budget"),
+        "{deadline_err:#}"
+    );
+}

@@ -81,6 +81,16 @@ pub(super) fn parse_audit_config(source: &str) -> Result<Config> {
              `{{ kind = \"regex\", pattern = \"...\" }}`; see {AUDIT_MIGRATION_GUIDE}"
         );
     }
+    if table
+        .get("dependency_rules")
+        .and_then(toml::Value::as_array)
+        .is_some_and(Vec::is_empty)
+    {
+        bail!(
+            "audit config declares empty `dependency_rules = []`; omit `dependency_rules` \
+             when unused or declare at least one required dependency rule"
+        );
+    }
 
     toml::from_str(source).with_context(|| {
         format!("parse audit config schema v{AUDIT_CONFIG_VERSION}; see {AUDIT_MIGRATION_GUIDE}")
