@@ -318,12 +318,13 @@ fn run_verify(
     options: crate::verify::ExecutionOptions,
 ) -> Result<bool, CliError> {
     let profile_name = profile.unwrap_or_else(|| project.config.project.default_profile.clone());
+    let profile_hint = (!profile_name.is_empty()).then(|| profile_name.clone());
     let execution_project = match build_verify_project(project, &mode) {
         Ok(project) => project,
         Err(error) => {
             return handle_pre_invocation_error(
                 crate::verify::SummaryCommand::Verify,
-                Some(profile_name),
+                profile_hint,
                 None,
                 options,
                 error,
@@ -337,7 +338,7 @@ fn run_verify(
         Err(error) => {
             return handle_pre_invocation_error(
                 crate::verify::SummaryCommand::Verify,
-                Some(profile_name),
+                profile_hint,
                 Some(input_mode),
                 options,
                 error,
@@ -363,7 +364,7 @@ fn run_verify(
     finish_execution(
         crate::verify::SummaryCommand::Verify,
         &execution_project,
-        Some(profile_name),
+        profile_hint,
         Some(input_mode),
         outcome,
         options,

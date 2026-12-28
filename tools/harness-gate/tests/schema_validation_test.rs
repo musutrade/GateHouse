@@ -594,3 +594,330 @@ fn verification_result_summary_v1_covers_cancellation_archive_failure_and_ignore
     .unwrap();
     assert!(disk_mirror.contains("stale-forged-inv"));
 }
+
+#[test]
+fn verification_result_summary_v1_covers_index_snapshot_empty_profile_finalization_failure_and_safe_excerpts(
+) {
+    // A1.1: Index snapshot success emits `content-index` and validates against schema.
+    let idx_root = git_fixture("exit 0");
+    let idx_out = run_gate(
+        idx_root.path(),
+        &[
+            "verify",
+            "--all",
+            "--snapshot",
+            "--snapshot-source",
+            "index",
+            "--json",
+        ],
+    );
+    assert_eq!(idx_out.status.code(), Some(0), "{idx_out:?}");
+    let idx_sum: Value = serde_json::from_slice(&idx_out.stdout).unwrap();
+    schema_validator::validate_verification_result_summary(&idx_sum).unwrap();
+    assert_eq!(idx_sum["input_mode"], "content-index");
+    assert_eq!(idx_sum["status"], "PASS");
+    assert_eq!(idx_sum["passed"], true);
+
+    // A1.2: Index snapshot discovery failure also emits `content-index` and validates schema.
+    let no_git = TempDir::new().unwrap();
+    let idx_fail = run_gate(
+        no_git.path(),
+        &[
+            "verify",
+            "--all",
+            "--snapshot",
+            "--snapshot-source",
+            "index",
+            "--json",
+        ],
+    );
+    assert_eq!(idx_fail.status.code(), Some(1), "{idx_fail:?}");
+    let idx_fail_sum: Value = serde_json::from_slice(&idx_fail.stdout).unwrap();
+    schema_validator::validate_verification_result_summary(&idx_fail_sum).unwrap();
+    assert_eq!(idx_fail_sum["invocation_state"], "pre_invocation_failed");
+    assert_eq!(idx_fail_sum["input_mode"], "content-index");
+    assert_eq!(idx_fail_sum["passed"], false);
+
+    // A1.3: Empty `--profile ""` returns `profile: null` (never violating schema minLength=1) + E1401.
+    let empty_prof_out = run_gate(
+        idx_root.path(),
+        &["verify", "--all", "--profile", "", "--json"],
+    );
+    assert_eq!(empty_prof_out.status.code(), Some(1), "{empty_prof_out:?}");
+    let empty_prof_sum: Value = serde_json::from_slice(&empty_prof_out.stdout).unwrap();
+    schema_validator::validate_verification_result_summary(&empty_prof_sum).unwrap();
+    assert!(empty_prof_sum["profile"].is_null());
+    assert_eq!(empty_prof_sum["command_error"]["code"], "E1401");
+    assert_eq!(empty_prof_sum["passed"], false);
+
+    // A2: Production E2E for named credential (`JWT_SECRET`), unclosed multiline quote,
+    // and invalid UTF-8 + redactable assignment across default 0 & opt-in JSON/human modes.
+    let jwt_marker = "correct-horse-battery-staple";
+    let jwt_root = git_fixture(&format!(
+        "printf '%s%s=%s\\n' JWT_ SECRET '{jwt_marker}'\nexit 1"
+    ));
+    for args in [
+        vec!["verify", "--all", "--json"],
+        vec!["verify", "--all", "--json", "--failure-tail-lines", "10"],
+        vec!["verify", "--all"],
+        vec!["verify", "--all", "--failure-tail-lines", "10"],
+    ] {
+        let out = run_gate(jwt_root.path(), &args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        let stdout_s = String::from_utf8_lossy(&out.stdout);
+        let stderr_s = String::from_utf8_lossy(&out.stderr);
+        assert!(!stdout_s.contains(jwt_marker), "stdout leaked for {args:?}");
+        assert!(!stderr_s.contains(jwt_marker), "stderr leaked for {args:?}");
+        if args.contains(&"--json") {
+            let sum: Value = serde_json::from_slice(&out.stdout).unwrap();
+            schema_validator::validate_verification_result_summary(&sum).unwrap();
+            if args.contains(&"--failure-tail-lines") {
+                let joined = sum["failure_excerpts"][0]["lines"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                assert!(joined.contains("[REDACTED]"));
+            }
+        }
+    }
+
+    let ml_marker = "MULTILINE_QUOTED_SECRET_MARKER";
+    let ml_root = git_fixture(&format!(
+        "printf 'password=\"first\\n%s\"\\n' '{ml_marker}'\nexit 1"
+    ));
+    for args in [
+        vec!["verify", "--all", "--json"],
+        vec!["verify", "--all", "--json", "--failure-tail-lines", "10"],
+        vec!["verify", "--all"],
+        vec!["verify", "--all", "--failure-tail-lines", "10"],
+    ] {
+        let out = run_gate(ml_root.path(), &args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        let stdout_s = String::from_utf8_lossy(&out.stdout);
+        let stderr_s = String::from_utf8_lossy(&out.stderr);
+        assert!(!stdout_s.contains(ml_marker), "stdout leaked for {args:?}");
+        assert!(!stderr_s.contains(ml_marker), "stderr leaked for {args:?}");
+        if args.contains(&"--json") {
+            let sum: Value = serde_json::from_slice(&out.stdout).unwrap();
+            schema_validator::validate_verification_result_summary(&sum).unwrap();
+            if args.contains(&"--failure-tail-lines") {
+                assert_eq!(
+                    sum["failure_excerpts"][0]["omitted_reason"],
+                    "unsafe_secret_boundary"
+                );
+                assert_eq!(sum["failure_excerpts"][0]["lines"], json!([]));
+            }
+        }
+    }
+
+    let utf8_marker = "INVALID_UTF8_TAIL_MARKER";
+    let utf8_root = git_fixture(&format!(
+        "printf '\\377\\376\\npassword=inline-secret-val\\n%s\\n' '{utf8_marker}'\nexit 1"
+    ));
+    for args in [
+        vec!["verify", "--all", "--json"],
+        vec!["verify", "--all", "--json", "--failure-tail-lines", "10"],
+        vec!["verify", "--all"],
+        vec!["verify", "--all", "--failure-tail-lines", "10"],
+    ] {
+        let out = run_gate(utf8_root.path(), &args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        let stdout_s = String::from_utf8_lossy(&out.stdout);
+        let stderr_s = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !stdout_s.contains(utf8_marker),
+            "stdout leaked for {args:?}"
+        );
+        assert!(
+            !stderr_s.contains(utf8_marker),
+            "stderr leaked for {args:?}"
+        );
+        assert!(!stdout_s.contains("inline-secret-val"));
+        assert!(!stderr_s.contains("inline-secret-val"));
+        if args.contains(&"--json") {
+            let sum: Value = serde_json::from_slice(&out.stdout).unwrap();
+            schema_validator::validate_verification_result_summary(&sum).unwrap();
+            if args.contains(&"--failure-tail-lines") {
+                assert_eq!(
+                    sum["failure_excerpts"][0]["omitted_reason"],
+                    "non_utf8_or_binary_log"
+                );
+                assert_eq!(sum["failure_excerpts"][0]["lines"], json!([]));
+            }
+        }
+    }
+
+    // A3: 4-step 16x252 boundary E2E enforces strict <= 16384 bytes on actual pretty output.
+    let budget_root = git_fixture("exit 0");
+    let step_script = budget_root.path().join("emit-252");
+    let line_252 = "x".repeat(252);
+    let escaped_line = "\"\\".repeat(120);
+    fs::write(
+        &step_script,
+        format!(
+            "#!/bin/sh\ni=0\nwhile [ $i -lt 16 ]; do\n  if [ \"$1\" = \"esc\" ]; then printf '%s\\n' '{escaped_line}'; else printf '%s\\n' '{line_252}'; fi\n  i=$((i + 1))\ndone\nexit 1\n"
+        ),
+    )
+    .unwrap();
+    let mut budget_flow =
+        fs::read_to_string(budget_root.path().join(".harness-gate/flow.toml")).unwrap();
+    for idx in 0..4 {
+        let arg = if idx == 2 { "\"esc\"" } else { "\"plain\"" };
+        budget_flow.push_str(&format!(
+            r#"
+[[steps]]
+id = "s{idx}"
+label = "Step {idx}"
+profiles = ["full"]
+component = "project"
+program = "sh"
+args = ["emit-252", {arg}]
+cwd = "{{root}}"
+log = "s{idx}.log"
+timeout_secs = 10
+"#
+        ));
+    }
+    fs::write(
+        budget_root.path().join(".harness-gate/flow.toml"),
+        budget_flow,
+    )
+    .unwrap();
+    let budget_out = run_gate(
+        budget_root.path(),
+        &["verify", "--all", "--json", "--failure-tail-lines", "16"],
+    );
+    assert_eq!(budget_out.status.code(), Some(1), "{budget_out:?}");
+    let budget_sum: Value = serde_json::from_slice(&budget_out.stdout).unwrap();
+    schema_validator::validate_verification_result_summary(&budget_sum).unwrap();
+    assert_eq!(budget_sum["invocation_state"], "completed", "{budget_sum}");
+    assert!(
+        !budget_sum["failure_excerpts"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "{budget_sum}"
+    );
+    assert_eq!(budget_sum["truncated"], true, "{budget_sum}");
+    let excerpts_pretty = serde_json::to_string_pretty(&budget_sum["failure_excerpts"]).unwrap();
+    let extra_indent = excerpts_pretty.bytes().filter(|&b| b == b'\n').count() * 2;
+    assert!(
+        excerpts_pretty.len() + extra_indent <= 16384,
+        "serialized failure_excerpts exceeded 16 KiB: {}",
+        excerpts_pretty.len() + extra_indent
+    );
+
+    // B1.1: Bad HTML template publication failure propagates concrete EVIDENCE_PUBLICATION_FAILURE.
+    let bad_tpl_root = git_fixture("exit 0");
+    fs::create_dir_all(bad_tpl_root.path().join("templates")).unwrap();
+    fs::write(
+        bad_tpl_root.path().join("templates/broken.html"),
+        "{{ unclosed",
+    )
+    .unwrap();
+    let mut tpl_flow =
+        fs::read_to_string(bad_tpl_root.path().join(".harness-gate/flow.toml")).unwrap();
+    tpl_flow.push_str(
+        "\n[report_templates]\nroot = \"templates\"\ntemplate = \"templates/broken.html\"\n",
+    );
+    fs::write(
+        bad_tpl_root.path().join(".harness-gate/flow.toml"),
+        tpl_flow,
+    )
+    .unwrap();
+    let tpl_out = run_gate(
+        bad_tpl_root.path(),
+        &["verify", "--all", "--json", "--failure-tail-lines", "5"],
+    );
+    assert_eq!(tpl_out.status.code(), Some(1), "{tpl_out:?}");
+    let tpl_sum: Value = serde_json::from_slice(&tpl_out.stdout).unwrap();
+    schema_validator::validate_verification_result_summary(&tpl_sum).unwrap();
+    assert_eq!(tpl_sum["invocation_state"], "pending_finalization");
+    assert_eq!(tpl_sum["evidence_complete"], false);
+    assert_eq!(tpl_sum["status"], "FAIL");
+    assert_eq!(tpl_sum["passed"], false);
+    assert_eq!(tpl_sum["command_error"]["code"], "E1404");
+    assert!(tpl_sum["failure_codes"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("EVIDENCE_PUBLICATION_FAILURE")));
+    assert!(tpl_sum["counts"]["failures_count"].as_u64().unwrap() >= 1);
+    assert_eq!(tpl_sum["failure_excerpts"], json!([]));
+
+    // B1.2: Control-file finalization failure propagates concrete EVIDENCE_FINALIZATION_FAILURE
+    // without reading any stale disk mirror.
+    let ctrl_root = git_fixture("mkdir -p \"$1/manifest.json\"\nexit 0");
+    let ctrl_flow = fs::read_to_string(ctrl_root.path().join(".harness-gate/flow.toml"))
+        .unwrap()
+        .replace(
+            "args = [\"check-fixture\"]",
+            "args = [\"check-fixture\", \"{reports}\"]",
+        );
+    fs::write(ctrl_root.path().join(".harness-gate/flow.toml"), ctrl_flow).unwrap();
+    fs::create_dir_all(ctrl_root.path().join(".harness-gate/reports")).unwrap();
+    fs::write(
+        ctrl_root
+            .path()
+            .join(".harness-gate/reports/test_result.json"),
+        r#"{"schema_version":"1","invocation_id":"stale-do-not-read","status":"PASS","passed":true,"evidence_complete":true}"#,
+    )
+    .unwrap();
+    let ctrl_out = run_gate(
+        ctrl_root.path(),
+        &["verify", "--all", "--json", "--failure-tail-lines", "5"],
+    );
+    assert_eq!(ctrl_out.status.code(), Some(1), "{ctrl_out:?}");
+    let ctrl_sum: Value = serde_json::from_slice(&ctrl_out.stdout).unwrap();
+    schema_validator::validate_verification_result_summary(&ctrl_sum).unwrap();
+    assert_ne!(ctrl_sum["invocation_id"], "stale-do-not-read");
+    assert_eq!(ctrl_sum["invocation_state"], "pending_finalization");
+    assert_eq!(ctrl_sum["evidence_complete"], false);
+    assert_eq!(ctrl_sum["command_error"]["code"], "E1404");
+    assert!(ctrl_sum["failure_codes"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("EVIDENCE_FINALIZATION_FAILURE")));
+    assert!(ctrl_sum["counts"]["failures_count"].as_u64().unwrap() >= 1);
+    assert_eq!(ctrl_sum["failure_excerpts"], json!([]));
+
+    // B2: Hyphen-prefixed legal step ID (`--help`) must NOT be suggested as `step --help`,
+    // while a normal failing step ID (`project.check`) IS suggested.
+    let normal_fail_root = git_fixture("exit 1");
+    let normal_fail_out = run_gate(normal_fail_root.path(), &["verify", "--all", "--json"]);
+    assert_eq!(normal_fail_out.status.code(), Some(1));
+    let normal_fail_sum: Value = serde_json::from_slice(&normal_fail_out.stdout).unwrap();
+    schema_validator::validate_verification_result_summary(&normal_fail_sum).unwrap();
+    assert!(normal_fail_sum["suggested_next_commands"]
+        .as_array()
+        .unwrap()
+        .contains(&json!(["harness-gate", "step", "project.check", "--json"])));
+
+    let hyphen_root = git_fixture("exit 1");
+    let hyphen_flow = fs::read_to_string(hyphen_root.path().join(".harness-gate/flow.toml"))
+        .unwrap()
+        .replace("id = \"project.check\"", "id = \"--help\"")
+        .replace("log = \"check.log\"", "log = \"help-step.log\"");
+    fs::write(
+        hyphen_root.path().join(".harness-gate/flow.toml"),
+        hyphen_flow,
+    )
+    .unwrap();
+    let hyphen_out = run_gate(hyphen_root.path(), &["verify", "--all", "--json"]);
+    assert_eq!(hyphen_out.status.code(), Some(1), "{hyphen_out:?}");
+    let hyphen_sum: Value = serde_json::from_slice(&hyphen_out.stdout).unwrap();
+    schema_validator::validate_verification_result_summary(&hyphen_sum).unwrap();
+    assert!(
+        !hyphen_sum["suggested_next_commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|cmd| cmd
+                .as_array()
+                .is_some_and(|argv| argv.get(1) == Some(&json!("step")))),
+        "hyphen-prefixed step ID must not be suggested: {:?}",
+        hyphen_sum["suggested_next_commands"]
+    );
+}

@@ -173,7 +173,7 @@ path = "src/verify/mod.rs"
 symbol = "run_selected"
 start = 482
 end = 654
-sha256 = "bd4f2cac84d3537fe5f5c1d523740ca31133e952169d06f2165110b571ea2a78"
+sha256 = "ffe1ec3fa6e33d25c08269be9614dce1c0409fc398a671907690231916780958"
 
 [paths.test_source]
 path = "src/verify/tests.rs"
@@ -264,9 +264,9 @@ assertions = ["assert!(matches!(error, VerifyError::Report { .. }));"]
 [paths.source]
 path = "src/verify/report.rs"
 symbol = "write_report_file"
-start = 1436
-end = 1446
-sha256 = "d65935ce790c80ab0f37f8c1150b7ca57cfa74e98d192fe460bfc22b87dcc664"
+start = 1506
+end = 1516
+sha256 = "9a7ecc7feaf093f08ce8a91c7c96bc4794a0fe1f6564a1bd7ff19d13589103df"
 
 [paths.test_source]
 path = "src/verify/tests.rs"
@@ -276,7 +276,7 @@ end = 614
 sha256 = "02e01146c118148625d97af3d6f07d6ed5b7ff8545f8246802b86553bd73cbd6"
 
 [[paths.probes]]
-line = 1437
+line = 1507
 column = 5
 text = "report_target(project, relative)?;"
 
@@ -295,19 +295,19 @@ assertions = ["assert!(verify_manifest(&invocation_project).is_err());"]
 [paths.source]
 path = "src/verify/report.rs"
 symbol = "verify_manifest_without_result_at"
-start = 2099
-end = 2188
-sha256 = "d65935ce790c80ab0f37f8c1150b7ca57cfa74e98d192fe460bfc22b87dcc664"
+start = 2177
+end = 2266
+sha256 = "9a7ecc7feaf093f08ce8a91c7c96bc4794a0fe1f6564a1bd7ff19d13589103df"
 
 [paths.test_source]
 path = "src/verify/report.rs"
 symbol = "manifest_records_digests_and_detects_tampering"
-start = 3362
-end = 3434
-sha256 = "d65935ce790c80ab0f37f8c1150b7ca57cfa74e98d192fe460bfc22b87dcc664"
+start = 3466
+end = 3538
+sha256 = "9a7ecc7feaf093f08ce8a91c7c96bc4794a0fe1f6564a1bd7ff19d13589103df"
 
 [[paths.probes]]
-line = 2184
+line = 2262
 column = 13
 text = "bail!(\"artifact digest or size changed: {}\", artifact.path);"
 

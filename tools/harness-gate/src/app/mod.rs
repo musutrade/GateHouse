@@ -553,7 +553,7 @@ fn execution_json_context(
             let input_mode = if *snapshot {
                 match snapshot_source.unwrap_or(crate::cli::SnapshotSource::Directory) {
                     crate::cli::SnapshotSource::Directory => "directory",
-                    crate::cli::SnapshotSource::Index => "index",
+                    crate::cli::SnapshotSource::Index => "content-index",
                 }
             } else {
                 match scope.mode() {
@@ -565,7 +565,10 @@ fn execution_json_context(
             };
             Some((
                 crate::verify::SummaryCommand::Verify,
-                profile.clone(),
+                profile
+                    .as_deref()
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_string),
                 Some(input_mode.to_string()),
             ))
         }

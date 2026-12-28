@@ -1175,4 +1175,4 @@ Engineering Policy 的 requiredness、阈值、baseline/debt/ratchet 和发布�
 
 对于 Agent 与自动化内循环，`harness-gate verify --json`（含 `check --json`）、`harness-gate step <id> --json` 与 `harness-gate hook --json` 会实际执行验证并在 stdout 输出单个 [verification-result-summary/v1](../schema/verification-result-summary.schema.json) JSON 对象；需只读预览的调用方必须继续传入 `--plan`。可选失败日志摘要通过 `--failure-tail-lines <N>` 显式开启（默认 `0`，对 `builtin.secret-scan` 严禁附带）。
 
-`harness-gate secrets --json` 严格保留 `passed` 与 `findings`（受影响文件路径数组，失败时 stderr 为空），并新增仅含定位信息的 `details`（`[{ "file", "line", "rule_id" }]`，按源字节 `0x0A` 计算 1-based 行号、确定性排序去重并受 `details_truncated` 上限约束），严禁输出匹配文本、片段或可还原指纹。
+`harness-gate secrets --json` 严格保留 `passed` 与 `findings`（受影响文件路径数组，失败时 stderr 为空），并新增仅含定位信息的 `details`（`[{ "file", "line", "rule_id" }]`，按完整匹配起点前的 `0x0A` 源字节计算 1-based 起始行号——跨行匹配取完整匹配起始行、确定性排序去重、最多 1000 条，超限时仅截断 `details` 并置 `details_truncated: true`，`findings` 仍保留全部受影响文件），严禁输出匹配文本、片段或可还原指纹。

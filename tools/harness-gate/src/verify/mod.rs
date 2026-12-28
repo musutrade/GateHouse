@@ -905,7 +905,15 @@ fn publish_report_with_options(
             );
             return Err(VerifyError::report(error));
         }
-        report::WriteOutcome::Failed(error) => {
+        report::WriteOutcome::Failed {
+            machine_result,
+            error,
+        } => {
+            if let Some(machine) = machine_result {
+                report.published_machine_result = Some(machine);
+                report.verified_artifacts.clear();
+                report.passed = false;
+            }
             record_state(
                 captured.as_deref_mut(),
                 InvocationState::PendingFinalization,

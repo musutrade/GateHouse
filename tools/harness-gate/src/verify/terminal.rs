@@ -49,19 +49,54 @@ pub(super) fn strip_ansi_and_controls(input: &str) -> String {
         .collect()
 }
 
+/// Inspect raw pre-redaction log bytes to detect properties that make an
+/// artifact unsafe for opt-in log excerpts even if whole-file redaction later
+/// rewrites the file on disk (e.g., non-UTF-8/NUL bytes lost via lossy
+/// re-encoding, or an unclosed multiline quoted credential assignment whose
+/// continuation lines would lose their opening key context).
+pub(super) fn detect_unsafe_excerpt_reason(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.contains(&0) {
+        return Some("non_utf8_or_binary_log");
+    }
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return Some("non_utf8_or_binary_log");
+    };
+    let cleaned = strip_ansi_and_controls(text);
+    if has_unclosed_multiline_secret_assignment(&cleaned) {
+        return Some("unsafe_secret_boundary");
+    }
+    None
+}
+
+fn has_unclosed_multiline_secret_assignment(text: &str) -> bool {
+    static UNCLOSED_QUOTED_SECRET: OnceLock<Regex> = OnceLock::new();
+    let pattern = UNCLOSED_QUOTED_SECRET.get_or_init(|| {
+        Regex::new(
+            r#"(?i)(?:^|[^A-Za-z0-9_])(?:[A-Za-z0-9_-]*[_-])?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|signing[_-]?key|encryption[_-]?key|private[_-]?key|token|password|passwd|secret|webhook[_-]?url|callback[_-]?url)["']?\s*(?::\s*[^=\r\n]{1,40}=\s*|[:=]\s*)(?:"(?:\\.|[^"\\\r\n])*(?:\r?\n|$)|'(?:\\.|[^'\\\r\n])*(?:\r?\n|$))"#,
+        )
+        .expect("unclosed quoted secret regex")
+    });
+    pattern.is_match(text)
+}
+
 /// Sanitize a bounded step-log buffer for opt-in failure excerpts:
 /// 1. Strip ANSI/control sequences so escapes cannot conceal secret boundaries.
-/// 2. Apply full `redact_text` across the entire bounded buffer.
-/// 3. Fail closed (`None`) if any orphaned/unclosed PEM private key marker
+/// 2. Reject unclosed multiline quoted credential assignments fail-closed.
+/// 3. Apply full `redact_text` across the entire bounded buffer.
+/// 4. Fail closed (`None`) if any orphaned/unclosed PEM private key marker
 ///    remains (indicating a cross-boundary private key that cannot be safely
 ///    truncated).
-/// 4. Scrub bare credential tokens (GitHub/AWS/Slack/JWT/provider keys/URL
-///    credentials) that appear without key=value prefixes.
+/// 5. Scrub named credential assignments (including underscore-prefixed names
+///    like `JWT_SECRET=...`) and bare credential tokens/webhook URLs.
 pub(super) fn redact_log_excerpt(input: &str) -> Option<String> {
     static ORPHAN_PEM: OnceLock<Regex> = OnceLock::new();
+    static NAMED_ASSIGNMENT: OnceLock<Regex> = OnceLock::new();
     static BARE_TOKENS: OnceLock<Vec<Regex>> = OnceLock::new();
 
     let cleaned = strip_ansi_and_controls(input);
+    if has_unclosed_multiline_secret_assignment(&cleaned) {
+        return None;
+    }
     let redacted = redact_text(&cleaned);
 
     let orphan_pem = ORPHAN_PEM.get_or_init(|| {
@@ -71,6 +106,17 @@ pub(super) fn redact_log_excerpt(input: &str) -> Option<String> {
     if orphan_pem.is_match(&redacted) {
         return None;
     }
+
+    let named_assignment = NAMED_ASSIGNMENT.get_or_init(|| {
+        Regex::new(
+            r##"(?i)((?:^|[^A-Za-z0-9_])(?:[A-Za-z0-9_-]+[_-])?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|signing[_-]?key|encryption[_-]?key|private[_-]?key|token|password|passwd|secret|webhook[_-]?(?:secret|token|key|url)|callback[_-]?(?:secret|token|key|url))["']?\s*(?::\s*[^=\r\n]{1,40}=\s*|[:=]\s*))(?:"(?:\\.|[^"\\\r\n])*"?|'(?:\\.|[^'\\\r\n])*'?|[^\s"'`,;}\])]+)"##,
+        )
+        .expect("named credential assignment regex")
+    });
+    let mut text = match named_assignment.replace_all(&redacted, "${1}[REDACTED]") {
+        Cow::Owned(replaced) => replaced,
+        Cow::Borrowed(_) => redacted,
+    };
 
     let bare_patterns = BARE_TOKENS.get_or_init(|| {
         vec![
@@ -83,9 +129,12 @@ pub(super) fn redact_log_excerpt(input: &str) -> Option<String> {
             Regex::new(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")
                 .expect("bare jwt regex"),
             Regex::new(r"https?://[^/@\s]+:[^@\s]+@[^\s]+").expect("url credentials regex"),
+            Regex::new(r"https://hooks\.slack\.com/services/[A-Za-z0-9_-]{8,}/[A-Za-z0-9_-]{8,}/[A-Za-z0-9_-]{12,}")
+                .expect("slack webhook regex"),
+            Regex::new(r#"(?i)https://(?:qyapi\.weixin\.qq\.com/cgi-bin/webhook/send|o?api\.dingtalk\.com/[^\s"'<>]*)[?&](?:key|access_token)=[^\s"'<>]+"#)
+                .expect("im webhook regex"),
         ]
     });
-    let mut text = redacted;
     for pattern in bare_patterns {
         if let Cow::Owned(replaced) = pattern.replace_all(&text, "[REDACTED]") {
             text = replaced;
@@ -227,6 +276,10 @@ pub(crate) struct VerificationResultSummary {
     pub truncated: bool,
 }
 
+fn non_empty_hint(value: Option<String>) -> Option<String> {
+    value.filter(|item| !item.is_empty())
+}
+
 pub(crate) fn pre_invocation_summary(
     command: SummaryCommand,
     profile: Option<String>,
@@ -243,8 +296,8 @@ pub(crate) fn pre_invocation_summary(
         command: command.as_str(),
         invocation_state: InvocationState::PreInvocationFailed.as_str(),
         invocation_id: None,
-        profile,
-        input_mode,
+        profile: non_empty_hint(profile),
+        input_mode: non_empty_hint(input_mode),
         scope: None,
         identity: SummaryIdentity {
             project_identity: None,
@@ -356,8 +409,8 @@ fn pending_without_report_summary(
         command: command.as_str(),
         invocation_state: invocation_state.as_str(),
         invocation_id: invocation_id.map(str::to_string),
-        profile: profile_hint,
-        input_mode: input_mode_hint,
+        profile: non_empty_hint(profile_hint),
+        input_mode: non_empty_hint(input_mode_hint),
         scope: None,
         identity: SummaryIdentity {
             project_identity: None,
@@ -441,8 +494,8 @@ fn pending_with_report_summary(
         command: command.as_str(),
         invocation_state: invocation_state.as_str(),
         invocation_id: Some(report.invocation_id.clone()),
-        profile: Some(report.profile.clone()),
-        input_mode: Some(report.input_mode.clone()),
+        profile: (!report.profile.is_empty()).then(|| report.profile.clone()),
+        input_mode: (!report.input_mode.is_empty()).then(|| report.input_mode.clone()),
         scope: Some(scope),
         identity,
         status: "FAIL",
@@ -551,9 +604,18 @@ fn project_from_published_machine(
         schema: SUMMARY_SCHEMA,
         command: command.as_str(),
         invocation_state: invocation_state.as_str(),
-        invocation_id: machine["invocation_id"].as_str().map(str::to_string),
-        profile: machine["profile"].as_str().map(str::to_string),
-        input_mode: machine["input_mode"].as_str().map(str::to_string),
+        invocation_id: machine["invocation_id"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .map(str::to_string),
+        profile: machine["profile"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .map(str::to_string),
+        input_mode: machine["input_mode"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .map(str::to_string),
         scope: project_scope(machine.get("scope")),
         identity: SummaryIdentity {
             project_identity: machine["project_identity"].as_str().map(str::to_string),
@@ -782,6 +844,7 @@ fn project_failures(machine: &Value) -> (Vec<SummaryFailure>, Vec<String>, bool)
 
 fn is_safe_argv_id(value: &str) -> bool {
     !value.is_empty()
+        && !value.starts_with('-')
         && value.len() <= 128
         && value
             .bytes()
@@ -1005,7 +1068,6 @@ pub(super) fn extract_safe_failure_excerpts(
     }
     let line_cap = requested_lines.min(MAX_EXCERPT_LINES_PER_STEP);
     let mut any_truncated = requested_lines > MAX_EXCERPT_LINES_PER_STEP;
-    let mut remaining_global_bytes = MAX_EXCERPT_TOTAL_BYTES;
     let mut excerpts = Vec::new();
     for (step_id, raw_log) in eligible {
         if excerpts.len() >= MAX_EXCERPT_ENTRIES {
@@ -1031,14 +1093,73 @@ pub(super) fn extract_safe_failure_excerpts(
             artifact,
             requested_lines,
             line_cap,
-            &mut remaining_global_bytes,
         );
-        if excerpt.truncated {
+        let (pushed, truncated_by_budget) =
+            fit_excerpt_within_global_budget(&mut excerpts, excerpt);
+        if truncated_by_budget {
             any_truncated = true;
         }
-        excerpts.push(excerpt);
+        if !pushed {
+            break;
+        }
     }
     (excerpts, any_truncated)
+}
+
+fn encoded_excerpts_bytes(excerpts: &[FailureExcerpt]) -> usize {
+    let Ok(pretty) = serde_json::to_string_pretty(excerpts) else {
+        return usize::MAX;
+    };
+    // Inside the top-level pretty-printed `VerificationResultSummary` object,
+    // every line after the first is indented by 2 additional spaces.
+    let extra_indent = pretty
+        .bytes()
+        .filter(|&byte| byte == b'\n')
+        .count()
+        .saturating_mul(2);
+    pretty.len().saturating_add(extra_indent)
+}
+
+fn fit_excerpt_within_global_budget(
+    excerpts: &mut Vec<FailureExcerpt>,
+    mut candidate: FailureExcerpt,
+) -> (bool, bool) {
+    let originally_had_lines = !candidate.lines.is_empty();
+    let candidate_truncated = candidate.truncated;
+    excerpts.push(candidate);
+    if encoded_excerpts_bytes(excerpts) <= MAX_EXCERPT_TOTAL_BYTES {
+        return (true, candidate_truncated);
+    }
+    candidate = excerpts.pop().expect("pushed candidate");
+    if !originally_had_lines {
+        return (false, true);
+    }
+    let all_lines = std::mem::take(&mut candidate.lines);
+    candidate.truncated = true;
+    let mut lo = 0usize;
+    let mut hi = all_lines.len();
+    while lo < hi {
+        let mid = lo + (hi - lo).div_ceil(2);
+        let start = all_lines.len() - mid;
+        candidate.lines = all_lines[start..].to_vec();
+        candidate.returned_lines = candidate.lines.len();
+        excerpts.push(candidate);
+        let fits = encoded_excerpts_bytes(excerpts) <= MAX_EXCERPT_TOTAL_BYTES;
+        candidate = excerpts.pop().expect("pushed candidate");
+        if fits {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    if lo > 0 {
+        let start = all_lines.len() - lo;
+        candidate.lines = all_lines[start..].to_vec();
+        candidate.returned_lines = candidate.lines.len();
+        excerpts.push(candidate);
+        return (true, true);
+    }
+    (false, true)
 }
 
 fn omitted_excerpt(
@@ -1100,8 +1221,10 @@ fn read_verified_excerpt(
     artifact: &VerifiedArtifact,
     requested_lines: usize,
     line_cap: usize,
-    remaining_global_bytes: &mut usize,
 ) -> FailureExcerpt {
+    if let Some(reason) = artifact.excerpt_unsafe_reason {
+        return omitted_excerpt(step_id, rel_path, requested_lines, reason);
+    }
     let bytes = match read_verified_regular_bytes(
         report_directory,
         rel_path,
@@ -1111,8 +1234,8 @@ fn read_verified_excerpt(
         Ok(bytes) => bytes,
         Err(reason) => return omitted_excerpt(step_id, rel_path, requested_lines, reason),
     };
-    if bytes.contains(&0) {
-        return omitted_excerpt(step_id, rel_path, requested_lines, "non_utf8_or_binary_log");
+    if let Some(reason) = detect_unsafe_excerpt_reason(&bytes) {
+        return omitted_excerpt(step_id, rel_path, requested_lines, reason);
     }
     let Ok(text) = std::str::from_utf8(&bytes) else {
         return omitted_excerpt(step_id, rel_path, requested_lines, "non_utf8_or_binary_log");
@@ -1120,7 +1243,7 @@ fn read_verified_excerpt(
     let Some(redacted) = redact_log_excerpt(text) else {
         return omitted_excerpt(step_id, rel_path, requested_lines, "unsafe_secret_boundary");
     };
-    let (lines, truncated) = select_bounded_tail_lines(&redacted, line_cap, remaining_global_bytes);
+    let (lines, truncated) = select_bounded_tail_lines(&redacted, line_cap);
     let returned_lines = lines.len();
     FailureExcerpt {
         step_id: step_id.to_string(),
@@ -1147,15 +1270,10 @@ fn truncate_line_safely(line: &str) -> (String, bool) {
     (format!("{} ...[truncated]", &line[..end]), true)
 }
 
-fn select_bounded_tail_lines(
-    redacted: &str,
-    line_cap: usize,
-    remaining_global_bytes: &mut usize,
-) -> (Vec<String>, bool) {
+fn select_bounded_tail_lines(redacted: &str, line_cap: usize) -> (Vec<String>, bool) {
     let all_lines: Vec<&str> = redacted.lines().collect();
     let start = all_lines.len().saturating_sub(line_cap);
     let mut truncated = start > 0;
-    let step_budget = MAX_EXCERPT_BYTES_PER_STEP.min(*remaining_global_bytes);
     let mut used = 0usize;
     let mut selected_rev = Vec::new();
     for raw in all_lines[start..].iter().rev() {
@@ -1166,7 +1284,7 @@ fn select_bounded_tail_lines(
         let cost = serde_json::to_string(&line)
             .map_or(line.len(), |encoded| encoded.len())
             .saturating_add(2);
-        if used.saturating_add(cost) > step_budget {
+        if used.saturating_add(cost) > MAX_EXCERPT_BYTES_PER_STEP {
             truncated = true;
             break;
         }
@@ -1174,7 +1292,6 @@ fn select_bounded_tail_lines(
         selected_rev.push(line);
     }
     selected_rev.reverse();
-    *remaining_global_bytes = remaining_global_bytes.saturating_sub(used);
     (selected_rev, truncated)
 }
 
@@ -1516,6 +1633,7 @@ mod tests {
                 kind: "step-log".into(),
                 size_bytes: secret_log.len() as u64,
                 sha256: digest_of(secret_log),
+                excerpt_unsafe_reason: None,
             },
         );
         verified.insert(
@@ -1525,6 +1643,7 @@ mod tests {
                 kind: "step-log".into(),
                 size_bytes: big_log.len() as u64,
                 sha256: digest_of(&big_log),
+                excerpt_unsafe_reason: None,
             },
         );
         verified.insert(
@@ -1534,6 +1653,7 @@ mod tests {
                 kind: "step-log".into(),
                 size_bytes: bin_log.len() as u64,
                 sha256: digest_of(bin_log),
+                excerpt_unsafe_reason: None,
             },
         );
         verified.insert(
@@ -1543,6 +1663,7 @@ mod tests {
                 kind: "step-log".into(),
                 size_bytes: orphan_pem.len() as u64,
                 sha256: digest_of(orphan_pem),
+                excerpt_unsafe_reason: None,
             },
         );
         verified.insert(
@@ -1552,6 +1673,7 @@ mod tests {
                 kind: "step-log".into(),
                 size_bytes: 9,
                 sha256: "0".repeat(64),
+                excerpt_unsafe_reason: None,
             },
         );
         verified.insert(
@@ -1561,6 +1683,7 @@ mod tests {
                 kind: "step-log".into(),
                 size_bytes: rich_log.len() as u64,
                 sha256: digest_of(rich_log.as_bytes()),
+                excerpt_unsafe_reason: None,
             },
         );
 
@@ -1660,6 +1783,7 @@ mod tests {
                 kind: "step-log".into(),
                 size_bytes: bytes.len() as u64,
                 sha256: format!("{:x}", Sha256::digest(&bytes)),
+                excerpt_unsafe_reason: None,
             },
         );
         let machine = json!({
@@ -1797,5 +1921,218 @@ mod tests {
 
         let orphan = ["truncated body line\n-----END ", "PRIVATE KEY-----\n"].concat();
         assert!(redact_log_excerpt(&orphan).is_none());
+
+        // Named credentials with underscore prefixes & webhook URLs are redacted.
+        let named = [
+            "JWT_",
+            "SECRET=correct-horse-battery-staple\n",
+            "DB_PASSWORD=\"quoted secret value\"\n",
+            "jwt_secret: String = typed-secret-value-99\n",
+            "https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXX\n",
+            "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=synthetic-wecom-key-1234\n",
+        ]
+        .concat();
+        let named_redacted = redact_log_excerpt(&named).expect("single-line named secrets");
+        for forbidden in [
+            "correct-horse-battery-staple",
+            "quoted secret value",
+            "typed-secret-value-99",
+            "XXXXXXXXXXXXXXXXXXXX",
+            "synthetic-wecom-key-1234",
+        ] {
+            assert!(
+                !named_redacted.contains(forbidden),
+                "leaked named credential: {forbidden} in {named_redacted}"
+            );
+        }
+
+        // Unclosed multiline quoted secret assignment fails closed.
+        let multiline_quote = "INFO start\npassword=\"first\nfixture-marker\"\n";
+        assert_eq!(
+            detect_unsafe_excerpt_reason(multiline_quote.as_bytes()),
+            Some("unsafe_secret_boundary")
+        );
+        assert!(redact_log_excerpt(multiline_quote).is_none());
+        let multiline_named = "JWT_SECRET='first\nfixture-marker'\n";
+        assert_eq!(
+            detect_unsafe_excerpt_reason(multiline_named.as_bytes()),
+            Some("unsafe_secret_boundary")
+        );
+        // Closed single-line quote is safe to redact normally.
+        assert_eq!(
+            detect_unsafe_excerpt_reason(b"password=\"closed-on-line\"\nok\n"),
+            None
+        );
+        // Raw invalid UTF-8 is detected before lossy conversion.
+        assert_eq!(
+            detect_unsafe_excerpt_reason(b"\xff\xfe\npassword=val\nmarker\n"),
+            Some("non_utf8_or_binary_log")
+        );
+    }
+
+    #[test]
+    fn global_excerpt_budget_bounds_full_pretty_serialized_bytes_including_metadata_and_escapes() {
+        let dir = tempfile::tempdir().unwrap();
+        let report_dir = dir.path();
+        fs::create_dir_all(report_dir.join("logs")).unwrap();
+        let mut verified = BTreeMap::new();
+        let mut steps = Vec::new();
+        for idx in 0..4 {
+            let step_id = format!("s{idx}");
+            let rel = format!("logs/s{idx}.log");
+            let line = if idx == 2 {
+                // Heavy JSON escaping overhead: `"` and `\` double in JSON.
+                "\"\\".repeat(120)
+            } else {
+                "x".repeat(252)
+            };
+            let content = (0..16)
+                .map(|_| line.as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            fs::write(report_dir.join(&rel), content.as_bytes()).unwrap();
+            verified.insert(
+                rel.clone(),
+                VerifiedArtifact {
+                    step_id: Some(step_id.clone()),
+                    kind: "step-log".into(),
+                    size_bytes: content.len() as u64,
+                    sha256: format!("{:x}", Sha256::digest(content.as_bytes())),
+                    excerpt_unsafe_reason: None,
+                },
+            );
+            steps.push(json!({
+                "step_id": step_id,
+                "passed": false,
+                "waived": false,
+                "log": rel,
+            }));
+        }
+        // Add a 5th omitted step to verify omitted entries are also accounted for.
+        verified.insert(
+            "logs/s4.log".into(),
+            VerifiedArtifact {
+                step_id: Some("s4".into()),
+                kind: "step-log".into(),
+                size_bytes: 10,
+                sha256: "0".repeat(64),
+                excerpt_unsafe_reason: Some("non_utf8_or_binary_log"),
+            },
+        );
+        steps.push(json!({
+            "step_id": "s4",
+            "passed": false,
+            "waived": false,
+            "log": "logs/s4.log",
+        }));
+
+        let machine = json!({ "steps": steps });
+        let (excerpts, truncated) = extract_safe_failure_excerpts(
+            &machine,
+            &report_dir.to_string_lossy(),
+            &verified,
+            true,
+            16,
+        );
+        assert!(truncated, "4x16x252 must trigger global 16 KiB truncation");
+        let compact_bytes = serde_json::to_string(&excerpts).unwrap().len();
+        let pretty_bytes = serde_json::to_string_pretty(&excerpts).unwrap().len();
+        let outer_pretty_bytes = encoded_excerpts_bytes(&excerpts);
+        assert!(
+            outer_pretty_bytes <= MAX_EXCERPT_TOTAL_BYTES,
+            "outer pretty bytes {outer_pretty_bytes} exceeded {MAX_EXCERPT_TOTAL_BYTES}"
+        );
+        assert!(pretty_bytes <= MAX_EXCERPT_TOTAL_BYTES);
+        assert!(compact_bytes <= MAX_EXCERPT_TOTAL_BYTES);
+    }
+
+    #[test]
+    fn pending_with_report_summary_counts_all_step_outcomes_and_hyphen_ids_are_not_suggested() {
+        assert!(is_safe_argv_id("project.check"));
+        assert!(!is_safe_argv_id("--help"));
+        assert!(!is_safe_argv_id("-v"));
+        assert!(!is_safe_argv_id(""));
+
+        let make_step =
+            |id: &str, passed: bool, waived: bool, cancelled: bool| crate::process::TaskResult {
+                step_id: Some(id.into()),
+                invocation_id: Some("inv-pending".into()),
+                attempt: Some(1),
+                started_at: None,
+                finished_at: None,
+                label: id.into(),
+                passed,
+                timed_out: false,
+                cancelled,
+                duration_ms: 1,
+                log: format!("logs/{id}.log"),
+                detail: None,
+                failure_code: None,
+                attempts: Vec::new(),
+                flaky: false,
+                retry_class: None,
+                parser: None,
+                waived,
+                waiver: None,
+                runner: None,
+                cache: None,
+            };
+        let report = VerificationReport {
+            invocation_id: "inv-pending".into(),
+            executor_version: env!("CARGO_PKG_VERSION").into(),
+            report_directory: "/tmp/inv-pending".into(),
+            timestamp: "2026-12-28T00:00:00Z".into(),
+            profile: "full".into(),
+            input_mode: "all".into(),
+            project_identity: "proj".into(),
+            source_identity: "src".into(),
+            execution_root: "/tmp".into(),
+            configuration_digest: "cfg".into(),
+            identities: Value::Null,
+            scope: crate::scope::ScopeResult {
+                mode: "all".into(),
+                components: BTreeSet::from(["core".into()]),
+                changed_files: Vec::new(),
+                unmatched_files: Vec::new(),
+            },
+            services: Vec::new(),
+            steps: vec![
+                make_step("s.pass", true, false, false),
+                make_step("s.waive", true, true, false),
+                make_step("s.cancel", false, false, true),
+                make_step("s.fail", false, false, false),
+            ],
+            skipped_steps: Vec::new(),
+            passed: false,
+            quality: None,
+            verdict: None,
+            published_machine_result: None,
+            verified_artifacts: BTreeMap::new(),
+        };
+        let summary = build_execution_summary(
+            SummaryCommand::Verify,
+            None,
+            Some(&report),
+            Some("inv-pending"),
+            InvocationState::PendingFinalization,
+            Some("full".into()),
+            Some("all".into()),
+            Some(CommandErrorSummary {
+                code: "E1404".into(),
+                message: "evidence write failed".into(),
+            }),
+            5,
+        );
+        assert_eq!(summary.invocation_state, "pending_finalization");
+        assert_eq!(summary.status, "FAIL");
+        assert!(!summary.evidence_complete);
+        assert_eq!(summary.failure_codes, vec!["EVIDENCE_PENDING"]);
+        assert_eq!(summary.counts.total_steps, 4);
+        assert_eq!(summary.counts.passed_steps, 1);
+        assert_eq!(summary.counts.waived_steps, 1);
+        assert_eq!(summary.counts.cancelled_steps, 1);
+        assert_eq!(summary.counts.failed_steps, 1);
+        assert!(summary.truncated);
+        assert!(summary.failure_excerpts.is_empty());
     }
 }

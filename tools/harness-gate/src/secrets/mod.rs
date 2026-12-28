@@ -407,6 +407,39 @@ mod detail_tests {
                 "leaked secret: {forbidden}"
             );
         }
+
+        // Single rule matching across multiple lines reports the 1-based starting line.
+        let multiline_scanner = SecretScanner::from_source(
+            r#"
+version = 2
+[placeholders]
+minimum_unique_characters = 4
+maximum_nonalphanumeric_characters = 2
+prefixes = []
+markers = []
+exact = []
+[[rules]]
+id = "multiline-token"
+kind = "direct"
+pattern = 'BEGIN_MULTILINE_SECRET\r?\n[A-Za-z0-9]{16,}\r?\nEND_MULTILINE_SECRET'
+"#,
+        )
+        .expect("multiline scanner");
+        let multiline_payload = b"\xff\xfe header\r\nline2\nBEGIN_MULTILINE_SECRET\r\nSECRETBODY1234567890\nEND_MULTILINE_SECRET\ntail\n";
+        let (ml_matched, ml_details, ml_truncated) =
+            multiline_scanner.scan_file_details("multi.txt", multiline_payload, 100);
+        assert!(ml_matched);
+        assert!(!ml_truncated);
+        assert_eq!(
+            ml_details,
+            vec![SecretFindingDetail {
+                file: "multi.txt".into(),
+                line: 3,
+                rule_id: "multiline-token".into(),
+            }]
+        );
+        let ml_json = serde_json::to_string(&ml_details).unwrap();
+        assert!(!ml_json.contains("SECRETBODY1234567890"));
     }
 
     #[test]

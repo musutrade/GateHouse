@@ -75,7 +75,7 @@
         "base",
         "all",
         "directory",
-        "index",
+        "content-index",
         null
       ]
     },
