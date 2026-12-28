@@ -168,9 +168,7 @@ pub fn decide_gate_verdict(
     any_waived: bool,
     any_cancelled: bool,
 ) -> GateVerdict {
-    if !evidence_complete {
-        GateVerdict::Fail
-    } else if all_required_satisfied {
+    let execution = if all_required_satisfied {
         if any_waived {
             GateVerdict::Waived
         } else {
@@ -180,7 +178,8 @@ pub fn decide_gate_verdict(
         GateVerdict::Cancelled
     } else {
         GateVerdict::Fail
-    }
+    };
+    finalize_gate_verdict(execution, evidence_complete)
 }
 
 /// Fail-closed associative fold combining a running gate verdict with the

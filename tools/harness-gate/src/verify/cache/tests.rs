@@ -604,3 +604,79 @@ fn declaration_bounds_duplicates_and_paths_fail_closed() {
         );
     }
 }
+
+#[test]
+fn cache_restore_revalidates_current_parser_after_digest_check_and_rejects_missing_parser() {
+    let mut fixture = Fixture::new();
+    fixture.project.config.steps[0].parser = Some("count".into());
+    fixture.project.config.parsers.insert(
+        "count".into(),
+        crate::config::ParserConfig::Regex {
+            patterns: vec!["source-v([0-9]+)".into()],
+            capture: 1,
+            minimum: 1,
+        },
+    );
+    fixture.warm();
+
+    // Load the valid cached record whose log passes digest verification, then
+    // mutate the current parser to require a malformed capture / higher minimum
+    // and invoke `restore` directly to prove restore re-parses with current config.
+    let directory = fixture.project.step_cache_dir.as_ref().unwrap();
+    let store = store::Store::open(directory).unwrap();
+    let identity = identity::build(&fixture.project, &fixture.project.config.steps[0]).unwrap();
+    let key = store.key(&identity);
+    let record = store.load(&key).unwrap().expect("warm cache entry exists");
+
+    // 1. Current regex parser fails on non-numeric capture -> restore returns failed TaskResult.
+    fixture.project.config.parsers.insert(
+        "count".into(),
+        crate::config::ParserConfig::Regex {
+            patterns: vec!["(source)-v1".into()],
+            capture: 1,
+            minimum: 1,
+        },
+    );
+    let reparsed = restore(&fixture.project, &fixture.project.config.steps[0], &record)
+        .expect("restore executes current parser");
+    assert!(!reparsed.passed);
+    assert_eq!(
+        reparsed.failure_code,
+        Some(crate::failure::FailureCode::ResultParseFailure)
+    );
+    assert_eq!(reparsed.parser.as_ref().map(|p| p.complete), Some(false));
+
+    // 2. try_hit with a mutated parser on the same stored key rejects hit with CACHE_REVALIDATION_FAILED.
+    let mut evidence = CacheEvidence {
+        schema_version: "step-cache/v1",
+        status: "MISS".into(),
+        reason: "CACHE_ENTRY_ABSENT".into(),
+        key: Some(key.clone()),
+        source_invocation: None,
+        lookup_ms: 0,
+        saved_execution_ms: 0,
+        store_ms: 0,
+    };
+    assert!(try_hit(
+        &fixture.project,
+        &fixture.project.config.steps[0],
+        &store,
+        &key,
+        &identity,
+        &mut evidence
+    )
+    .is_none());
+    assert_eq!(evidence.reason, "CACHE_REVALIDATION_FAILED");
+
+    // 3. Missing parser reference fails explicitly with step & parser identity on both restore and run.
+    fixture.project.config.parsers.remove("count");
+    let restore_err = restore(&fixture.project, &fixture.project.config.steps[0], &record)
+        .expect_err("missing parser in restore must error");
+    assert!(format!("{restore_err:#}").contains("count"));
+    assert!(format!("{restore_err:#}").contains(&fixture.project.config.steps[0].id));
+    let run_err = run(&fixture.project, &fixture.project.config.steps[0], || {
+        unreachable!("missing parser must fail before executing step")
+    })
+    .expect_err("missing parser in cache::run must error");
+    assert!(format!("{run_err:#}").contains("count"));
+}

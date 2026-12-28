@@ -22,6 +22,9 @@ use crate::scope::ScopeResult;
 use crate::service::ServiceManager;
 use crate::ui::{self, Progress};
 use crate::utils::redaction::redact_text;
+use gatehouse_verified_kernels::verdict::{
+    combine_step_verdict, decide_gate_verdict, GateVerdict, StepOutcome,
+};
 use plan::VerificationPlan;
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -103,6 +106,13 @@ impl CodedError for VerifyError {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct VerdictFacts {
+    pub all_required_satisfied: bool,
+    pub any_waived: bool,
+    pub any_cancelled: bool,
+}
+
 #[derive(Debug)]
 pub struct VerificationReport {
     pub invocation_id: String,
@@ -123,6 +133,107 @@ pub struct VerificationReport {
     pub skipped_steps: Vec<SkippedStep>,
     pub passed: bool,
     pub quality: Option<quality::QualityResult>,
+    /// Execution facts frozen once at the final decision boundary.
+    pub(crate) verdict: Option<VerdictFacts>,
+    /// Finalized redacted machine result captured at report publication so
+    /// compatibility serialization reflects on-disk evidence completion state.
+    pub(crate) published_machine_result: Option<serde_json::Value>,
+}
+
+impl VerificationReport {
+    pub(crate) fn verdict_facts(&self) -> VerdictFacts {
+        if let Some(facts) = self.verdict {
+            return facts;
+        }
+        let any_cancelled = self.steps.iter().any(|step| step.cancelled)
+            || self.skipped_steps.iter().any(|step| step.cancelled);
+        let any_waived = self.steps.iter().any(|step| step.waived);
+        let all_required_satisfied = self.passed && !any_cancelled;
+        VerdictFacts {
+            all_required_satisfied,
+            any_waived,
+            any_cancelled,
+        }
+    }
+
+    pub(crate) fn gate_verdict(&self, evidence_complete: bool) -> GateVerdict {
+        let facts = self.verdict_facts();
+        decide_gate_verdict(
+            evidence_complete,
+            facts.all_required_satisfied,
+            facts.any_waived,
+            facts.any_cancelled,
+        )
+    }
+}
+
+pub(crate) fn step_outcome(step: &TaskResult) -> StepOutcome {
+    if step.cancelled {
+        StepOutcome::Cancelled
+    } else if step.waived {
+        StepOutcome::Waived
+    } else if step.passed {
+        StepOutcome::Pass
+    } else {
+        StepOutcome::Fail
+    }
+}
+
+pub(crate) fn step_outcome_label(outcome: &StepOutcome) -> &'static str {
+    match outcome {
+        StepOutcome::Pass => "PASS",
+        StepOutcome::Waived => "WAIVED",
+        StepOutcome::Cancelled => "CANCELLED",
+        StepOutcome::Fail => "FAIL",
+    }
+}
+
+pub(crate) fn gate_verdict_label(verdict: &GateVerdict) -> &'static str {
+    match verdict {
+        GateVerdict::Pass => "PASS",
+        GateVerdict::Waived => "WAIVED",
+        GateVerdict::Cancelled => "CANCELLED",
+        GateVerdict::Fail => "FAIL",
+    }
+}
+
+pub(crate) fn gate_verdict_passed(verdict: &GateVerdict) -> bool {
+    matches!(verdict, GateVerdict::Pass | GateVerdict::Waived)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn freeze_verdict_facts(
+    plan_len: usize,
+    steps: &[TaskResult],
+    skipped_steps: &[SkippedStep],
+    scheduler_cancelled: bool,
+    global_cancelled: bool,
+    has_scheduler_failures: bool,
+    has_cleanup_error: bool,
+    quality: Option<&quality::QualityResult>,
+) -> VerdictFacts {
+    let any_cancelled = scheduler_cancelled
+        || global_cancelled
+        || steps.iter().any(|step| step.cancelled)
+        || skipped_steps.iter().any(|step| step.cancelled);
+    let any_waived = steps.iter().any(|step| step.waived);
+    let folded_steps = steps.iter().fold(GateVerdict::Pass, |acc, step| {
+        combine_step_verdict(acc, step_outcome(step))
+    });
+    let steps_satisfied = matches!(folded_steps, GateVerdict::Pass | GateVerdict::Waived);
+    let quality_passed = quality.is_none_or(|result| result.passed());
+    let all_required_satisfied = steps_satisfied
+        && steps.len() == plan_len
+        && skipped_steps.is_empty()
+        && !has_scheduler_failures
+        && !has_cleanup_error
+        && quality_passed
+        && !any_cancelled;
+    VerdictFacts {
+        all_required_satisfied,
+        any_waived,
+        any_cancelled,
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -288,15 +399,26 @@ fn run_selected(
         runtime::result_identities(project, policy_inputs, local_runtime, quality.as_ref())
             .map_err(VerifyError::execution)?;
     // The scheduler's snapshot predates quality collection and evaluation.
-    // Observe cancellation again at the final result decision boundary.
-    let cancelled = cancelled || crate::process::cancelled();
-    let passed = quality.as_ref().is_none_or(|result| result.passed())
-        && !cancelled
-        && failures.is_empty()
-        && cleanup_error.is_none()
-        && steps.iter().all(|step| step.passed)
-        && steps.len() == plan.nodes.len();
-    let report = VerificationReport {
+    // Freeze execution facts once at the final decision boundary so every
+    // report representation and exit decision consumes the same verdict.
+    let facts = freeze_verdict_facts(
+        plan.nodes.len(),
+        &steps,
+        &skipped_steps,
+        cancelled,
+        crate::process::cancelled(),
+        !failures.is_empty(),
+        cleanup_error.is_some(),
+        quality.as_ref(),
+    );
+    let execution_verdict = decide_gate_verdict(
+        true,
+        facts.all_required_satisfied,
+        facts.any_waived,
+        facts.any_cancelled,
+    );
+    let passed = gate_verdict_passed(&execution_verdict);
+    let mut report = VerificationReport {
         invocation_id: invocation.id.clone(),
         executor_version: env!("CARGO_PKG_VERSION").into(),
         report_directory: invocation.root.to_string_lossy().into_owned(),
@@ -320,12 +442,14 @@ fn run_selected(
         skipped_steps,
         passed,
         quality,
+        verdict: Some(facts),
+        published_machine_result: None,
     };
-    publish_report(&report, &invocation_project, project, &mut progress)?;
+    publish_report(&mut report, &invocation_project, project, &mut progress)?;
 
     // Publication happens before returning cancellation or adapter failures so
     // callers retain the same report and log evidence as a normal run.
-    if cancelled {
+    if facts.any_cancelled {
         return Err(VerifyError::Cancelled);
     }
     if let Some(failure) = scheduler::primary_failure(&plan, failures) {
@@ -534,15 +658,35 @@ fn merge_results(
     (steps, skipped_steps)
 }
 
-fn publish_report(
-    report: &VerificationReport,
+pub(super) fn publish_report(
+    report: &mut VerificationReport,
     invocation_project: &Project,
     project: &Project,
     progress: &mut Progress,
 ) -> Result<(), VerifyError> {
-    report::write(report, invocation_project).map_err(VerifyError::report)?;
-    quality::publish(report, project).map_err(VerifyError::report)?;
-    report::mirror_legacy_outputs(invocation_project, project).map_err(VerifyError::report)?;
+    let outcome = report::write(report, invocation_project).map_err(VerifyError::report)?;
+    report.published_machine_result = Some(outcome.machine_result);
+    if !outcome.evidence_complete {
+        report.passed = false;
+    }
+    let status = outcome.status;
+    let state = if outcome.evidence_complete {
+        "completed invocation"
+    } else {
+        "incomplete invocation"
+    };
+    quality::publish(report, project).map_err(|error| {
+        VerifyError::report(error.context(format!(
+            "{state} {} (status={status}) preserved; quality report copy failed",
+            report.invocation_id
+        )))
+    })?;
+    report::mirror_legacy_outputs(invocation_project, project).map_err(|error| {
+        VerifyError::report(error.context(format!(
+            "{state} {} (status={status}) preserved; legacy report mirror failed",
+            report.invocation_id
+        )))
+    })?;
     if project.config.report_templates.source_repository.is_some() {
         eprintln!("report_templates.source_repository is deprecated: Core renders local evidence locations; platform navigation belongs to external report consumers");
     }
@@ -555,10 +699,7 @@ fn publish_report(
         "\nVerification report: {}",
         project.reports.join("test_result.md").display()
     );
-    println!(
-        "TEST_SUMMARY: {}",
-        if report.passed { "PASS" } else { "FAIL" }
-    );
+    println!("TEST_SUMMARY: {status}");
 
     Ok(())
 }

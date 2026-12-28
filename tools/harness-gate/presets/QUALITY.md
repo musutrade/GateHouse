@@ -43,5 +43,5 @@ upgrades execution configuration; `init --force` is an explicit replacement,
 not an automatic migration. Removing quality.toml restores flow-only behavior;
 keep policy and retained evidence for audit and rollback review.
 
-Details: https://github.com/musutrade/Harness-Gate/blob/main/docs/quality-presets.md
-Governing policy: https://github.com/musutrade/Harness-Gate/blob/main/docs/engineering-policy.md
+Details: https://github.com/musutrade/GateHouse/blob/main/docs/quality-presets.md
+Governing policy: https://github.com/musutrade/GateHouse/blob/main/docs/engineering-policy.md

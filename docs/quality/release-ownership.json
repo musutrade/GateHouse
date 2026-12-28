@@ -41,6 +41,11 @@
       "disposition": "core-retained",
       "note": "Core CI and its required aggregate; consumes pinned plugin artifacts."
     },
+    ".github/workflows/formal-kernels-advisory.yml": {
+      "owner": "gatehouse",
+      "disposition": "core-retained",
+      "note": "Isolated, non-authoritative Lean 4 formal verification check for GateHouse verified-kernels (Engineering Policy §10)."
+    },
     ".github/workflows/frontend-advisory.yml": {
       "owner": "gatehouse",
       "disposition": "core-retained",

@@ -670,9 +670,12 @@ paths.secrets_config points to a separate, version-controlled TOML file:
     minimum_length = 12
 
 Rule kinds are direct, value, postgres-url, and webhook-url. Missing, empty,
-or malformed rules fail before scanning. Reports contain filenames and
-locations, never secret values. Regular files larger than 16 MiB, symlink
-escapes, and non-regular inputs are handled by the scanner's closed policy.
+or malformed rules fail before scanning. Working-tree mode scans tracked and
+non-ignored untracked file contents, `--staged` scans staged Git index (ACMR)
+contents, and snapshot verification scans the manifest file set. Reports
+contain affected file paths, never matched secret values. Regular files larger
+than 16 MiB, symlink escapes, and non-regular inputs are handled by the
+scanner's closed policy.
 
 ## 14. Audit rules and v2 migration
 

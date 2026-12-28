@@ -2,16 +2,18 @@
 """Deterministic, fail-closed Rust -> Lean 4 verification gate for GateHouse kernels.
 
 Extracts fresh Lean 4 from `tools/harness-gate/quality-core/verified-kernels` using
-`cargo hax into lean`, runs Lean 4.36.0 against `ComparisonSpec.lean` and
-`VerdictSpec.lean`, enforces the pure Lean 4 kernel axiom allowlist
-`{propext, Classical.choice, Quot.sound}`, runs an isolated negative mutant
-check confirming Lean emits a counterexample on a boundary bug, and emits
-structured JSON with `summary.verified_theorems` on stdout.
+`cargo hax into lean`, runs Lean 4.36.0 against contract-declared specs, enforces
+the pure Lean 4 kernel axiom allowlist `{propext, Classical.choice, Quot.sound}`,
+optionally audits against an independent protected baseline contract, runs a strict
+single-point boundary mutant check confirming original contract theorem
+`waiver_rejects_expired` fails with an executable witness replay, and emits
+structured JSON on stdout (and optional `--output`).
 """
 
 from __future__ import annotations
 
 import argparse
+import difflib
 import hashlib
 import json
 import os
@@ -21,39 +23,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from typing import Any
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CRATE_DIR = REPO_ROOT / "tools" / "harness-gate" / "quality-core" / "verified-kernels"
+CRATE_REL_PATH = "tools/harness-gate/quality-core/verified-kernels"
 
 ALLOWED_KERNEL_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
-
-REQUIRED_THEOREMS: tuple[str, ...] = (
-    # Comparison kernel (9 theorems)
-    "compare_fraction_u64_rejects_zero_den",
-    "compare_fraction_u64_exact",
-    "compare_fraction_u64_reflexive",
-    "compare_fraction_u64_antisymmetric",
-    "compare_fraction_u64_transitive_le",
-    "check_fraction_threshold_monotone_ge",
-    "eval_cmp_op_complements",
-    "order_from_len_and_lex_exact",
-    "ratio_within_total_exact",
-    # Verdict & waiver kernel (12 theorems)
-    "parser_count_under_minimum_fails",
-    "parser_count_monotone",
-    "waiver_rejects_expired",
-    "waiver_rejects_self_approval",
-    "waiver_rejects_revoked_and_scope_mismatch",
-    "waiver_never_applies_to_cancelled_or_passed",
-    "required_step_fail_closed_no_pass",
-    "required_step_waived_never_pass",
-    "gate_verdict_incomplete_evidence_always_fail",
-    "gate_verdict_waived_never_pass",
-    "combine_step_verdict_fail_absorbing",
-    "finalize_gate_verdict_fail_closed",
-)
 
 AXIOM_PRINT_RE = re.compile(
     r"'([^']+)'\s+depends on axioms:\s*\[([^\]]*)\]",
@@ -63,9 +41,11 @@ NO_AXIOM_PRINT_RE = re.compile(
     r"'([^']+)'\s+does not depend on any axioms",
     re.MULTILINE,
 )
+LEAN_ERROR_LINE_RE = re.compile(r"^[^:\s]+:(\d+):(\d+):\s+error:\s*(.*)$")
 
 MUTANT_TARGET = "now_secs < expires_secs"
 MUTANT_REPLACEMENT = "now_secs <= expires_secs"
+MUTANT_TARGET_THEOREM = "waiver_rejects_expired"
 
 MUTANT_COUNTEREXAMPLE_PROBE = """
 section MutantCounterexampleProbe
@@ -94,36 +74,449 @@ theorem mutant_waiver_expiry_counterexample
 end MutantCounterexampleProbe
 """
 
+WITNESS_REPLAY_SNIPPET = """
+section WitnessReplay
+open gatehouse_verified_kernels
+
+def witnessDecisionLabel : RustM verdict.WaiverDecision → String
+  | .ok verdict.WaiverDecision.Valid => "Valid"
+  | .ok verdict.WaiverDecision.Revoked => "Revoked"
+  | .ok verdict.WaiverDecision.ScopeMismatch => "ScopeMismatch"
+  | .ok verdict.WaiverDecision.SelfApproved => "SelfApproved"
+  | .ok verdict.WaiverDecision.Expired => "Expired"
+  | .error () => "Error"
+
+def witnessBoolLabel : RustM Bool → String
+  | .ok true => "true"
+  | .ok false => "false"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_DECISION=" ++ witnessDecisionLabel
+  (verdict.evaluate_waiver false true false 100#i64 1#u32 100#i64 1#u32))
+#eval IO.println ("WITNESS_VALID=" ++ witnessBoolLabel
+  (verdict.waiver_is_valid false true false 100#i64 1#u32 100#i64 1#u32))
+
+end WitnessReplay
+"""
+
 
 def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build_hax_env() -> dict[str, str]:
+def is_ci_environment(explicit_ci: bool) -> bool:
+    if explicit_ci:
+        return True
+    for key in ("CI", "GITHUB_ACTIONS"):
+        val = os.environ.get(key, "").strip().lower()
+        if val in {"1", "true", "yes"}:
+            return True
+    return False
+
+
+def build_hax_env(tools_dir: Path | None) -> tuple[dict[str, str], dict[str, Any]]:
+    """Build explicit tool environment without hardcoded developer paths."""
     env = os.environ.copy()
-    tools_dir = env.get("RUST_LEAN_TOOLS_DIR")
-    if not tools_dir:
-        candidate = Path.home() / ".cache" / "rust-lean-probe-OVxI"
-        if candidate.is_dir():
-            tools_dir = str(candidate)
-    if tools_dir:
-        root = Path(tools_dir)
+    resolved_tools_dir: Path | None = tools_dir
+    if resolved_tools_dir is None:
+        env_dir = env.get("RUST_LEAN_TOOLS_DIR", "").strip()
+        if env_dir:
+            resolved_tools_dir = Path(env_dir)
+
+    if resolved_tools_dir is not None:
+        root = resolved_tools_dir.resolve()
+        if not root.is_dir():
+            raise RuntimeError(f"configured tools directory does not exist: {root}")
         path_parts = [
             str(root),
             str(root / "lean-4.36.0-linux" / "bin"),
-            str(Path.home() / ".cargo" / "bin"),
             env.get("PATH", ""),
         ]
         env["PATH"] = ":".join(part for part in path_parts if part)
+        env["RUST_LEAN_TOOLS_DIR"] = str(root)
         if (root / "cache").is_dir():
+            env.setdefault("HAX_CACHE_DIR", str(root / "cache"))
             env["XDG_CACHE_HOME"] = str(root / "cache")
+        if (root / "rustup").is_dir():
+            env.setdefault("RUSTUP_HOME", str(root / "rustup"))
         if (root / "cargo").is_dir():
             env["CARGO_HOME"] = str(root / "cargo")
         if (root / "data").is_dir():
             env["XDG_DATA_HOME"] = str(root / "data")
-        env.setdefault("RUSTUP_HOME", str(Path.home() / ".rustup"))
+
     env.setdefault("CARGO_BUILD_JOBS", "2")
-    return env
+    cargo_hax = shutil.which("cargo-hax", path=env.get("PATH"))
+    lean_bin = shutil.which("lean", path=env.get("PATH"))
+    cargo_bin = shutil.which("cargo", path=env.get("PATH"))
+    tool_info = {
+        "tools_dir": str(resolved_tools_dir.resolve()) if resolved_tools_dir else None,
+        "cargo": cargo_bin,
+        "cargo_hax": cargo_hax,
+        "lean": lean_bin,
+    }
+    missing = [name for name in ("cargo", "cargo_hax", "lean") if not tool_info[name]]
+    if missing:
+        raise RuntimeError(
+            "required formal verification tool(s) not found: "
+            + ", ".join(missing)
+            + "; pass --tools-dir or set RUST_LEAN_TOOLS_DIR"
+        )
+    return env, tool_info
+
+
+def load_contract(contract_path: Path) -> dict[str, Any]:
+    if not contract_path.is_file():
+        raise RuntimeError(f"formal contract not found: {contract_path}")
+    data = tomllib.loads(contract_path.read_text(encoding="utf-8"))
+    theorems = data.get("theorems", [])
+    obligations = data.get("obligations", [])
+    if not isinstance(theorems, list) or not theorems:
+        raise RuntimeError(f"formal contract declares no theorems: {contract_path}")
+    if not isinstance(obligations, list) or not obligations:
+        raise RuntimeError(f"formal contract declares no obligations: {contract_path}")
+    return data
+
+
+def normalize_statement(statement: str) -> str:
+    return " ".join(statement.split())
+
+
+def paths_refer_to_same_target(left: Path, right: Path) -> bool:
+    """Return True if two paths refer to the same file/directory (including symlinks)."""
+    try:
+        if left.resolve() == right.resolve():
+            return True
+    except OSError:
+        pass
+    try:
+        if left.exists() and right.exists() and os.path.samefile(left, right):
+            return True
+    except OSError:
+        pass
+    return False
+
+
+def resolve_confined_rel_path(crate_dir: Path, raw_rel: Any, label: str) -> tuple[str, Path]:
+    """Resolve a crate-relative file path while rejecting traversal or symlink escapes."""
+    if not isinstance(raw_rel, str) or not raw_rel.strip():
+        raise ValueError(f"invalid empty {label} path")
+    rel_obj = Path(raw_rel)
+    if rel_obj.is_absolute() or ".." in rel_obj.parts:
+        raise ValueError(f"{label} path escapes crate root: {raw_rel!r}")
+    crate_root = crate_dir.resolve()
+    candidate = crate_root / rel_obj
+    resolved = candidate.resolve()
+    try:
+        norm_rel = resolved.relative_to(crate_root).as_posix()
+    except ValueError as exc:
+        raise ValueError(f"{label} path escapes crate root via symlink: {raw_rel!r}") from exc
+    if not resolved.is_file():
+        raise ValueError(f"missing {label} file: {raw_rel!r}")
+    return norm_rel, resolved
+
+
+def resolve_effective_lean_inputs(crate_dir: Path, contract: dict[str, Any]) -> dict[str, Any]:
+    """Resolve, confine, and hash the actual effective [lean] inputs declared by a contract."""
+    lean_cfg = contract.get("lean")
+    if not isinstance(lean_cfg, dict):
+        raise ValueError("contract is missing [lean] section")
+
+    prelude_rel, prelude_path = resolve_confined_rel_path(
+        crate_dir, lean_cfg.get("prelude"), "[lean].prelude"
+    )
+    prelude_sha = sha256_file(prelude_path)
+
+    raw_helpers = lean_cfg.get("helpers", [])
+    if not isinstance(raw_helpers, list):
+        raise ValueError("[lean].helpers must be a list")
+    helpers_rel: list[str] = []
+    helper_paths: list[Path] = []
+    helper_hashes: dict[str, str] = {}
+    for entry in raw_helpers:
+        rel, path = resolve_confined_rel_path(crate_dir, entry, "[lean].helpers")
+        if rel in helper_hashes:
+            raise ValueError(f"duplicate [lean].helpers entry: {rel}")
+        helpers_rel.append(rel)
+        helper_paths.append(path)
+        helper_hashes[rel] = sha256_file(path)
+
+    raw_specs = lean_cfg.get("specs", [])
+    if not isinstance(raw_specs, list) or not raw_specs:
+        raise ValueError("[lean].specs must be a non-empty list")
+    specs_rel: list[str] = []
+    spec_paths: list[Path] = []
+    spec_hashes: dict[str, str] = {}
+    for entry in raw_specs:
+        rel, path = resolve_confined_rel_path(crate_dir, entry, "[lean].specs")
+        if rel in spec_hashes:
+            raise ValueError(f"duplicate [lean].specs entry: {rel}")
+        specs_rel.append(rel)
+        spec_paths.append(path)
+        spec_hashes[rel] = sha256_file(path)
+
+    verdict_matches = [
+        (rel, path) for rel, path in zip(specs_rel, spec_paths) if Path(rel).name == "VerdictSpec.lean"
+    ]
+    if len(verdict_matches) != 1:
+        raise ValueError(
+            f"[lean].specs must declare exactly one VerdictSpec.lean entry, found {[r for r, _ in verdict_matches]}"
+        )
+    verdict_spec_rel, verdict_spec_path = verdict_matches[0]
+
+    manifest = {
+        "prelude": {"path": prelude_rel, "sha256": prelude_sha},
+        "helpers": [{"path": rel, "sha256": helper_hashes[rel]} for rel in helpers_rel],
+        "specs": [{"path": rel, "sha256": spec_hashes[rel]} for rel in specs_rel],
+        "verdict_spec": {
+            "path": verdict_spec_rel,
+            "sha256": spec_hashes[verdict_spec_rel],
+        },
+    }
+    return {
+        "prelude_rel": prelude_rel,
+        "prelude_path": prelude_path,
+        "prelude_sha256": prelude_sha,
+        "helpers_rel": helpers_rel,
+        "helper_paths": helper_paths,
+        "helper_hashes": helper_hashes,
+        "specs_rel": specs_rel,
+        "spec_paths": spec_paths,
+        "spec_hashes": spec_hashes,
+        "verdict_spec_rel": verdict_spec_rel,
+        "verdict_spec_path": verdict_spec_path,
+        "manifest": manifest,
+    }
+
+
+def audit_contract_against_baseline(
+    candidate_crate: Path,
+    baseline_crate: Path,
+    approved_crate: Path | None = None,
+) -> dict[str, Any]:
+    """Audit candidate contract/proofs against an independent trusted baseline."""
+    violations: list[str] = []
+    if paths_refer_to_same_target(candidate_crate, baseline_crate):
+        violations.append(
+            "baseline crate directory must be independent of candidate crate directory"
+        )
+    base_contract_path = baseline_crate / "proofs" / "formal-contract.toml"
+    cand_contract_path = candidate_crate / "proofs" / "formal-contract.toml"
+    base_contract = load_contract(base_contract_path)
+    cand_contract = load_contract(cand_contract_path)
+
+    if cand_contract.get("mode") != "critical":
+        violations.append(
+            f"candidate contract mode must remain 'critical', got {cand_contract.get('mode')!r}"
+        )
+    cov = cand_contract.get("coverage", {})
+    if cov.get("enabled") is not True or cov.get("visibility") != "all":
+        violations.append("candidate contract weakened coverage settings")
+
+    cand_axioms = set(cand_contract.get("axioms", {}).get("allowed", []))
+    base_axioms = set(base_contract.get("axioms", {}).get("allowed", []))
+    if not cand_axioms.issubset(ALLOWED_KERNEL_AXIOMS):
+        violations.append(
+            f"candidate axioms exceed kernel allowlist: {sorted(cand_axioms - ALLOWED_KERNEL_AXIOMS)}"
+        )
+    if not cand_axioms.issubset(base_axioms):
+        violations.append(
+            f"candidate expanded baseline axioms: {sorted(cand_axioms - base_axioms)}"
+        )
+
+    if cand_contract.get("waivers"):
+        base_waivers = base_contract.get("waivers", [])
+        if cand_contract.get("waivers") != base_waivers:
+            violations.append("candidate PR cannot self-approve new or modified waivers")
+
+    # Audit actual effective [lean] inputs (paths, order, confinement, and content)
+    # against the protected baseline contract instead of hardcoded filenames alone.
+    file_hashes: dict[str, dict[str, str]] = {}
+    effective_inputs_audit: dict[str, Any] = {}
+    try:
+        base_lean = resolve_effective_lean_inputs(baseline_crate, base_contract)
+    except ValueError as exc:
+        base_lean = None
+        violations.append(f"invalid baseline [lean] configuration: {exc}")
+    try:
+        cand_lean = resolve_effective_lean_inputs(candidate_crate, cand_contract)
+    except ValueError as exc:
+        cand_lean = None
+        violations.append(f"invalid candidate [lean] configuration: {exc}")
+
+    if base_lean is not None and cand_lean is not None:
+        effective_inputs_audit = {
+            "baseline": base_lean["manifest"],
+            "candidate": cand_lean["manifest"],
+        }
+        if cand_lean["prelude_rel"] != base_lean["prelude_rel"]:
+            violations.append(
+                f"effective [lean].prelude path changed relative to trusted baseline: "
+                f"{base_lean['prelude_rel']} -> {cand_lean['prelude_rel']}"
+            )
+        file_hashes[base_lean["prelude_rel"]] = {
+            "baseline_sha256": base_lean["prelude_sha256"],
+            "candidate_sha256": cand_lean["prelude_sha256"],
+            "candidate_path": cand_lean["prelude_rel"],
+        }
+        if cand_lean["prelude_sha256"] != base_lean["prelude_sha256"]:
+            violations.append(
+                f"protected file modified relative to trusted baseline: {base_lean['prelude_rel']}"
+            )
+
+        if cand_lean["helpers_rel"] != base_lean["helpers_rel"]:
+            violations.append(
+                f"effective [lean].helpers paths/order changed relative to trusted baseline: "
+                f"{base_lean['helpers_rel']} -> {cand_lean['helpers_rel']}"
+            )
+        for rel in base_lean["helpers_rel"]:
+            b_sha = base_lean["helper_hashes"][rel]
+            c_sha = cand_lean["helper_hashes"].get(rel)
+            file_hashes[rel] = {
+                "baseline_sha256": b_sha,
+                "candidate_sha256": c_sha or "",
+            }
+            if c_sha is None:
+                violations.append(f"missing protected helper in effective [lean].helpers: {rel}")
+            elif c_sha != b_sha:
+                violations.append(f"protected file modified relative to trusted baseline: {rel}")
+
+        # Verify all baseline specs remain present in the same relative order.
+        cand_specs = cand_lean["specs_rel"]
+        search_from = 0
+        ordered_ok = True
+        for base_spec in base_lean["specs_rel"]:
+            try:
+                idx = cand_specs.index(base_spec, search_from)
+            except ValueError:
+                ordered_ok = False
+                break
+            search_from = idx + 1
+        if not ordered_ok:
+            violations.append(
+                f"effective [lean].specs dropped or reordered baseline specs: "
+                f"expected order containing {base_lean['specs_rel']}, got {cand_specs}"
+            )
+
+        base_lean_cfg = base_contract.get("lean", {})
+        cand_lean_cfg = cand_contract.get("lean", {})
+        if cand_lean_cfg.get("keep_trait_impls") != base_lean_cfg.get("keep_trait_impls"):
+            violations.append(
+                "candidate [lean].keep_trait_impls differs from trusted baseline"
+            )
+        if cand_lean_cfg.get("extract_defs", []) != base_lean_cfg.get("extract_defs", []):
+            violations.append(
+                "candidate [lean].extract_defs differs from trusted baseline"
+            )
+
+    base_theorems = {
+        t["name"]: normalize_statement(t["statement"]) for t in base_contract["theorems"]
+    }
+    cand_theorems = {
+        t["name"]: normalize_statement(t["statement"]) for t in cand_contract["theorems"]
+    }
+    for name, base_stmt in base_theorems.items():
+        if name not in cand_theorems:
+            violations.append(f"baseline theorem removed: {name}")
+        elif cand_theorems[name] != base_stmt:
+            violations.append(f"baseline theorem statement modified: {name}")
+
+    base_obligations = {
+        o["function"]: set(o["theorems"]) for o in base_contract["obligations"]
+    }
+    cand_obligations = {
+        o["function"]: set(o["theorems"]) for o in cand_contract["obligations"]
+    }
+    for fn_name, base_thms in base_obligations.items():
+        if fn_name not in cand_obligations:
+            violations.append(f"baseline function obligation removed: {fn_name}")
+        else:
+            missing = sorted(base_thms - cand_obligations[fn_name])
+            if missing:
+                violations.append(
+                    f"baseline obligation weakened for {fn_name}: missing {missing}"
+                )
+
+    added_theorems = sorted(set(cand_theorems) - set(base_theorems))
+    added_obligations = {
+        fn: sorted(thms - base_obligations.get(fn, set()))
+        for fn, thms in cand_obligations.items()
+        if thms - base_obligations.get(fn, set())
+    }
+
+    approved_delta_match: bool | None = None
+    if approved_crate is not None:
+        approved_contract_path = approved_crate / "proofs" / "formal-contract.toml"
+        if paths_refer_to_same_target(approved_crate, candidate_crate) or paths_refer_to_same_target(
+            approved_contract_path, cand_contract_path
+        ):
+            approved_delta_match = False
+            violations.append(
+                "approved contract directory must be independent of candidate crate directory (self-approval forbidden)"
+            )
+        elif not approved_contract_path.is_file():
+            approved_delta_match = False
+            violations.append(
+                f"independently approved contract missing: {approved_contract_path}"
+            )
+        else:
+            approved_sha = sha256_file(approved_contract_path)
+            cand_sha = sha256_file(cand_contract_path)
+            approved_delta_match = approved_sha == cand_sha
+            if not approved_delta_match:
+                violations.append(
+                    "candidate formal-contract.toml does not match independently approved contract"
+                )
+
+    pending_independent_approval = bool(
+        (added_theorems or added_obligations) and approved_delta_match is not True
+    )
+
+    return {
+        "passed": not violations,
+        "baseline_contract_sha256": sha256_file(base_contract_path),
+        "candidate_contract_sha256": sha256_file(cand_contract_path),
+        "protected_files": file_hashes,
+        "effective_lean_inputs": effective_inputs_audit,
+        "baseline_theorem_count": len(base_theorems),
+        "candidate_theorem_count": len(cand_theorems),
+        "added_theorems": added_theorems,
+        "added_obligations": added_obligations,
+        "pending_independent_approval": pending_independent_approval,
+        "approved_contract_matched": approved_delta_match,
+        "violations": violations,
+    }
+
+
+def extract_git_baseline_crate(repo_root: Path, git_ref: str, dest_dir: Path) -> tuple[Path, str]:
+    """Export an independent read-only copy of the verified-kernels crate from a trusted Git ref."""
+    sha = subprocess.check_output(
+        ["git", "rev-parse", "--verify", f"{git_ref}^{{commit}}"],
+        cwd=repo_root,
+        text=True,
+        timeout=30,
+    ).strip()
+    archive = subprocess.run(
+        ["git", "archive", sha, "--", CRATE_REL_PATH],
+        cwd=repo_root,
+        capture_output=True,
+        timeout=30,
+    )
+    if archive.returncode != 0:
+        raise RuntimeError(
+            f"failed to export trusted baseline from git ref {git_ref!r}: "
+            + archive.stderr.decode("utf-8", errors="replace").strip()
+        )
+    import io
+    import tarfile
+
+    with tarfile.open(fileobj=io.BytesIO(archive.stdout), mode="r:") as tf:
+        tf.extractall(dest_dir, filter="data")
+    extracted = dest_dir / CRATE_REL_PATH
+    if not (extracted / "proofs" / "formal-contract.toml").is_file():
+        raise RuntimeError(
+            f"trusted baseline git ref {git_ref!r} ({sha}) lacks {CRATE_REL_PATH}/proofs/formal-contract.toml"
+        )
+    return extracted, sha
 
 
 def strip_aeneas_file(path: Path) -> str:
@@ -133,6 +526,45 @@ def strip_aeneas_file(path: Path) -> str:
         raise ValueError(f"extracted file {path.name} missing `namespace` header")
     body = [line for line in lines[start:] if line.strip() != "@[discriminant isize]"]
     return "\n".join(body).rstrip()
+
+
+def extract_lean_definition(funs_body: str, def_name: str) -> str:
+    """Extract a single `def <def_name>` block from extracted Aeneas `Funs.lean`."""
+    lines = funs_body.splitlines()
+    start = None
+    pattern = re.compile(rf"^\s*(?:def|noncomputable def)\s+{re.escape(def_name)}\b")
+    for idx, line in enumerate(lines):
+        if pattern.match(line):
+            start = idx
+            break
+    if start is None:
+        return ""
+    out = [lines[start]]
+    for line in lines[start + 1 :]:
+        if re.match(r"^(?:def|noncomputable def|theorem|end|namespace|/--)\b", line):
+            break
+        out.append(line)
+    return "\n".join(out).strip()
+
+
+def find_theorem_span(spec_text: str, theorem_name: str) -> tuple[int, int]:
+    """Return 1-based inclusive (start_line, end_line) of `theorem <theorem_name>` in a spec file."""
+    lines = spec_text.splitlines()
+    header_re = re.compile(rf"^\s*theorem\s+{re.escape(theorem_name)}\b")
+    next_decl_re = re.compile(r"^\s*(?:theorem|private theorem|def|section|end|#print)\b")
+    start = None
+    for idx, line in enumerate(lines, start=1):
+        if header_re.match(line):
+            start = idx
+            break
+    if start is None:
+        raise RuntimeError(f"theorem `{theorem_name}` not found in spec")
+    end = len(lines)
+    for idx in range(start + 1, len(lines) + 1):
+        if next_decl_re.match(lines[idx - 1]):
+            end = idx - 1
+            break
+    return start, end
 
 
 def parse_printed_axioms(lean_output: str) -> dict[str, list[str]]:
@@ -147,32 +579,13 @@ def parse_printed_axioms(lean_output: str) -> dict[str, list[str]]:
     return axioms_by_theorem
 
 
-def extract_counterexamples(lean_output: str) -> list[str]:
-    lines = lean_output.splitlines()
-    findings: list[str] = []
-    idx = 0
-    while idx < len(lines):
-        line = lines[idx]
-        if "counterexample" in line.lower():
-            snippet = [line.strip()]
-            idx += 1
-            while idx < len(lines):
-                nxt = lines[idx].rstrip()
-                if not nxt.strip():
-                    if len(snippet) > 1:
-                        break
-                    idx += 1
-                    continue
-                if re.match(r"^[^:\s]+:\d+:\d+:\s+(?:error|warning):", nxt):
-                    break
-                if nxt.startswith("'") and "depends on axioms:" in nxt:
-                    break
-                snippet.append(nxt.strip())
-                idx += 1
-            findings.append(" | ".join(snippet))
-            continue
-        idx += 1
-    return findings
+def extract_error_lines(lean_output: str) -> list[tuple[int, str]]:
+    found: list[tuple[int, str]] = []
+    for line in lean_output.splitlines():
+        m = LEAN_ERROR_LINE_RE.match(line)
+        if m:
+            found.append((int(m.group(1)), m.group(3).strip()))
+    return found
 
 
 def verify_theorems_and_axioms(
@@ -218,27 +631,45 @@ def verify_theorems_and_axioms(
     return records, errors
 
 
+def apply_single_point_mutation(original: str, target: str, replacement: str) -> tuple[str, str]:
+    """Mutate a single unique occurrence and return `(mutated, unified_diff)`."""
+    hits = original.count(target)
+    if hits != 1:
+        raise RuntimeError(
+            f"mutant target `{target}` must appear exactly once, found {hits}"
+        )
+    mutated = original.replace(target, replacement, 1)
+    diff = "\n".join(
+        difflib.unified_diff(
+            original.splitlines(),
+            mutated.splitlines(),
+            fromfile="src/verdict.rs (original)",
+            tofile="src/verdict.rs (mutant)",
+            lineterm="",
+            n=1,
+        )
+    )
+    return mutated, diff
+
+
 def extract_crate_to_lean(
     crate_dir: Path,
     work_dir: Path,
     env: dict[str, str],
     *,
     mutate_verdict: bool = False,
-) -> tuple[int, str, str, str]:
+) -> tuple[int, str, str, str, str]:
     shutil.copyfile(crate_dir / "Cargo.toml", work_dir / "Cargo.toml")
     shutil.copytree(crate_dir / "src", work_dir / "src")
 
+    mutation_diff = ""
     if mutate_verdict:
         verdict_rs = work_dir / "src" / "verdict.rs"
         original = verdict_rs.read_text(encoding="utf-8")
-        if MUTANT_TARGET not in original:
-            raise RuntimeError(
-                f"mutant target `{MUTANT_TARGET}` not found in {verdict_rs}"
-            )
-        verdict_rs.write_text(
-            original.replace(MUTANT_TARGET, MUTANT_REPLACEMENT, 1),
-            encoding="utf-8",
+        mutated, mutation_diff = apply_single_point_mutation(
+            original, MUTANT_TARGET, MUTANT_REPLACEMENT
         )
+        verdict_rs.write_text(mutated, encoding="utf-8")
 
     run_env = env.copy()
     run_env["CARGO_TARGET_DIR"] = str(work_dir / "target")
@@ -256,22 +687,57 @@ def extract_crate_to_lean(
     types_path = ext_dir / "Types.lean"
     funs_path = ext_dir / "Funs.lean"
     if extract.returncode != 0 or not funs_path.is_file():
-        return extract.returncode, "", "", diag
+        return extract.returncode, "", "", diag, mutation_diff
 
     types_body = strip_aeneas_file(types_path) if types_path.is_file() else ""
     funs_body = strip_aeneas_file(funs_path)
-    return extract.returncode, types_body, funs_body, diag
+    return extract.returncode, types_body, funs_body, diag, mutation_diff
+
+
+def run_witness_replay(
+    work: Path,
+    prelude_text: str,
+    types_body: str,
+    funs_body: str,
+    env: dict[str, str],
+    filename: str,
+) -> dict[str, Any]:
+    parts = [prelude_text.rstrip()]
+    if types_body:
+        parts.append(types_body)
+    parts.append(funs_body)
+    parts.append(WITNESS_REPLAY_SNIPPET.strip())
+    replay_file = work / filename
+    replay_file.write_text("\n\n".join(parts) + "\n", encoding="utf-8")
+    proc = subprocess.run(
+        ["lean", str(replay_file)],
+        cwd=work,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    output = (proc.stdout + "\n" + proc.stderr).strip()
+    dec_m = re.search(r"WITNESS_DECISION=(\S+)", output)
+    val_m = re.search(r"WITNESS_VALID=(\S+)", output)
+    return {
+        "returncode": proc.returncode,
+        "decision": dec_m.group(1) if dec_m else None,
+        "waiver_is_valid": val_m.group(1) if val_m else None,
+        "output": output[-1000:],
+    }
 
 
 def run_positive_verification(
     crate_dir: Path,
     prelude_path: Path,
     spec_paths: list[Path],
+    required_theorems: tuple[str, ...],
     env: dict[str, str],
 ) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="gh-formal-pos-") as tmp:
         work = Path(tmp)
-        rc, types_body, funs_body, extract_diag = extract_crate_to_lean(
+        rc, types_body, funs_body, extract_diag, _ = extract_crate_to_lean(
             crate_dir, work, env, mutate_verdict=False
         )
         if rc != 0 or not funs_body:
@@ -279,12 +745,16 @@ def run_positive_verification(
                 "passed": False,
                 "extract_returncode": rc,
                 "lean_returncode": None,
+                "probe_returncode": None,
                 "theorems": [],
+                "extracted_evaluate_waiver": "",
+                "witness_unmutated": None,
                 "errors": [f"cargo-hax extraction failed (rc={rc})"],
                 "diagnostics": extract_diag[-4000:],
             }
 
-        parts = [prelude_path.read_text(encoding="utf-8").rstrip()]
+        prelude_text = prelude_path.read_text(encoding="utf-8")
+        parts = [prelude_text.rstrip()]
         if types_body:
             parts.append(types_body)
         parts.append(funs_body)
@@ -303,13 +773,52 @@ def run_positive_verification(
         )
         lean_output = (lean_proc.stdout + "\n" + lean_proc.stderr).strip()
         theorems, errors = verify_theorems_and_axioms(
-            lean_output, lean_proc.returncode, REQUIRED_THEOREMS
+            lean_output, lean_proc.returncode, required_theorems
         )
+
+        # Verify the independent counterexample probe ALSO passes on unmutated source.
+        probe_parts = [prelude_text.rstrip()]
+        if types_body:
+            probe_parts.append(types_body)
+        probe_parts.append(funs_body)
+        probe_parts.append(MUTANT_COUNTEREXAMPLE_PROBE.strip())
+        probe_file = work / "VerifyProbeUnmutated.lean"
+        probe_file.write_text("\n\n".join(probe_parts) + "\n", encoding="utf-8")
+        probe_proc = subprocess.run(
+            ["lean", str(probe_file)],
+            cwd=work,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if probe_proc.returncode != 0:
+            errors.append(
+                f"unmutated counterexample probe failed unexpectedly (rc={probe_proc.returncode})"
+            )
+
+        witness_unmutated = run_witness_replay(
+            work, prelude_text, types_body, funs_body, env, "WitnessUnmutated.lean"
+        )
+        if (
+            witness_unmutated["returncode"] != 0
+            or witness_unmutated["decision"] != "Expired"
+            or witness_unmutated["waiver_is_valid"] != "false"
+        ):
+            errors.append(
+                f"unmutated witness replay unexpected result: {witness_unmutated}"
+            )
+
         return {
             "passed": not errors and all(t["verified"] for t in theorems),
             "extract_returncode": rc,
             "lean_returncode": lean_proc.returncode,
+            "probe_returncode": probe_proc.returncode,
             "theorems": theorems,
+            "extracted_evaluate_waiver": extract_lean_definition(
+                funs_body, "verdict.evaluate_waiver"
+            ),
+            "witness_unmutated": witness_unmutated,
             "errors": errors,
             "diagnostics": lean_output[-4000:],
         }
@@ -319,34 +828,59 @@ def run_mutant_verification(
     crate_dir: Path,
     prelude_path: Path,
     verdict_spec_path: Path,
+    unmutated_eval_def: str,
+    unmutated_witness: dict[str, Any] | None,
     env: dict[str, str],
 ) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="gh-formal-mut-") as tmp:
         work = Path(tmp)
-        rc, types_body, funs_body, extract_diag = extract_crate_to_lean(
-            crate_dir, work, env, mutate_verdict=True
-        )
+        try:
+            rc, types_body, funs_body, extract_diag, mutation_diff = extract_crate_to_lean(
+                crate_dir, work, env, mutate_verdict=True
+            )
+        except RuntimeError as exc:
+            return {
+                "passed": False,
+                "mutation": f"{MUTANT_TARGET} -> {MUTANT_REPLACEMENT}",
+                "target_theorem": MUTANT_TARGET_THEOREM,
+                "extract_returncode": None,
+                "lean_returncode": None,
+                "errors": [str(exc)],
+            }
         if rc != 0 or not funs_body:
             return {
                 "passed": False,
                 "mutation": f"{MUTANT_TARGET} -> {MUTANT_REPLACEMENT}",
+                "target_theorem": MUTANT_TARGET_THEOREM,
                 "extract_returncode": rc,
                 "lean_returncode": None,
-                "counterexamples": [],
-                "errors": [f"mutant cargo-hax extraction failed (rc={rc})"],
+                "errors": [f"mutant cargo-hax extraction failed (rc={rc}); extraction failure cannot kill mutant"],
                 "diagnostics": extract_diag[-4000:],
             }
 
-        parts = [prelude_path.read_text(encoding="utf-8").rstrip()]
+        mutated_eval_def = extract_lean_definition(funs_body, "verdict.evaluate_waiver")
+        errors: list[str] = []
+        if not mutated_eval_def or mutated_eval_def == unmutated_eval_def:
+            errors.append(
+                "mutated extraction did not change `verdict.evaluate_waiver` definition"
+            )
+
+        prelude_text = prelude_path.read_text(encoding="utf-8")
+        verdict_spec_text = verdict_spec_path.read_text(encoding="utf-8")
+        thm_start, thm_end = find_theorem_span(verdict_spec_text, MUTANT_TARGET_THEOREM)
+
+        # Assemble unmodified original VerdictSpec.lean (NO extra probe) so failure
+        # must come from the original contract theorem itself.
+        prefix_parts = [prelude_text.rstrip()]
         if types_body:
-            parts.append(types_body)
-        parts.append(funs_body)
-        parts.append(verdict_spec_path.read_text(encoding="utf-8").rstrip())
-        parts.append(MUTANT_COUNTEREXAMPLE_PROBE.strip())
+            prefix_parts.append(types_body)
+        prefix_parts.append(funs_body)
+        prefix_text = "\n\n".join(prefix_parts) + "\n\n"
+        spec_offset = prefix_text.count("\n")
+        full_text = prefix_text + verdict_spec_text.rstrip() + "\n"
 
-        verify_file = work / "VerifyMutant.lean"
-        verify_file.write_text("\n\n".join(parts) + "\n", encoding="utf-8")
-
+        verify_file = work / "VerifyMutantContract.lean"
+        verify_file.write_text(full_text, encoding="utf-8")
         lean_proc = subprocess.run(
             ["lean", str(verify_file)],
             cwd=work,
@@ -356,24 +890,83 @@ def run_mutant_verification(
             timeout=120,
         )
         lean_output = (lean_proc.stdout + "\n" + lean_proc.stderr).strip()
-        counterexamples = extract_counterexamples(lean_output)
-        errors: list[str] = []
+        error_lines = extract_error_lines(lean_output)
+
+        target_global_start = spec_offset + thm_start
+        target_global_end = spec_offset + thm_end
+        target_theorem_errors = [
+            {
+                "spec_line": line_no - spec_offset,
+                "file_line": line_no,
+                "message": msg,
+            }
+            for line_no, msg in error_lines
+            if target_global_start <= line_no <= target_global_end
+        ]
+
         if lean_proc.returncode == 0:
-            errors.append("mutant unexpectedly passed Lean verification")
-        if not counterexamples:
-            errors.append("mutant failed Lean verification without emitting a counterexample")
+            errors.append("mutant unexpectedly passed original contract Lean verification")
+        if not target_theorem_errors:
+            errors.append(
+                f"original contract theorem `{MUTANT_TARGET_THEOREM}` "
+                f"(VerdictSpec.lean:{thm_start}-{thm_end}) did not fail under mutant"
+            )
+
+        witness_mutated = run_witness_replay(
+            work, prelude_text, types_body, funs_body, env, "WitnessMutated.lean"
+        )
+        if (
+            witness_mutated["returncode"] != 0
+            or witness_mutated["decision"] != "Valid"
+            or witness_mutated["waiver_is_valid"] != "true"
+        ):
+            errors.append(
+                f"mutated witness replay did not exhibit Valid/true divergence: {witness_mutated}"
+            )
+
         return {
-            "passed": lean_proc.returncode != 0 and bool(counterexamples),
+            "passed": not errors,
             "mutation": f"{MUTANT_TARGET} -> {MUTANT_REPLACEMENT}",
+            "mutation_diff": mutation_diff,
+            "target_theorem": MUTANT_TARGET_THEOREM,
+            "target_theorem_location": f"{verdict_spec_path.name}:{thm_start}-{thm_end}",
+            "effective_lean_inputs": {
+                "prelude": {
+                    "path": str(prelude_path),
+                    "sha256": sha256_file(prelude_path),
+                },
+                "verdict_spec": {
+                    "path": str(verdict_spec_path),
+                    "sha256": sha256_file(verdict_spec_path),
+                },
+            },
             "extract_returncode": rc,
             "lean_returncode": lean_proc.returncode,
-            "counterexamples": counterexamples,
+            "target_theorem_errors": target_theorem_errors,
+            "extracted_definition_changed": bool(
+                mutated_eval_def and mutated_eval_def != unmutated_eval_def
+            ),
+            "unmutated_definition": unmutated_eval_def,
+            "mutated_definition": mutated_eval_def,
+            "witness_input": {
+                "revoked": False,
+                "scope_matches": True,
+                "self_approved": False,
+                "now": [100, 1],
+                "expires": [100, 1],
+            },
+            "witness_unmutated": unmutated_witness,
+            "witness_mutated": witness_mutated,
+            "replay_command": (
+                "python3 tools/formal/verify_gatehouse_kernels.py "
+                f"--crate-dir {crate_dir}"
+            ),
             "errors": errors,
             "diagnostics": lean_output[-4000:],
         }
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--crate-dir",
@@ -382,60 +975,197 @@ def main() -> int:
         help="Path to the verified-kernels Cargo crate directory",
     )
     parser.add_argument(
+        "--tools-dir",
+        type=Path,
+        default=None,
+        help="Explicit directory containing cargo-hax and lean-4.36.0-linux (or set RUST_LEAN_TOOLS_DIR)",
+    )
+    parser.add_argument(
+        "--baseline-dir",
+        type=Path,
+        default=None,
+        help="Independent read-only trusted baseline crate directory",
+    )
+    parser.add_argument(
+        "--baseline-git-ref",
+        type=str,
+        default=None,
+        help="Independent trusted Git ref/SHA from which to export the baseline contract",
+    )
+    parser.add_argument(
+        "--approved-contract-dir",
+        type=Path,
+        default=None,
+        help="Optional independently approved contract crate directory for additive obligations",
+    )
+    parser.add_argument(
+        "--ci",
+        action="store_true",
+        help="Enforce CI fail-closed mode (forbids --skip-mutant-check)",
+    )
+    parser.add_argument(
         "--skip-mutant-check",
         action="store_true",
-        help="Skip the negative boundary-mutant counterexample verification",
+        help="Local debugging only: skips mutant check and prevents overall pass",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="Optional path to write the JSON report",
+    )
+    args = parser.parse_args(argv)
+
+    ci_mode = is_ci_environment(args.ci)
+    if args.skip_mutant_check and ci_mode:
+        sys.stderr.write("error: --skip-mutant-check is forbidden in CI mode\n")
+        return 2
+    if args.baseline_dir is not None and args.baseline_git_ref is not None:
+        sys.stderr.write("error: specify at most one of --baseline-dir or --baseline-git-ref\n")
+        return 2
+    if ci_mode and args.baseline_dir is None and args.baseline_git_ref is None:
+        sys.stderr.write(
+            "error: independent baseline required in CI mode (--baseline-dir or --baseline-git-ref)\n"
+        )
+        return 2
 
     crate_dir = args.crate_dir.resolve()
+    if args.approved_contract_dir is not None and paths_refer_to_same_target(
+        args.approved_contract_dir, crate_dir
+    ):
+        sys.stderr.write(
+            "error: --approved-contract-dir must be independent of candidate crate directory\n"
+        )
+        return 2
+
     proofs_dir = crate_dir / "proofs"
-    prelude_path = proofs_dir / "Prelude.lean"
-    helpers_path = proofs_dir / "SpecHelpers.lean"
-    comparison_spec = proofs_dir / "ComparisonSpec.lean"
-    verdict_spec = proofs_dir / "VerdictSpec.lean"
-    spec_paths = [helpers_path, comparison_spec, verdict_spec]
+    contract_path = proofs_dir / "formal-contract.toml"
+    contract = load_contract(contract_path)
+    required_theorems = tuple(t["name"] for t in contract["theorems"])
 
-    env = build_hax_env()
+    effective_lean = resolve_effective_lean_inputs(crate_dir, contract)
+    prelude_path = effective_lean["prelude_path"]
+    spec_paths = effective_lean["helper_paths"] + effective_lean["spec_paths"]
+    verdict_spec = effective_lean["verdict_spec_path"]
 
-    pos = run_positive_verification(crate_dir, prelude_path, spec_paths, env)
-    mutant = (
-        None
-        if args.skip_mutant_check
-        else run_mutant_verification(crate_dir, prelude_path, verdict_spec, env)
+    env, tool_info = build_hax_env(args.tools_dir)
+
+    baseline_audit: dict[str, Any] | None = None
+    baseline_provenance: dict[str, Any] | None = None
+    with tempfile.TemporaryDirectory(prefix="gh-formal-base-") as base_tmp:
+        baseline_crate: Path | None = None
+        if args.baseline_dir is not None:
+            baseline_crate = args.baseline_dir.resolve()
+            if paths_refer_to_same_target(baseline_crate, crate_dir):
+                raise RuntimeError(
+                    "baseline directory must be independent of candidate crate directory"
+                )
+            baseline_provenance = {
+                "source": "directory",
+                "path": str(baseline_crate),
+            }
+        elif args.baseline_git_ref is not None:
+            baseline_crate, base_sha = extract_git_baseline_crate(
+                REPO_ROOT, args.baseline_git_ref, Path(base_tmp)
+            )
+            baseline_provenance = {
+                "source": "git-ref",
+                "ref": args.baseline_git_ref,
+                "commit_sha": base_sha,
+            }
+
+        if baseline_crate is not None:
+            baseline_audit = audit_contract_against_baseline(
+                crate_dir,
+                baseline_crate,
+                args.approved_contract_dir.resolve() if args.approved_contract_dir else None,
+            )
+
+    pos = run_positive_verification(
+        crate_dir, prelude_path, spec_paths, required_theorems, env
     )
+    if args.skip_mutant_check:
+        mutant = {
+            "passed": False,
+            "skipped": True,
+            "errors": [
+                "mutant check skipped (--skip-mutant-check); overall PASS cannot be issued"
+            ],
+        }
+    elif pos["passed"]:
+        mutant = run_mutant_verification(
+            crate_dir,
+            prelude_path,
+            verdict_spec,
+            pos["extracted_evaluate_waiver"],
+            pos["witness_unmutated"],
+            env,
+        )
+    else:
+        mutant = {
+            "passed": False,
+            "skipped": False,
+            "errors": [
+                "mutant check not executed because unmutated positive verification failed"
+            ],
+        }
 
     all_errors = list(pos["errors"])
-    if mutant is not None:
-        all_errors.extend(mutant["errors"])
+    if ci_mode and baseline_audit is None:
+        all_errors.append("CI mode requires an independent baseline audit")
+    if baseline_audit is not None:
+        all_errors.extend(baseline_audit["violations"])
+    all_errors.extend(mutant["errors"])
 
-    overall_passed = pos["passed"] and (mutant is None or mutant["passed"]) and not all_errors
+    baseline_ok = (
+        baseline_audit is not None and baseline_audit["passed"]
+        if ci_mode
+        else (baseline_audit is None or baseline_audit["passed"])
+    )
+    overall_passed = (
+        pos["passed"]
+        and mutant["passed"]
+        and baseline_ok
+        and not all_errors
+    )
     verified_count = (
         sum(1 for t in pos["theorems"] if t["verified"]) if overall_passed else 0
     )
 
+    spec_helpers_sha = effective_lean["helper_hashes"].get(
+        "proofs/SpecHelpers.lean",
+        next(iter(effective_lean["helper_hashes"].values()), None),
+    )
+    comparison_spec_sha = effective_lean["spec_hashes"].get(
+        "proofs/ComparisonSpec.lean"
+    )
     payload = {
-        "schema": "gatehouse-formal-kernels/v1",
+        "schema": "gatehouse-formal-kernels/v2",
         "passed": overall_passed,
+        "ci_mode": ci_mode,
         "crate": "gatehouse-verified-kernels",
         "allowed_kernel_axioms": sorted(ALLOWED_KERNEL_AXIOMS),
+        "tools": tool_info,
         "inputs": {
+            "contract_sha256": sha256_file(contract_path),
             "cargo_toml_sha256": sha256_file(crate_dir / "Cargo.toml"),
             "lib_rs_sha256": sha256_file(crate_dir / "src" / "lib.rs"),
             "comparison_rs_sha256": sha256_file(crate_dir / "src" / "comparison.rs"),
             "verdict_rs_sha256": sha256_file(crate_dir / "src" / "verdict.rs"),
-            "prelude_lean_sha256": sha256_file(prelude_path),
-            "spec_helpers_lean_sha256": sha256_file(helpers_path),
-            "comparison_spec_lean_sha256": sha256_file(comparison_spec),
-            "verdict_spec_lean_sha256": sha256_file(verdict_spec),
+            "prelude_lean_sha256": effective_lean["prelude_sha256"],
+            "spec_helpers_lean_sha256": spec_helpers_sha,
+            "comparison_spec_lean_sha256": comparison_spec_sha,
+            "verdict_spec_lean_sha256": effective_lean["spec_hashes"][
+                effective_lean["verdict_spec_rel"]
+            ],
+            "effective_lean_inputs": effective_lean["manifest"],
         },
+        "baseline_provenance": baseline_provenance,
+        "baseline_audit": baseline_audit,
         "summary": {
-            "required_theorems": len(REQUIRED_THEOREMS),
+            "required_theorems": len(required_theorems),
             "verified_theorems": verified_count,
-            "mutant_blocked": None if mutant is None else mutant["passed"],
-            "mutant_counterexample_count": (
-                0 if mutant is None else len(mutant["counterexamples"])
-            ),
+            "mutant_blocked": mutant["passed"],
             "error_count": len(all_errors),
         },
         "theorems": pos["theorems"],
@@ -443,7 +1173,11 @@ def main() -> int:
         "errors": all_errors,
     }
 
-    sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+    rendered = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    if args.output is not None:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(rendered, encoding="utf-8")
+    sys.stdout.write(rendered)
     return 0 if overall_passed else 1
 
 

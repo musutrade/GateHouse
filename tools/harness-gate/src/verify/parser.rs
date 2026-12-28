@@ -5,6 +5,14 @@ use quick_xml::Reader;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::OnceLock;
+
+static ANSI_ESCAPE_RE: OnceLock<Regex> = OnceLock::new();
+
+fn ansi_escape_regex() -> &'static Regex {
+    ANSI_ESCAPE_RE
+        .get_or_init(|| Regex::new(r"\x1b\[[0-?]*[ -/]*[@-~]").expect("static ANSI escape regex"))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct ShardResult {
@@ -57,25 +65,14 @@ pub(crate) fn merge_shards(results: &[ShardResult], expected_total: u32) -> Resu
 }
 
 pub(super) fn parse_result_count(content: &str, parser: &ParserConfig) -> Result<(usize, usize)> {
-    let ansi = Regex::new(r"\x1b\[[0-?]*[ -/]*[@-~]")?;
-    let normalized = ansi.replace_all(content, "");
+    let normalized = ansi_escape_regex().replace_all(content, "");
     match parser {
         ParserConfig::Regex {
             patterns,
             capture,
             minimum,
         } => {
-            let regexes = patterns
-                .iter()
-                .map(|pattern| Regex::new(pattern))
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            let mut count = 0;
-            for regex in regexes {
-                count += regex
-                    .captures_iter(&normalized)
-                    .filter_map(|captures| captures.get(*capture)?.as_str().parse::<usize>().ok())
-                    .sum::<usize>();
-            }
+            let count = count_regex_results(normalized.as_ref(), patterns, *capture)?;
             Ok((count, *minimum))
         }
         ParserConfig::Junit { minimum } => Ok((
@@ -100,6 +97,42 @@ pub(super) fn parse_result_count(content: &str, parser: &ParserConfig) -> Result
             Ok((count, *minimum))
         }
     }
+}
+
+fn parse_int_error_category(kind: &std::num::IntErrorKind) -> &'static str {
+    match kind {
+        std::num::IntErrorKind::Empty => "empty value",
+        std::num::IntErrorKind::InvalidDigit => "invalid non-negative integer",
+        std::num::IntErrorKind::PosOverflow => "integer overflow",
+        std::num::IntErrorKind::NegOverflow => "negative integer overflow",
+        std::num::IntErrorKind::Zero => "zero value not allowed",
+        _ => "invalid non-negative integer",
+    }
+}
+
+fn count_regex_results(content: &str, patterns: &[String], capture: usize) -> Result<usize> {
+    let regexes = patterns
+        .iter()
+        .map(|pattern| Regex::new(pattern))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let mut count = 0_usize;
+    for regex in regexes {
+        for captures in regex.captures_iter(content) {
+            let matched = captures.get(capture).ok_or_else(|| {
+                anyhow::anyhow!("regex test result capture group {capture} did not match")
+            })?;
+            let value = matched.as_str().parse::<usize>().map_err(|error| {
+                anyhow::anyhow!(
+                    "regex test result capture group {capture} failed to parse as non-negative integer ({})",
+                    parse_int_error_category(error.kind())
+                )
+            })?;
+            count = count
+                .checked_add(value)
+                .ok_or_else(|| anyhow::anyhow!("regex test result count overflow"))?;
+        }
+    }
+    Ok(count)
 }
 
 fn count_xml_elements(content: &str, wanted: &[u8], allowed_roots: &[&[u8]]) -> Result<usize> {
@@ -533,6 +566,78 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("duplicate test identity"));
+    }
+
+    #[test]
+    fn regex_parser_hardens_capture_and_overflow_boundaries() {
+        let basic = ParserConfig::Regex {
+            patterns: vec![r"passed:\s*([^\s]+)".into()],
+            capture: 1,
+            minimum: 1,
+        };
+        assert_eq!(
+            parse_result_count("no matches here", &basic).unwrap(),
+            (0, 1)
+        );
+        assert_eq!(parse_result_count("passed: 0", &basic).unwrap(), (0, 1));
+        assert_eq!(
+            parse_result_count(&format!("passed: {}", usize::MAX), &basic).unwrap(),
+            (usize::MAX, 1)
+        );
+        // Negative, non-numeric, and > usize::MAX fail closed even alongside valid matches.
+        assert!(parse_result_count("passed: -1", &basic).is_err());
+        assert!(parse_result_count("passed: abc", &basic).is_err());
+        assert!(parse_result_count("passed: 5 passed: bad", &basic).is_err());
+        let above_max = format!("passed: {}0", usize::MAX);
+        assert!(parse_result_count(&above_max, &basic).is_err());
+        // Same-pattern addition overflow fails closed.
+        let same_pattern_overflow = format!("passed: {} passed: 1", usize::MAX);
+        assert!(parse_result_count(&same_pattern_overflow, &basic).is_err());
+
+        // Cross-pattern addition overflow fails closed.
+        let two_patterns = ParserConfig::Regex {
+            patterns: vec![r"a:\s*([0-9]+)".into(), r"b:\s*([0-9]+)".into()],
+            capture: 1,
+            minimum: 1,
+        };
+        let cross_overflow = format!("a: {} b: 1", usize::MAX);
+        assert!(parse_result_count(&cross_overflow, &two_patterns).is_err());
+        assert_eq!(
+            parse_result_count("a: 2 b: 3", &two_patterns).unwrap(),
+            (5, 1)
+        );
+
+        // Optional capture missing or empty fails closed even when another match is valid.
+        let optional = ParserConfig::Regex {
+            patterns: vec![r"passed(?:\s+([0-9]+))?".into()],
+            capture: 1,
+            minimum: 1,
+        };
+        assert!(parse_result_count("passed 5\npassed", &optional).is_err());
+        let empty_capture = ParserConfig::Regex {
+            patterns: vec![r"passed:([0-9]*)".into()],
+            capture: 1,
+            minimum: 1,
+        };
+        let empty_err = parse_result_count("passed:", &empty_capture).unwrap_err();
+        assert!(empty_err.to_string().contains("capture group 1"));
+        assert!(empty_err.to_string().contains("empty value"));
+
+        // Synthetic secret marker captured by regex must never be copied into parse diagnostics.
+        let secret_capture = ParserConfig::Regex {
+            patterns: vec![r"password=(\S+)".into()],
+            capture: 1,
+            minimum: 1,
+        };
+        let secret_err =
+            parse_result_count("password=fixture-marker", &secret_capture).unwrap_err();
+        let secret_msg = secret_err.to_string();
+        assert!(secret_msg.contains("capture group 1"), "{secret_msg}");
+        assert!(
+            secret_msg.contains("invalid non-negative integer"),
+            "{secret_msg}"
+        );
+        assert!(!secret_msg.contains("fixture-marker"), "{secret_msg}");
     }
 
     #[test]

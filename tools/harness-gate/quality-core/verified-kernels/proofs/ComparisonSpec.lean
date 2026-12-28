@@ -224,6 +224,70 @@ theorem ratio_within_total_exact (covered total : Std.U64) :
         omega
       simp [h0', hgt, hle, ok]
 
+theorem eval_cmp_op_exact (ord : comparison.CmpOrder) (op : comparison.CmpOp) :
+    comparison.eval_cmp_op ord op = ok (
+      match ord, op with
+      | comparison.CmpOrder.Less, comparison.CmpOp.Lt => true
+      | comparison.CmpOrder.Less, comparison.CmpOp.Le => true
+      | comparison.CmpOrder.Less, comparison.CmpOp.Eq => false
+      | comparison.CmpOrder.Less, comparison.CmpOp.Ne => true
+      | comparison.CmpOrder.Less, comparison.CmpOp.Ge => false
+      | comparison.CmpOrder.Less, comparison.CmpOp.Gt => false
+      | comparison.CmpOrder.Equal, comparison.CmpOp.Lt => false
+      | comparison.CmpOrder.Equal, comparison.CmpOp.Le => true
+      | comparison.CmpOrder.Equal, comparison.CmpOp.Eq => true
+      | comparison.CmpOrder.Equal, comparison.CmpOp.Ne => false
+      | comparison.CmpOrder.Equal, comparison.CmpOp.Ge => true
+      | comparison.CmpOrder.Equal, comparison.CmpOp.Gt => false
+      | comparison.CmpOrder.Greater, comparison.CmpOp.Lt => false
+      | comparison.CmpOrder.Greater, comparison.CmpOp.Le => false
+      | comparison.CmpOrder.Greater, comparison.CmpOp.Eq => false
+      | comparison.CmpOrder.Greater, comparison.CmpOp.Ne => true
+      | comparison.CmpOrder.Greater, comparison.CmpOp.Ge => true
+      | comparison.CmpOrder.Greater, comparison.CmpOp.Gt => true) := by
+  cases ord <;> cases op <;> simp [comparison.eval_cmp_op, ok]
+
+theorem check_fraction_threshold_exact
+    (a b c d : Std.U64) (op : comparison.CmpOp) :
+    comparison.check_fraction_threshold a b op c d =
+      ok (if b = 0#u64 ∨ d = 0#u64 then
+            core.option.Option.None
+          else
+            core.option.Option.Some (
+              match op with
+              | comparison.CmpOp.Lt => decide (a.toNat * d.toNat < c.toNat * b.toNat)
+              | comparison.CmpOp.Le => decide (a.toNat * d.toNat ≤ c.toNat * b.toNat)
+              | comparison.CmpOp.Eq => decide (a.toNat * d.toNat = c.toNat * b.toNat)
+              | comparison.CmpOp.Ne => decide (a.toNat * d.toNat ≠ c.toNat * b.toNat)
+              | comparison.CmpOp.Ge => decide (c.toNat * b.toNat ≤ a.toNat * d.toNat)
+              | comparison.CmpOp.Gt => decide (c.toNat * b.toNat < a.toNat * d.toNat))) := by
+  unfold comparison.check_fraction_threshold
+  by_cases hzero : b = 0#u64 ∨ d = 0#u64
+  · rw [compare_fraction_u64_rejects_zero_den a b c d hzero]
+    simp only [hzero, ↓reduceIte, bind, Except.bind, ok]
+  · have hb : b ≠ 0#u64 := fun h => hzero (Or.inl h)
+    have hd : d ≠ 0#u64 := fun h => hzero (Or.inr h)
+    rw [compare_fraction_u64_exact a b c d hb hd]
+    simp only [hzero, ↓reduceIte, bind, Except.bind, ok]
+    unfold natCmpOrder
+    by_cases hlt : a.toNat * d.toNat < c.toNat * b.toNat
+    · have hle : a.toNat * d.toNat ≤ c.toNat * b.toNat := by omega
+      have hne : a.toNat * d.toNat ≠ c.toNat * b.toNat := by omega
+      have hnge : ¬(c.toNat * b.toNat ≤ a.toNat * d.toNat) := by omega
+      have hngt : ¬(c.toNat * b.toNat < a.toNat * d.toNat) := by omega
+      simp only [hlt, ↓reduceIte]
+      cases op <;> simp [comparison.eval_cmp_op, ok, hlt, hle, hne, hnge, hngt]
+    · by_cases hgt : a.toNat * d.toNat > c.toNat * b.toNat
+      · have hnle : ¬(a.toNat * d.toNat ≤ c.toNat * b.toNat) := by omega
+        have hne : a.toNat * d.toNat ≠ c.toNat * b.toNat := by omega
+        have hge : c.toNat * b.toNat ≤ a.toNat * d.toNat := by omega
+        have hgt' : c.toNat * b.toNat < a.toNat * d.toNat := by omega
+        simp only [hlt, hgt, ↓reduceIte]
+        cases op <;> simp [comparison.eval_cmp_op, ok, hlt, hnle, hne, hge, hgt']
+      · have heq : a.toNat * d.toNat = c.toNat * b.toNat := by omega
+        simp only [hlt, hgt, ↓reduceIte]
+        cases op <;> simp [comparison.eval_cmp_op, ok, heq]
+
 #print axioms compare_fraction_u64_rejects_zero_den
 #print axioms compare_fraction_u64_exact
 #print axioms compare_fraction_u64_reflexive
@@ -233,5 +297,7 @@ theorem ratio_within_total_exact (covered total : Std.U64) :
 #print axioms eval_cmp_op_complements
 #print axioms order_from_len_and_lex_exact
 #print axioms ratio_within_total_exact
+#print axioms eval_cmp_op_exact
+#print axioms check_fraction_threshold_exact
 
 end ComparisonProofs

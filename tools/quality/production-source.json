@@ -531,7 +531,7 @@
     {
       "path": "src/lib.rs",
       "reason": "Module/type declarations and re-exports have no executable LLVM mapping on this target.",
-      "sha256": "373bde6804041cd4412e9a4881d63d940e0df714f4488ff946350bd36ab82999"
+      "sha256": "196b81b2c351d00bfad7ef402c35cb479539ebeee8f0dd37dfcf916752f2582b"
     },
     {
       "path": "src/preset/mod.rs",

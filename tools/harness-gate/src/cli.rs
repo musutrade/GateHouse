@@ -176,9 +176,12 @@ pub(crate) enum Commands {
         #[arg(long, hide = true, default_value_t = 0, value_name = "N")]
         benchmark_repeat: usize,
     },
-    /// Scan file names for high-confidence credential patterns.
+    /// Scan file contents for high-confidence credential patterns and report affected paths without printing matched values.
+    ///
+    /// Working-tree mode scans tracked and non-ignored untracked file contents;
+    /// `--staged` scans staged Git index (ACMR) contents; snapshot verification scans the manifest file set.
     Secrets {
-        /// Scan the staged snapshot instead of the working tree.
+        /// Scan staged Git index (ACMR) contents instead of tracked and non-ignored working-tree files.
         #[arg(long)]
         staged: bool,
         /// Emit machine-readable JSON.

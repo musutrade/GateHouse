@@ -132,6 +132,53 @@ theorem ratio_within_total_exact (covered total : Std.U64) :
       ok (decide (total ≠ 0#u64 ∧ covered ≤ total))
 """
 
+[[theorems]]
+name = "eval_cmp_op_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem eval_cmp_op_exact (ord : comparison.CmpOrder) (op : comparison.CmpOp) :
+    comparison.eval_cmp_op ord op = ok (
+      match ord, op with
+      | comparison.CmpOrder.Less, comparison.CmpOp.Lt => true
+      | comparison.CmpOrder.Less, comparison.CmpOp.Le => true
+      | comparison.CmpOrder.Less, comparison.CmpOp.Eq => false
+      | comparison.CmpOrder.Less, comparison.CmpOp.Ne => true
+      | comparison.CmpOrder.Less, comparison.CmpOp.Ge => false
+      | comparison.CmpOrder.Less, comparison.CmpOp.Gt => false
+      | comparison.CmpOrder.Equal, comparison.CmpOp.Lt => false
+      | comparison.CmpOrder.Equal, comparison.CmpOp.Le => true
+      | comparison.CmpOrder.Equal, comparison.CmpOp.Eq => true
+      | comparison.CmpOrder.Equal, comparison.CmpOp.Ne => false
+      | comparison.CmpOrder.Equal, comparison.CmpOp.Ge => true
+      | comparison.CmpOrder.Equal, comparison.CmpOp.Gt => false
+      | comparison.CmpOrder.Greater, comparison.CmpOp.Lt => false
+      | comparison.CmpOrder.Greater, comparison.CmpOp.Le => false
+      | comparison.CmpOrder.Greater, comparison.CmpOp.Eq => false
+      | comparison.CmpOrder.Greater, comparison.CmpOp.Ne => true
+      | comparison.CmpOrder.Greater, comparison.CmpOp.Ge => true
+      | comparison.CmpOrder.Greater, comparison.CmpOp.Gt => true)
+"""
+
+[[theorems]]
+name = "check_fraction_threshold_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem check_fraction_threshold_exact
+    (a b c d : Std.U64) (op : comparison.CmpOp) :
+    comparison.check_fraction_threshold a b op c d =
+      ok (if b = 0#u64 ∨ d = 0#u64 then
+            core.option.Option.None
+          else
+            core.option.Option.Some (
+              match op with
+              | comparison.CmpOp.Lt => decide (a.toNat * d.toNat < c.toNat * b.toNat)
+              | comparison.CmpOp.Le => decide (a.toNat * d.toNat ≤ c.toNat * b.toNat)
+              | comparison.CmpOp.Eq => decide (a.toNat * d.toNat = c.toNat * b.toNat)
+              | comparison.CmpOp.Ne => decide (a.toNat * d.toNat ≠ c.toNat * b.toNat)
+              | comparison.CmpOp.Ge => decide (c.toNat * b.toNat ≤ a.toNat * d.toNat)
+              | comparison.CmpOp.Gt => decide (c.toNat * b.toNat < a.toNat * d.toNat)))
+"""
+
 # ---------------------------------------------------------------------------
 # Verdict & waiver kernel theorems (12)
 # ---------------------------------------------------------------------------
@@ -281,6 +328,135 @@ theorem finalize_gate_verdict_fail_closed
       verdict.finalize_gate_verdict steps_verdict evidence_complete ≠ ok verdict.GateVerdict.Pass)
 """
 
+[[theorems]]
+name = "parser_count_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem parser_count_exact (observed minimum : Std.U64) (parse_ok : Bool) :
+    verdict.parser_count_meets_minimum observed minimum parse_ok =
+      ok (decide (parse_ok = true ∧ minimum ≤ observed))
+"""
+
+[[theorems]]
+name = "evaluate_waiver_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem evaluate_waiver_exact
+    (revoked scope_matches self_approved : Bool)
+    (now_secs expires_secs : Std.I64) (now_nanos expires_nanos : Std.U32) :
+    verdict.evaluate_waiver revoked scope_matches self_approved
+      now_secs now_nanos expires_secs expires_nanos =
+      ok (if revoked = true then
+            verdict.WaiverDecision.Revoked
+          else if scope_matches = false then
+            verdict.WaiverDecision.ScopeMismatch
+          else if self_approved = true then
+            verdict.WaiverDecision.SelfApproved
+          else if now_secs < expires_secs ∨ (now_secs = expires_secs ∧ now_nanos < expires_nanos) then
+            verdict.WaiverDecision.Valid
+          else
+            verdict.WaiverDecision.Expired)
+"""
+
+[[theorems]]
+name = "waiver_is_valid_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem waiver_is_valid_exact
+    (revoked scope_matches self_approved : Bool)
+    (now_secs expires_secs : Std.I64) (now_nanos expires_nanos : Std.U32) :
+    verdict.waiver_is_valid revoked scope_matches self_approved
+      now_secs now_nanos expires_secs expires_nanos =
+      ok (decide (
+        revoked = false ∧
+        scope_matches = true ∧
+        self_approved = false ∧
+        (now_secs < expires_secs ∨ (now_secs = expires_secs ∧ now_nanos < expires_nanos))))
+"""
+
+[[theorems]]
+name = "can_apply_waiver_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem can_apply_waiver_exact
+    (step_passed step_cancelled revoked scope_matches self_approved : Bool)
+    (now_secs expires_secs : Std.I64) (now_nanos expires_nanos : Std.U32) :
+    verdict.can_apply_waiver step_passed step_cancelled revoked scope_matches self_approved
+      now_secs now_nanos expires_secs expires_nanos =
+      ok (decide (
+        step_passed = false ∧
+        step_cancelled = false ∧
+        revoked = false ∧
+        scope_matches = true ∧
+        self_approved = false ∧
+        (now_secs < expires_secs ∨ (now_secs = expires_secs ∧ now_nanos < expires_nanos))))
+"""
+
+[[theorems]]
+name = "required_step_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem required_step_exact
+    (process_ok timed_out cancelled parser_required parser_ok waiver_valid : Bool)
+    (parser_observed parser_minimum : Std.U64) :
+    verdict.evaluate_required_step
+      process_ok timed_out cancelled parser_required parser_ok
+      parser_observed parser_minimum waiver_valid =
+      ok (if cancelled = true then
+            verdict.StepOutcome.Cancelled
+          else if process_ok = true ∧ timed_out = false ∧
+                  (parser_required = false ∨ (parser_ok = true ∧ parser_minimum ≤ parser_observed)) then
+            verdict.StepOutcome.Pass
+          else if waiver_valid = true then
+            verdict.StepOutcome.Waived
+          else
+            verdict.StepOutcome.Fail)
+"""
+
+[[theorems]]
+name = "combine_step_verdict_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem combine_step_verdict_exact
+    (acc : verdict.GateVerdict) (step : verdict.StepOutcome) :
+    verdict.combine_step_verdict acc step =
+      ok (match acc, step with
+          | verdict.GateVerdict.Fail, _ => verdict.GateVerdict.Fail
+          | _, verdict.StepOutcome.Fail => verdict.GateVerdict.Fail
+          | verdict.GateVerdict.Cancelled, _ => verdict.GateVerdict.Cancelled
+          | _, verdict.StepOutcome.Cancelled => verdict.GateVerdict.Cancelled
+          | verdict.GateVerdict.Waived, _ => verdict.GateVerdict.Waived
+          | _, verdict.StepOutcome.Waived => verdict.GateVerdict.Waived
+          | verdict.GateVerdict.Pass, verdict.StepOutcome.Pass => verdict.GateVerdict.Pass)
+"""
+
+[[theorems]]
+name = "finalize_gate_verdict_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem finalize_gate_verdict_exact
+    (steps_verdict : verdict.GateVerdict) (evidence_complete : Bool) :
+    verdict.finalize_gate_verdict steps_verdict evidence_complete =
+      ok (if evidence_complete = true then steps_verdict else verdict.GateVerdict.Fail)
+"""
+
+[[theorems]]
+name = "decide_gate_verdict_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem decide_gate_verdict_exact
+    (evidence_complete all_required_satisfied any_waived any_cancelled : Bool) :
+    verdict.decide_gate_verdict evidence_complete all_required_satisfied any_waived any_cancelled =
+      ok (if evidence_complete = false then
+            verdict.GateVerdict.Fail
+          else if all_required_satisfied = true then
+            if any_waived = true then verdict.GateVerdict.Waived else verdict.GateVerdict.Pass
+          else if any_cancelled = true then
+            verdict.GateVerdict.Cancelled
+          else
+            verdict.GateVerdict.Fail)
+"""
+
 # ---------------------------------------------------------------------------
 # Function -> theorem obligations (13 local functions, many-to-many)
 # ---------------------------------------------------------------------------
@@ -289,8 +465,10 @@ theorem finalize_gate_verdict_fail_closed
 function = "gatehouse_verified_kernels::comparison::eval_cmp_op"
 theorems = [
   "eval_cmp_op_complements",
+  "eval_cmp_op_exact",
   "compare_fraction_u64_transitive_le",
   "check_fraction_threshold_monotone_ge",
+  "check_fraction_threshold_exact",
 ]
 
 [[obligations]]
@@ -311,6 +489,7 @@ function = "gatehouse_verified_kernels::comparison::check_fraction_threshold"
 theorems = [
   "compare_fraction_u64_transitive_le",
   "check_fraction_threshold_monotone_ge",
+  "check_fraction_threshold_exact",
 ]
 
 [[obligations]]
@@ -322,6 +501,7 @@ function = "gatehouse_verified_kernels::verdict::parser_count_meets_minimum"
 theorems = [
   "parser_count_under_minimum_fails",
   "parser_count_monotone",
+  "parser_count_exact",
 ]
 
 [[obligations]]
@@ -330,6 +510,7 @@ theorems = [
   "waiver_rejects_expired",
   "waiver_rejects_self_approval",
   "waiver_rejects_revoked_and_scope_mismatch",
+  "evaluate_waiver_exact",
 ]
 
 [[obligations]]
@@ -338,17 +519,22 @@ theorems = [
   "waiver_rejects_expired",
   "waiver_rejects_self_approval",
   "waiver_rejects_revoked_and_scope_mismatch",
+  "waiver_is_valid_exact",
 ]
 
 [[obligations]]
 function = "gatehouse_verified_kernels::verdict::can_apply_waiver"
-theorems = ["waiver_never_applies_to_cancelled_or_passed"]
+theorems = [
+  "waiver_never_applies_to_cancelled_or_passed",
+  "can_apply_waiver_exact",
+]
 
 [[obligations]]
 function = "gatehouse_verified_kernels::verdict::evaluate_required_step"
 theorems = [
   "required_step_fail_closed_no_pass",
   "required_step_waived_never_pass",
+  "required_step_exact",
 ]
 
 [[obligations]]
@@ -356,12 +542,19 @@ function = "gatehouse_verified_kernels::verdict::decide_gate_verdict"
 theorems = [
   "gate_verdict_incomplete_evidence_always_fail",
   "gate_verdict_waived_never_pass",
+  "decide_gate_verdict_exact",
 ]
 
 [[obligations]]
 function = "gatehouse_verified_kernels::verdict::combine_step_verdict"
-theorems = ["combine_step_verdict_fail_absorbing"]
+theorems = [
+  "combine_step_verdict_fail_absorbing",
+  "combine_step_verdict_exact",
+]
 
 [[obligations]]
 function = "gatehouse_verified_kernels::verdict::finalize_gate_verdict"
-theorems = ["finalize_gate_verdict_fail_closed"]
+theorems = [
+  "finalize_gate_verdict_fail_closed",
+  "finalize_gate_verdict_exact",
+]

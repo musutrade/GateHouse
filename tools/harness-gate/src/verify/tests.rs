@@ -942,3 +942,501 @@ fn waiver_validation_and_application_enforce_all_kernel_decisions() {
         .unwrap_or_default()
         .contains("waived by waiver-1"));
 }
+
+#[test]
+fn authoritative_verdict_facts_cover_late_cancel_mixed_fail_cancel_quality_and_missing_steps() {
+    let make_step = |passed: bool, waived: bool, cancelled: bool| crate::process::TaskResult {
+        step_id: Some("s1".into()),
+        invocation_id: Some("inv-1".into()),
+        attempt: Some(1),
+        started_at: None,
+        finished_at: None,
+        label: "step".into(),
+        passed,
+        timed_out: false,
+        cancelled,
+        duration_ms: 1,
+        log: String::new(),
+        detail: None,
+        failure_code: None,
+        attempts: Vec::new(),
+        flaky: false,
+        retry_class: None,
+        parser: None,
+        waived,
+        waiver: None,
+        runner: None,
+        cache: None,
+    };
+
+    // Normal PASS.
+    let pass_step = make_step(true, false, false);
+    let facts = freeze_verdict_facts(
+        1,
+        std::slice::from_ref(&pass_step),
+        &[],
+        false,
+        false,
+        false,
+        false,
+        None,
+    );
+    assert_eq!(
+        gate_verdict_label(&gatehouse_verified_kernels::verdict::decide_gate_verdict(
+            true,
+            facts.all_required_satisfied,
+            facts.any_waived,
+            facts.any_cancelled
+        )),
+        "PASS"
+    );
+
+    // Late cancellation after last step passed: zero cancelled steps, global_cancelled=true -> CANCELLED (E=true), FAIL (E=false).
+    let late_cancel = freeze_verdict_facts(
+        1,
+        std::slice::from_ref(&pass_step),
+        &[],
+        false,
+        true,
+        false,
+        false,
+        None,
+    );
+    assert!(late_cancel.any_cancelled && !late_cancel.all_required_satisfied);
+    assert_eq!(
+        gate_verdict_label(&gatehouse_verified_kernels::verdict::decide_gate_verdict(
+            true,
+            late_cancel.all_required_satisfied,
+            late_cancel.any_waived,
+            late_cancel.any_cancelled
+        )),
+        "CANCELLED"
+    );
+    assert_eq!(
+        gate_verdict_label(&gatehouse_verified_kernels::verdict::decide_gate_verdict(
+            false,
+            late_cancel.all_required_satisfied,
+            late_cancel.any_waived,
+            late_cancel.any_cancelled
+        )),
+        "FAIL"
+    );
+
+    // Skipped step with wording mentioning "cancelled" (but cancelled=false) stays FAIL.
+    let failed_step = make_step(false, false, false);
+    let misleading_skip = SkippedStep {
+        id: "s2".into(),
+        label: "dep".into(),
+        reason: "blocked by failed step mentioning cancelled".into(),
+        cancelled: false,
+    };
+    let not_cancelled = freeze_verdict_facts(
+        2,
+        std::slice::from_ref(&failed_step),
+        std::slice::from_ref(&misleading_skip),
+        false,
+        false,
+        false,
+        false,
+        None,
+    );
+    assert!(!not_cancelled.any_cancelled && !not_cancelled.all_required_satisfied);
+    assert_eq!(
+        gate_verdict_label(&gatehouse_verified_kernels::verdict::decide_gate_verdict(
+            true,
+            not_cancelled.all_required_satisfied,
+            not_cancelled.any_waived,
+            not_cancelled.any_cancelled
+        )),
+        "FAIL"
+    );
+
+    // Missing step, scheduler error, cleanup error, quality blocked all prevent satisfaction.
+    let missing_step = freeze_verdict_facts(
+        2,
+        std::slice::from_ref(&pass_step),
+        &[],
+        false,
+        false,
+        false,
+        false,
+        None,
+    );
+    assert!(!missing_step.all_required_satisfied);
+    let sched_err = freeze_verdict_facts(
+        1,
+        std::slice::from_ref(&pass_step),
+        &[],
+        false,
+        false,
+        true,
+        false,
+        None,
+    );
+    assert!(!sched_err.all_required_satisfied);
+    let cleanup_err = freeze_verdict_facts(
+        1,
+        std::slice::from_ref(&pass_step),
+        &[],
+        false,
+        false,
+        false,
+        true,
+        None,
+    );
+    assert!(!cleanup_err.all_required_satisfied);
+
+    let blocked_quality = quality::QualityResult {
+        schema: "quality-verification/v1",
+        status: "blocked",
+        phase: "complete",
+        error: Some("threshold failed".into()),
+        selection: serde_json::Value::Null,
+        inputs: serde_json::Value::Null,
+        evidence: serde_json::Value::Null,
+        baseline: serde_json::Value::Null,
+        project_report: serde_json::Value::Null,
+        project_report_path: None,
+        output: None,
+        formats: Default::default(),
+        evaluation_time: None,
+        participation: serde_json::json!({"profile": "full"}),
+        full_quality_status: "blocked",
+        producers: serde_json::Value::Null,
+        runtime: serde_json::Value::Null,
+    };
+    let qual_block = freeze_verdict_facts(
+        1,
+        std::slice::from_ref(&pass_step),
+        &[],
+        false,
+        false,
+        false,
+        false,
+        Some(&blocked_quality),
+    );
+    assert!(!qual_block.all_required_satisfied && !qual_block.any_cancelled);
+}
+
+#[cfg(unix)]
+#[test]
+fn waived_execution_publishes_consistent_waived_json_md_html_and_junit() {
+    let (workspace, mut project) = generic_project("verify-waived-e2e");
+    let templates = workspace.root.join("templates");
+    fs::create_dir_all(&templates).unwrap();
+    fs::write(
+        templates.join("verification.html"),
+        include_str!("../../templates/verification.html"),
+    )
+    .unwrap();
+    project.config.report_templates.root = Some("templates".into());
+    project.config.report_templates.template = Some("templates/verification.html".into());
+    project.config.report_templates.junit = Some("junit.xml".into());
+
+    let step_id = project.config.steps[0].id.clone();
+    project.config.steps[0].program = "sh".into();
+    project.config.steps[0].args = vec!["-c".into(), "echo failing-waived; exit 1".into()];
+    project.config.steps[0].profiles.insert("full".into());
+    project.config.steps.truncate(1);
+    project.config.policy.waivers = vec![crate::config::WaiverConfig {
+        id: "w-e2e-1".into(),
+        step: step_id,
+        reason: "known flake".into(),
+        risk: "known flake".into(),
+        owner: "alice".into(),
+        approved_by: "bob".into(),
+        created_at: "2026-01-01T00:00:00Z".into(),
+        expires_at: "2099-01-01T00:00:00Z".into(),
+        compensating_control: "manual verification".into(),
+        scope: None,
+        revoked: false,
+    }];
+
+    let report = run(&project, ScopeResult::all(&project), "full", false)
+        .expect("waived execution should succeed");
+    assert!(report.passed);
+    let inv_root = PathBuf::from(&report.report_directory);
+    verify_manifest_at(&inv_root).expect("waived invocation manifest must verify");
+
+    let json: serde_json::Value =
+        serde_json::from_slice(&fs::read(inv_root.join("test_result.json")).unwrap()).unwrap();
+    assert_eq!(json["status"], "WAIVED");
+    assert_eq!(json["passed"], true);
+    assert_eq!(json["evidence_complete"], true);
+
+    let md = fs::read_to_string(inv_root.join("test_result.md")).unwrap();
+    assert!(md.contains("- WAIVED:"), "{md}");
+    assert!(md.contains("TEST_SUMMARY: WAIVED"), "{md}");
+
+    let html = fs::read_to_string(inv_root.join("test_result.html")).unwrap();
+    assert!(html.contains("<dd>WAIVED</dd>"), "{html}");
+    assert!(html.contains("data-status=\"WAIVED\""), "{html}");
+
+    let junit = fs::read_to_string(inv_root.join("junit.xml")).unwrap();
+    assert!(junit.contains("status=\"WAIVED\""), "{junit}");
+    assert!(
+        junit.contains("<skipped type=\"WAIVED\" message=\"WAIVED\"/>"),
+        "{junit}"
+    );
+}
+
+#[test]
+fn missing_parser_reference_fails_closed_with_step_and_parser_identity() {
+    let (_workspace, mut project) = generic_project("verify-missing-parser");
+    project.config.steps[0].parser = Some("nonexistent-parser".into());
+    let services = std::sync::Mutex::new(crate::service::ServiceManager::new(&project));
+    let err = super::steps::run_configured_step(&project, &project.config.steps[0], &services)
+        .expect_err("missing parser must fail explicitly");
+    let msg = format!("{err:#}");
+    assert!(msg.contains(&project.config.steps[0].id), "{msg}");
+    assert!(msg.contains("nonexistent-parser"), "{msg}");
+}
+
+#[cfg(unix)]
+#[test]
+fn step_evaluation_wires_kernel_for_timeout_cancel_parser_and_flaky_retry() {
+    // Direct evaluate_result wiring: timeout + cancel concurrent -> Cancelled takes precedence.
+    let raw = crate::process::TaskResult {
+        step_id: Some("s".into()),
+        invocation_id: None,
+        attempt: Some(1),
+        started_at: None,
+        finished_at: None,
+        label: "s".into(),
+        passed: false,
+        timed_out: true,
+        cancelled: true,
+        duration_ms: 10,
+        log: String::new(),
+        detail: Some("cancelled".into()),
+        failure_code: Some(FailureCode::StepCancelled),
+        attempts: Vec::new(),
+        flaky: false,
+        retry_class: None,
+        parser: None,
+        waived: false,
+        waiver: None,
+        runner: None,
+        cache: None,
+    };
+    let evaluated = super::steps::evaluate_result(raw, None).unwrap();
+    assert!(!evaluated.passed && evaluated.cancelled);
+
+    // Retry failing once then passing on attempt 2 sets flaky=true and records attempts.
+    let (workspace, mut project) = generic_project("verify-retry-flaky");
+    let marker = workspace.root.join("retry-once.flag");
+    let step_id = project.config.steps[0].id.clone();
+    project.config.steps[0].program = "sh".into();
+    project.config.steps[0].args = vec![
+        "-c".into(),
+        format!(
+            "if [ -f '{}' ]; then echo 'passed: 3'; exit 0; else touch '{}'; exit 1; fi",
+            marker.display(),
+            marker.display()
+        ),
+    ];
+    project.config.steps[0].parser = Some("exact3".into());
+    project.config.parsers.insert(
+        "exact3".into(),
+        ParserConfig::Regex {
+            patterns: vec![r"passed:\s*([0-9]+)".into()],
+            capture: 1,
+            minimum: 3,
+        },
+    );
+    project.config.execution.retries.insert(
+        step_id.clone(),
+        serde_json::from_value(serde_json::json!({
+            "max_attempts": 2,
+            "backoff_ms": 0,
+            "retryable": [crate::failure::RetryClass::Exit],
+        }))
+        .unwrap(),
+    );
+    project.config.steps[0].profiles.insert("full".into());
+    project.config.steps.truncate(1);
+
+    let report = run(&project, ScopeResult::all(&project), "full", false)
+        .expect("retry flaky step should pass on attempt 2");
+    assert!(report.passed);
+    let step = report
+        .steps
+        .iter()
+        .find(|s| s.step_id.as_deref() == Some(step_id.as_str()))
+        .expect("configured step present");
+    assert!(step.passed && step.flaky);
+    assert_eq!(step.attempts.len(), 2);
+    assert_eq!(
+        step.parser
+            .as_ref()
+            .map(|p| (p.observed, p.minimum, p.complete)),
+        Some((3, 3, true))
+    );
+}
+
+#[test]
+fn mixed_fail_and_cancel_preserves_step_cancellation_without_outer_flags() {
+    let make_step = |id: &str, passed: bool, cancelled: bool| crate::process::TaskResult {
+        step_id: Some(id.into()),
+        invocation_id: Some("inv-mixed".into()),
+        attempt: Some(1),
+        started_at: None,
+        finished_at: None,
+        label: id.into(),
+        passed,
+        timed_out: false,
+        cancelled,
+        duration_ms: 1,
+        log: String::new(),
+        detail: None,
+        failure_code: None,
+        attempts: Vec::new(),
+        flaky: false,
+        retry_class: None,
+        parser: None,
+        waived: false,
+        waiver: None,
+        runner: None,
+        cache: None,
+    };
+
+    let failed_step = make_step("step.fail", false, false);
+    let cancelled_step = make_step("step.cancel", false, true);
+    // Both outer cancellation flags (scheduler_cancelled and global_cancelled) are false so
+    // cancellation MUST be preserved purely from step.cancelled in either step order.
+    for pair in [
+        vec![failed_step.clone(), cancelled_step.clone()],
+        vec![cancelled_step.clone(), failed_step.clone()],
+    ] {
+        let mixed = freeze_verdict_facts(2, &pair, &[], false, false, false, false, None);
+        assert!(mixed.any_cancelled && !mixed.all_required_satisfied);
+        assert_eq!(
+            gate_verdict_label(&gatehouse_verified_kernels::verdict::decide_gate_verdict(
+                true,
+                mixed.all_required_satisfied,
+                mixed.any_waived,
+                mixed.any_cancelled
+            )),
+            "CANCELLED"
+        );
+        assert_eq!(
+            gate_verdict_label(&gatehouse_verified_kernels::verdict::decide_gate_verdict(
+                false,
+                mixed.all_required_satisfied,
+                mixed.any_waived,
+                mixed.any_cancelled
+            )),
+            "FAIL"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn production_verify_run_reads_late_global_cancellation_after_passing_steps() {
+    crate::process::install_signal_handlers();
+    let (_dir, project) = crate::config::quality::collectors::tests::late_cancel_workflow_project();
+    let err = run(&project, ScopeResult::all(&project), "full", false)
+        .expect_err("late global cancellation after passing steps must return Cancelled");
+    assert!(
+        matches!(err, VerifyError::Cancelled),
+        "expected VerifyError::Cancelled, got: {err:?}"
+    );
+
+    let invocations_dir = project.reports.join("invocations");
+    let inv_root = fs::read_dir(&invocations_dir)
+        .expect("list invocations")
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .find(|path| path.is_dir())
+        .expect("published invocation directory");
+    verify_manifest_at(&inv_root).expect("late cancel invocation manifest must verify");
+
+    let json: serde_json::Value =
+        serde_json::from_slice(&fs::read(inv_root.join("test_result.json")).unwrap()).unwrap();
+    assert_eq!(json["status"], "CANCELLED");
+    assert_eq!(json["passed"], false);
+    assert_eq!(json["evidence_complete"], true);
+    let steps = json["steps"].as_array().unwrap();
+    assert!(!steps.is_empty());
+    assert!(
+        steps.iter().all(|step| step["status"] == "PASS"),
+        "all execution steps passed before late cancellation: {json}"
+    );
+    let md = fs::read_to_string(inv_root.join("test_result.md")).unwrap();
+    assert!(md.contains("TEST_SUMMARY: CANCELLED"), "{md}");
+    assert!(md.contains("- PASS: Configured execution check"), "{md}");
+}
+
+#[cfg(unix)]
+#[test]
+fn regex_parse_failure_redacts_captured_value_across_detail_reports_and_terminal() {
+    let (workspace, mut project) = generic_project("verify-parser-no-secret-leak");
+    let templates = workspace.root.join("templates");
+    fs::create_dir_all(&templates).unwrap();
+    fs::write(
+        templates.join("verification.html"),
+        include_str!("../../templates/verification.html"),
+    )
+    .unwrap();
+    project.config.report_templates.root = Some("templates".into());
+    project.config.report_templates.template = Some("templates/verification.html".into());
+    project.config.report_templates.junit = Some("junit.xml".into());
+
+    let step_id = project.config.steps[0].id.clone();
+    project.config.steps[0].program = "sh".into();
+    project.config.steps[0].args = vec![
+        "-c".into(),
+        "printf 'password=fixture-marker\\n'; exit 0".into(),
+    ];
+    project.config.steps[0].profiles.insert("full".into());
+    project.config.steps[0].parser = Some("secret-capture".into());
+    project.config.steps.truncate(1);
+    project.config.parsers.insert(
+        "secret-capture".into(),
+        ParserConfig::Regex {
+            patterns: vec![r"password=(\S+)".into()],
+            capture: 1,
+            minimum: 1,
+        },
+    );
+
+    let report = run(&project, ScopeResult::all(&project), "full", false)
+        .expect("parse failure publishes failed report");
+    assert!(!report.passed);
+    let step = report
+        .steps
+        .iter()
+        .find(|candidate| candidate.step_id.as_deref() == Some(step_id.as_str()))
+        .expect("configured step");
+    assert!(!step.passed);
+    assert_eq!(step.failure_code, Some(FailureCode::ResultParseFailure));
+    assert_eq!(
+        step.parser.as_ref().map(|parser| parser.complete),
+        Some(false)
+    );
+    let detail = step.detail.as_deref().unwrap_or("");
+    assert!(detail.contains("capture group 1"), "{detail}");
+    assert!(!detail.contains("fixture-marker"), "{detail}");
+
+    let terminal_msg = super::terminal::step_message(step).expect("terminal message");
+    assert!(
+        terminal_msg.contains("RESULT_PARSE_FAILURE"),
+        "{terminal_msg}"
+    );
+    assert!(!terminal_msg.contains("fixture-marker"), "{terminal_msg}");
+
+    let inv_root = PathBuf::from(&report.report_directory);
+    verify_manifest_at(&inv_root).expect("failed parse invocation manifest must verify");
+    for file in [
+        "test_result.json",
+        "test_result.md",
+        "test_result.html",
+        "junit.xml",
+    ] {
+        let content = fs::read_to_string(inv_root.join(file)).unwrap();
+        assert!(
+            !content.contains("fixture-marker"),
+            "{file} leaked captured value: {content}"
+        );
+    }
+}
