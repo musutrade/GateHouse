@@ -178,12 +178,16 @@ fn five_tools_are_strictly_readonly_with_zero_writes_zero_subprocesses_and_in_me
     let sentinel_markers = scratch.path().join("markers");
     create_sentinel_bin(&sentinel_bin, &sentinel_markers);
 
-    // Prepare a signed v1 locked plugin with flow + recipe + pack so we prove
-    // locked-plugin verification runs strictly in memory with a read-only TMPDIR!
+    // Prepare a signed v1 locked plugin with REAL flow + recipe + pack so we prove
+    // locked-plugin verification (including recipe/pack validation) runs strictly in memory
+    // under a 0o555 read-only TMPDIR!
+    let compat = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/preset-compat");
     let store = scratch.path().join("store");
     let key = SigningKey::from_bytes(&[41; 32]);
-    let flow_bytes = include_bytes!("../presets/generic.flow.toml");
-    let catalog_bytes = br#"{"schema":"harness-preset-catalog/v1","presets":{"locked-p":{"description":"Locked","flow":"flow.toml"}},"packs":{}}"#;
+    let flow_bytes = fs::read(compat.join("rust-api.flow.toml")).unwrap();
+    let recipe_bytes = fs::read(compat.join("rust-api.packs.json")).unwrap();
+    let pack_bytes = fs::read(compat.join("packs/rust.json")).unwrap();
+    let catalog_bytes = br#"{"schema":"harness-preset-catalog/v1","presets":{"locked-p":{"description":"Locked","flow":"rust-api.flow.toml","recipe":"rust-api.packs.json"}},"packs":{"rust":"packs/rust.json"}}"#;
     let hash = |b: &[u8]| format!("{:x}", Sha256::digest(b));
     let manifest = json!({
         "schema": "harness-plugin/v1",
@@ -197,7 +201,9 @@ fn five_tools_are_strictly_readonly_with_zero_writes_zero_subprocesses_and_in_me
         "programs": ["git"],
         "dependencies": {},
         "files": {
-            "presets/flow.toml": hash(flow_bytes),
+            "presets/rust-api.flow.toml": hash(&flow_bytes),
+            "presets/rust-api.packs.json": hash(&recipe_bytes),
+            "presets/packs/rust.json": hash(&pack_bytes),
             "presets/catalog.json": hash(catalog_bytes),
         }
     });
@@ -209,8 +215,10 @@ fn five_tools_are_strictly_readonly_with_zero_writes_zero_subprocesses_and_in_me
     .concat();
     let sig = key.sign(&payload);
     let pkg = store.join("locked-eco/1.0.0");
-    fs::create_dir_all(pkg.join("presets")).unwrap();
-    fs::write(pkg.join("presets/flow.toml"), flow_bytes).unwrap();
+    fs::create_dir_all(pkg.join("presets/packs")).unwrap();
+    fs::write(pkg.join("presets/rust-api.flow.toml"), &flow_bytes).unwrap();
+    fs::write(pkg.join("presets/rust-api.packs.json"), &recipe_bytes).unwrap();
+    fs::write(pkg.join("presets/packs/rust.json"), &pack_bytes).unwrap();
     fs::write(pkg.join("presets/catalog.json"), catalog_bytes).unwrap();
     fs::write(pkg.join("plugin.json"), &manifest_bytes).unwrap();
     fs::write(
@@ -347,6 +355,76 @@ fn five_tools_are_strictly_readonly_with_zero_writes_zero_subprocesses_and_in_me
     assert!(!project.path().join(".harness-gate/reports").exists());
     assert!(!sentinel_markers.join("git.called").exists());
     assert!(!sentinel_markers.join("sentinel-cmd.called").exists());
+
+    // C2 negative checks under the same 0o555 TMPDIR + sentinels:
+    // (a) Tamper with signed recipe file -> HGPLUGIN-DIGEST
+    fs::set_permissions(&ro_tmp, fs::Permissions::from_mode(0o555)).unwrap();
+    fs::write(pkg.join("presets/rust-api.packs.json"), b"tampered-recipe").unwrap();
+    let (bad_digest_frames, bad_digest_raw, _) = send_mcp(
+        project.path(),
+        &[
+            "--plugin-store",
+            store_s,
+            "--plugin-trusted-key",
+            key_s,
+            "--replay-state-dir",
+            ledger_s,
+        ],
+        &[("PATH", &sentinel_bin), ("TMPDIR", &ro_tmp)],
+        &[
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"config_check","arguments":{}}}).to_string(),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"verify_plan","arguments":{"mode":"all"}}}).to_string(),
+        ],
+    );
+    assert_eq!(bad_digest_frames[0]["result"]["isError"], true);
+    assert!(bad_digest_raw[0].contains("HGPLUGIN-DIGEST"));
+    assert_eq!(bad_digest_frames[1]["result"]["isError"], true);
+    assert!(bad_digest_raw[1].contains("HGPLUGIN-DIGEST"));
+
+    // (b) Re-sign manifest omitting referenced pack file -> HGPLUGIN-CATALOG
+    fs::write(pkg.join("presets/rust-api.packs.json"), &recipe_bytes).unwrap();
+    let mut incomplete_manifest = manifest.clone();
+    incomplete_manifest["files"]
+        .as_object_mut()
+        .unwrap()
+        .remove("presets/packs/rust.json");
+    let inc_bytes = serde_json::to_vec(&incomplete_manifest).unwrap();
+    let inc_sig = key.sign(&[b"harness-gate/plugin-manifest/v1\0".as_slice(), &inc_bytes].concat());
+    fs::write(pkg.join("plugin.json"), &inc_bytes).unwrap();
+    fs::write(
+        pkg.join("plugin.sig"),
+        serde_json::to_vec(&json!({"key_id":"op","signature":BASE64.encode(inc_sig.to_bytes())}))
+            .unwrap(),
+    )
+    .unwrap();
+    let mut inc_lock = lock.clone();
+    inc_lock["plugins"][0]["manifest_sha256"] = json!(hash(&inc_bytes));
+    fs::write(
+        project.path().join(".harness-gate/plugins.lock.json"),
+        serde_json::to_vec(&inc_lock).unwrap(),
+    )
+    .unwrap();
+    let (bad_cat_frames, bad_cat_raw, _) = send_mcp(
+        project.path(),
+        &[
+            "--plugin-store",
+            store_s,
+            "--plugin-trusted-key",
+            key_s,
+            "--replay-state-dir",
+            ledger_s,
+        ],
+        &[("PATH", &sentinel_bin), ("TMPDIR", &ro_tmp)],
+        &[
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"config_check","arguments":{}}}).to_string(),
+        ],
+    );
+    fs::set_permissions(&ro_tmp, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(bad_cat_frames[0]["result"]["isError"], true);
+    assert!(bad_cat_raw[0].contains("HGPLUGIN-CATALOG"));
+    assert_eq!(snapshot_tree(&ledger_dir), before_ledger);
+    assert!(!sentinel_markers.join("git.called").exists());
+    assert!(!sentinel_markers.join("sentinel-cmd.called").exists());
 }
 
 #[test]
@@ -474,4 +552,65 @@ fn explain_works_without_initialized_project_and_invalid_config_suggest_works() 
         .path()
         .join(".harness-gate/.flow.toml.repair.lock")
         .exists());
+}
+
+#[test]
+fn explicit_null_optional_fields_are_rejected_and_token_like_identifiers_are_redacted_b1_b2() {
+    // B1: Explicit null on optional fields must return -32602 BEFORE project loading
+    // (proven on an empty uninitialized directory), while omitted fields work normally.
+    let empty = TempDir::new().unwrap();
+    let null_requests = vec![
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"scope_readonly","arguments":{"mode":null}}}).to_string(),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"scope_readonly","arguments":{"components":null}}}).to_string(),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"scope_readonly","arguments":{"files":null}}}).to_string(),
+        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"verify_plan","arguments":{"files":null,"profile":null}}}).to_string(),
+        json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"verify_plan","arguments":{"mode":null}}}).to_string(),
+        json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"verify_plan","arguments":{"components":null}}}).to_string(),
+        json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"explain","arguments":{"code":"QUALITY_BLOCKED","list":null}}}).to_string(),
+        json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"explain","arguments":{"code":null,"list":true}}}).to_string(),
+        json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"explain","arguments":{"search":null,"list":true}}}).to_string(),
+        json!({"jsonrpc":"2.0","id":10,"method":"ping"}).to_string(),
+    ];
+    let (frames, _, _) = send_mcp(empty.path(), &[], &[], &null_requests);
+    assert_eq!(frames.len(), 10);
+    for (idx, frame) in frames.iter().enumerate().take(9) {
+        assert_eq!(
+            frame["error"]["code"],
+            -32602,
+            "request {} must reject explicit null with -32602: {}",
+            idx + 1,
+            frame
+        );
+    }
+    assert_eq!(frames[9]["id"], 10);
+    assert_eq!(frames[9]["result"], json!({}));
+
+    // B2: Synthetic legal profile ID matching bare-token regex ("sk-" + 24 lowercase 'a')
+    // must be redacted in BOTH text and structuredContent of config_check and verify_plan.
+    let project = init_mcp_project();
+    let synthetic_profile = format!("sk-{}", "a".repeat(24));
+    let flow_path = project.path().join(".harness-gate/flow.toml");
+    let updated = fs::read_to_string(&flow_path).unwrap().replace(
+        "profiles = [\"full\", \"hook\"]",
+        &format!("profiles = [\"full\", \"hook\", \"{synthetic_profile}\"]"),
+    );
+    fs::write(&flow_path, updated).unwrap();
+    let (frames, raw_lines, _) = send_mcp(
+        project.path(),
+        &[],
+        &[],
+        &[
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"config_check","arguments":{}}}).to_string(),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"verify_plan","arguments":{}}}).to_string(),
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"scope_readonly","arguments":{}}}).to_string(),
+        ],
+    );
+    assert_eq!(frames[0]["result"]["isError"], false);
+    assert!(!raw_lines[0].contains(&synthetic_profile));
+    assert!(raw_lines[0].contains("[REDACTED]"));
+    assert_eq!(frames[1]["result"]["isError"], false);
+    assert!(!raw_lines[1].contains(&synthetic_profile));
+    // Omitted fields in scope_readonly still default to mode="all"
+    assert_eq!(frames[2]["result"]["isError"], false);
+    assert_eq!(frames[2]["result"]["structuredContent"]["mode"], "all");
 }

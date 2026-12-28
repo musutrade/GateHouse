@@ -139,6 +139,17 @@ mod terminal {
         name: Option<&str>,
         catalog: Option<&std::path::Path>,
     ) -> bool {
+        run_catalog_options(root, answer, force, name, catalog, false)
+    }
+
+    fn run_catalog_options(
+        root: &std::path::Path,
+        answer: &[u8],
+        force: bool,
+        name: Option<&str>,
+        catalog: Option<&std::path::Path>,
+        execution_only: bool,
+    ) -> bool {
         let (mut master, slave) = terminals();
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_harness-gate"));
         cmd.arg("--project-root")
@@ -149,6 +160,9 @@ mod terminal {
         }
         if let Some(catalog) = catalog {
             cmd.arg("--presets-dir").arg(catalog);
+        }
+        if execution_only {
+            cmd.arg("--execution-only");
         }
         if force {
             cmd.arg("--force");
@@ -313,6 +327,42 @@ mod terminal {
             Some(catalog.path())
         ));
         assert!(!project.path().join(".harness-gate").exists());
+    }
+
+    #[test]
+    fn interactive_execution_only_confirm_and_cancel_omits_quality_files_c1() {
+        let compat =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/preset-compat");
+        let cancelled = tempfile::tempdir().unwrap();
+        assert!(!run_catalog_options(
+            cancelled.path(),
+            b"2\n\nn\n",
+            false,
+            None,
+            Some(&compat),
+            true,
+        ));
+        assert!(!cancelled.path().join(".harness-gate").exists());
+
+        let confirmed = tempfile::tempdir().unwrap();
+        assert!(run_catalog_options(
+            confirmed.path(),
+            b"2\n\ny\n",
+            false,
+            None,
+            Some(&compat),
+            true,
+        ));
+        assert!(confirmed.path().join(".harness-gate/flow.toml").is_file());
+        assert!(confirmed.path().join(".harness-gate/audit.toml").is_file());
+        assert!(confirmed
+            .path()
+            .join(".harness-gate/secrets.toml")
+            .is_file());
+        assert!(confirmed.path().join(".harness-gate/.gitignore").is_file());
+        assert!(!confirmed.path().join(".harness-gate/quality.toml").exists());
+        assert!(!confirmed.path().join(".harness-gate/QUALITY.md").exists());
+        assert!(!confirmed.path().join(".harness-gate/packs").exists());
     }
 }
 
@@ -585,4 +635,167 @@ fn execution_only_init_omits_quality_protects_existing_quality_and_runs_flow_onl
         .output()
         .unwrap();
     assert!(!nogit_verify.status.success());
+
+    // 7. B4: Plain `init --preset generic --force` on a quality-configured project preserves
+    //    quality.toml and must NOT misreport it as flow-only / no quality result.
+    let plain_generic = Command::new(binary)
+        .arg("--project-root")
+        .arg(quality_project.path())
+        .args(["init", "--preset", "generic", "--force"])
+        .output()
+        .unwrap();
+    assert!(
+        plain_generic.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&plain_generic.stderr)
+    );
+    let plain_stdout = String::from_utf8(plain_generic.stdout).unwrap();
+    assert!(plain_stdout.contains("Existing .harness-gate/quality.toml was preserved"));
+    assert!(!plain_stdout.contains("Flow-only mode"));
+    assert!(!plain_stdout.contains("no quality result"));
+    assert_eq!(
+        std::fs::read(quality_project.path().join(".harness-gate/quality.toml")).unwrap(),
+        orig_quality
+    );
+
+    // 8. C1: End-to-end runnable external preset WITH recipe + pack under --execution-only:
+    //    config check -> verify --plan --all --json -> actual verify --all --json (#204 summary + 2 builtin gates).
+    let runnable_catalog = tempfile::tempdir().unwrap();
+    let runnable_flow = r#"
+version = 2
+[project]
+name = "app-exec"
+default_profile = "full"
+hook_profile = "hook"
+[paths]
+reports = ".harness-gate/reports"
+audit_config = ".harness-gate/audit.toml"
+secrets_config = ".harness-gate/secrets.toml"
+[scope]
+unmatched = "all"
+rules = [{ patterns = ["**"], components = ["app"] }]
+[[steps]]
+id = "app.check"
+label = "app check"
+component = "app"
+profiles = ["full", "hook", "ci"]
+program = "git"
+args = ["diff", "--check"]
+cwd = "{root}"
+log = "app_check.log"
+timeout_secs = 30
+"#;
+    std::fs::create_dir_all(runnable_catalog.path().join("packs")).unwrap();
+    std::fs::write(runnable_catalog.path().join("app.flow.toml"), runnable_flow).unwrap();
+    std::fs::copy(
+        catalog.join("rust-api.packs.json"),
+        runnable_catalog.path().join("app.packs.json"),
+    )
+    .unwrap();
+    std::fs::copy(
+        catalog.join("packs/rust.json"),
+        runnable_catalog.path().join("packs/rust.json"),
+    )
+    .unwrap();
+    std::fs::write(
+        runnable_catalog.path().join("catalog.json"),
+        r#"{"schema":"harness-preset-catalog/v1","presets":{"runnable-recipe":{"description":"Runnable with recipe","flow":"app.flow.toml","recipe":"app.packs.json"}},"packs":{"rust":"packs/rust.json"}}"#,
+    )
+    .unwrap();
+    let e2e_repo = tempfile::tempdir().unwrap();
+    let init_e2e = Command::new(binary)
+        .arg("--project-root")
+        .arg(e2e_repo.path())
+        .args([
+            "init",
+            "--preset",
+            "runnable-recipe",
+            "--execution-only",
+            "--presets-dir",
+        ])
+        .arg(runnable_catalog.path())
+        .output()
+        .unwrap();
+    assert!(
+        init_e2e.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&init_e2e.stderr)
+    );
+    assert!(!e2e_repo.path().join(".harness-gate/quality.toml").exists());
+    for git_args in [
+        &["init", "--quiet"][..],
+        &["config", "user.name", "E2E Test"],
+        &["config", "user.email", "e2e@example.invalid"],
+        &["config", "commit.gpgsign", "false"],
+        &["add", "."],
+        &["commit", "--quiet", "-m", "e2e"],
+    ] {
+        assert!(Command::new("git")
+            .args(git_args)
+            .current_dir(e2e_repo.path())
+            .output()
+            .unwrap()
+            .status
+            .success());
+    }
+    assert!(Command::new(binary)
+        .arg("--project-root")
+        .arg(e2e_repo.path())
+        .args(["config", "check"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(Command::new(binary)
+        .arg("--project-root")
+        .arg(e2e_repo.path())
+        .args(["verify", "--plan", "--all", "--json"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let e2e_verify = Command::new(binary)
+        .arg("--project-root")
+        .arg(e2e_repo.path())
+        .args(["verify", "--all", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        e2e_verify.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&e2e_verify.stderr)
+    );
+    let e2e_summary: serde_json::Value = serde_json::from_slice(&e2e_verify.stdout).unwrap();
+    assert_eq!(e2e_summary["schema"], "verification-result-summary/v1");
+    assert_eq!(e2e_summary["passed"], true);
+    assert_eq!(e2e_summary["quality"]["enabled"], false);
+    assert_eq!(e2e_summary["quality"]["status"], "not_configured");
+    assert_eq!(
+        e2e_summary["quality"]["full_quality_status"],
+        "not_configured"
+    );
+    let e2e_machine: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(
+            e2e_repo
+                .path()
+                .join(".harness-gate/reports/test_result.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(e2e_machine.get("quality").is_none());
+    let step_ids: Vec<&str> = e2e_machine["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["step_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        step_ids,
+        vec![
+            "builtin.secret-scan",
+            "builtin.architecture-audit",
+            "app.check"
+        ]
+    );
 }

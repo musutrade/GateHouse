@@ -446,3 +446,139 @@ fn zero_pollution_of_reports_cache_baseline_nonce_and_hook_keeps_staged_snapshot
     assert_eq!(summary["input_mode"], "staged");
     assert_eq!(summary["passed"], true);
 }
+
+#[test]
+fn staged_rewritten_rename_preserves_both_sides_in_either_direction_a1() {
+    let dir = fixture("fail");
+    // Delete ui/app.ts and stage a completely rewritten api/moved.ts so Git -M reports D + A (no R).
+    fs::remove_file(dir.path().join("ui/app.ts")).unwrap();
+    fs::write(
+        dir.path().join("api/moved.ts"),
+        "export const completelyDifferent = [10, 20, 30, 40, 50];\n",
+    )
+    .unwrap();
+    git(dir.path(), &["add", "-A"]);
+    let status = Command::new("git")
+        .args(["diff", "--cached", "--name-status", "-M"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    let status_text = String::from_utf8_lossy(&status.stdout);
+    assert!(
+        status_text.contains("D\tui/app.ts") && status_text.contains("A\tapi/moved.ts"),
+        "expected D+A without rename fold, got:\n{status_text}"
+    );
+    assert!(!status_text.contains("\nR") && !status_text.starts_with('R'));
+
+    // Forward direction: caller passes ONLY new path api/moved.ts -> must include BOTH ui and api (+ steps)!
+    let fwd = gate(
+        dir.path(),
+        &["diagnose", "--file", "api/moved.ts", "--json"],
+    );
+    assert!(fwd.status.success());
+    let fwd_val = parse_valid_diagnostic(&fwd);
+    assert_eq!(fwd_val["status"], "expanded");
+    assert_eq!(fwd_val["affected_components"], json!(["api", "ui"]));
+    let fwd_steps: Vec<&str> = fwd_val["selected_steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert!(
+        fwd_steps.contains(&"ui.check"),
+        "missing ui.check: {fwd_steps:?}"
+    );
+    assert!(
+        fwd_steps.contains(&"api.check"),
+        "missing api.check: {fwd_steps:?}"
+    );
+    assert!(fwd_steps.contains(&"support.setup"));
+
+    // Reverse direction: caller passes ONLY deleted old path ui/app.ts -> must include BOTH ui and api (+ steps)!
+    let rev = gate(dir.path(), &["diagnose", "--file", "ui/app.ts", "--json"]);
+    assert!(rev.status.success());
+    let rev_val = parse_valid_diagnostic(&rev);
+    assert_eq!(rev_val["status"], "expanded");
+    assert_eq!(rev_val["affected_components"], json!(["api", "ui"]));
+    let rev_steps: Vec<&str> = rev_val["selected_steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert!(
+        rev_steps.contains(&"ui.check"),
+        "missing ui.check: {rev_steps:?}"
+    );
+    assert!(
+        rev_steps.contains(&"api.check"),
+        "missing api.check: {rev_steps:?}"
+    );
+    assert!(rev_steps.contains(&"support.setup"));
+}
+
+#[test]
+fn custom_audit_and_secrets_rule_paths_expand_for_staged_and_unstaged_edits_b3() {
+    for (rule_rel, stage_change) in [
+        ("rules/audit.toml", false),
+        ("rules/audit.toml", true),
+        ("rules/secrets.toml", false),
+        ("rules/secrets.toml", true),
+    ] {
+        let dir = fixture("all");
+        fs::create_dir_all(dir.path().join("rules")).unwrap();
+        fs::copy(
+            dir.path().join(".harness-gate/audit.toml"),
+            dir.path().join("rules/audit.toml"),
+        )
+        .unwrap();
+        fs::copy(
+            dir.path().join(".harness-gate/secrets.toml"),
+            dir.path().join("rules/secrets.toml"),
+        )
+        .unwrap();
+        let flow_path = dir.path().join(".harness-gate/flow.toml");
+        let flow = fs::read_to_string(&flow_path)
+            .unwrap()
+            .replace(
+                "audit_config = \".harness-gate/audit.toml\"",
+                "audit_config = \"rules/audit.toml\"",
+            )
+            .replace(
+                "secrets_config = \".harness-gate/secrets.toml\"",
+                "secrets_config = \"rules/secrets.toml\"",
+            );
+        fs::write(&flow_path, flow).unwrap();
+        git(dir.path(), &["add", "-A"]);
+        git(dir.path(), &["commit", "--quiet", "-m", "custom rules"]);
+
+        let target = dir.path().join(rule_rel);
+        let original = fs::read_to_string(&target).unwrap();
+        fs::write(&target, format!("{original}\n# rule tweak\n")).unwrap();
+        if stage_change {
+            git(dir.path(), &["add", rule_rel]);
+        }
+
+        let out = gate(dir.path(), &["diagnose", "--file", "ui/app.ts", "--json"]);
+        assert!(out.status.success(), "{rule_rel} staged={stage_change}");
+        let val = parse_valid_diagnostic(&out);
+        assert_eq!(
+            val["status"], "expanded",
+            "{rule_rel} staged={stage_change}"
+        );
+        assert_eq!(
+            val["affected_components"],
+            json!(["api", "core", "support", "ui"]),
+            "{rule_rel} staged={stage_change}"
+        );
+        assert!(
+            val["reasons"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["code"] == "CONTROL_OR_LOCK_CHANGED"),
+            "{rule_rel} staged={stage_change}: {val}"
+        );
+    }
+}

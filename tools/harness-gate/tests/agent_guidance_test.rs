@@ -267,3 +267,106 @@ fn rejects_hand_edits_marker_anomalies_symlinks_locks_and_concurrent_modificatio
         "concurrently created file"
     );
 }
+
+#[test]
+fn defers_lock_until_confirmation_and_idempotent_rerun_works_in_readonly_root_a2() {
+    let dir = fixture_project();
+    let lock_path = dir.path().join(".AGENTS.md.guidance.lock");
+
+    // 1. While waiting for interactive confirmation, NO lockfile exists on disk; cancelling writes nothing.
+    let (mut master, slave) = open_pty();
+    let mut child = ChildGuard(
+        Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+            .arg("--project-root")
+            .arg(dir.path())
+            .args(["agent-guidance", "--target", "AGENTS.md"])
+            .stdin(slave.try_clone().unwrap())
+            .stderr(slave)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut buf_all = Vec::new();
+    let mut answered = false;
+    loop {
+        assert!(Instant::now() < deadline);
+        let mut buf = [0u8; 4096];
+        if let Ok(n) = master.read(&mut buf) {
+            buf_all.extend_from_slice(&buf[..n]);
+        }
+        if !answered && String::from_utf8_lossy(&buf_all).contains("Apply managed guidance update")
+        {
+            assert!(
+                !lock_path.exists(),
+                "cooperative lock must NOT be created before confirmation"
+            );
+            master.write_all(b"n\n").unwrap();
+            answered = true;
+        }
+        if let Some(status) = child.0.try_wait().unwrap() {
+            assert!(!status.success());
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!lock_path.exists());
+    assert!(!dir.path().join("AGENTS.md").exists());
+
+    // 2. Write AGENTS.md once, then chmod root to 0o555 (read-only directory!) and re-run:
+    //    idempotent path must succeed with ZERO file/lock create or delete events!
+    let (ok, _, _) = run_interactive(dir.path(), "AGENTS.md", b"y\n");
+    assert!(ok);
+    let agents = dir.path().join("AGENTS.md");
+    let mtime_before = fs::metadata(&agents).unwrap().modified().unwrap();
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+    let (ok_ro, stdout_ro, stderr_ro) = run_interactive(dir.path(), "AGENTS.md", b"n\n");
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(
+        ok_ro,
+        "idempotent rerun failed in read-only dir: {stderr_ro}"
+    );
+    assert!(stdout_ro.contains("already up to date"));
+    assert_eq!(
+        fs::metadata(&agents).unwrap().modified().unwrap(),
+        mtime_before
+    );
+    assert!(!lock_path.exists());
+}
+
+#[test]
+fn candidate_output_byte_limit_allows_exact_1mib_and_rejects_oversized_a3() {
+    const LIMIT: usize = 1024 * 1024;
+    let dir = fixture_project();
+    // Discover exact generated block byte length from a fresh creation.
+    let (ok, _, _) = run_interactive(dir.path(), "AGENTS.md", b"y\n");
+    assert!(ok);
+    let block_len = fs::read(dir.path().join("AGENTS.md")).unwrap().len();
+    fs::remove_file(dir.path().join("AGENTS.md")).unwrap();
+
+    // 1. Custom prefix + "\n\n" + block == exactly 1 MiB -> succeeds and re-reads cleanly!
+    let exact_prefix = format!("{}\n\n", "a".repeat(LIMIT - block_len - 2));
+    let agents = dir.path().join("AGENTS.md");
+    fs::write(&agents, &exact_prefix).unwrap();
+    let (ok_exact, _, stderr_exact) = run_interactive(dir.path(), "AGENTS.md", b"y\n");
+    assert!(
+        ok_exact,
+        "exact 1 MiB candidate should succeed: {stderr_exact}"
+    );
+    assert_eq!(fs::read(&agents).unwrap().len(), LIMIT);
+    let (ok_reread, stdout_reread, stderr_reread) =
+        run_interactive(dir.path(), "AGENTS.md", b"n\n");
+    assert!(
+        ok_reread,
+        "exact 1 MiB file must be re-readable: {stderr_reread}"
+    );
+    assert!(stdout_reread.contains("already up to date"));
+
+    // 2. Custom prefix + "\n\n" + block == 1 MiB + 1 -> rejected before writing, original preserved!
+    let over_prefix = format!("{}\n\n", "b".repeat(LIMIT - block_len - 1));
+    fs::write(&agents, &over_prefix).unwrap();
+    let (ok_over, _, stderr_over) = run_interactive(dir.path(), "AGENTS.md", b"y\n");
+    assert!(!ok_over, "1 MiB + 1 candidate must be rejected");
+    assert!(stderr_over.contains("1048576"), "stderr={stderr_over}");
+    assert_eq!(fs::read_to_string(&agents).unwrap(), over_prefix);
+}

@@ -269,8 +269,16 @@ fn validate_requested_files(
 struct ReadonlyGitContext {
     all_changed: BTreeSet<String>,
     deleted: BTreeSet<String>,
-    untracked: BTreeSet<String>,
+    added_or_untracked: BTreeSet<String>,
     rename_pairs: Vec<(String, String)>,
+}
+
+fn collect_git_scope_paths<const N: usize>(
+    root: &Path,
+    args: [&str; N],
+    label: &str,
+) -> std::result::Result<Vec<String>, String> {
+    git::scope_paths(root, args, true).map_err(|e| format!("read {label} failed: {e:#}"))
 }
 
 fn collect_readonly_git_context(root: &Path) -> std::result::Result<ReadonlyGitContext, String> {
@@ -279,7 +287,7 @@ fn collect_readonly_git_context(root: &Path) -> std::result::Result<ReadonlyGitC
     if !check.status.success() || check.stdout != b"true\n" {
         return Err("project root is not a Git worktree; cannot verify renames, deletions, or rule/lock changes".into());
     }
-    let unstaged = git::scope_paths(
+    let unstaged = collect_git_scope_paths(
         root,
         [
             "diff",
@@ -289,10 +297,9 @@ fn collect_readonly_git_context(root: &Path) -> std::result::Result<ReadonlyGitC
             "--name-only",
             "-z",
         ],
-        true,
-    )
-    .map_err(|e| format!("read unstaged diff failed: {e:#}"))?;
-    let staged = git::scope_paths(
+        "unstaged diff",
+    )?;
+    let staged = collect_git_scope_paths(
         root,
         [
             "diff",
@@ -303,17 +310,14 @@ fn collect_readonly_git_context(root: &Path) -> std::result::Result<ReadonlyGitC
             "--name-only",
             "-z",
         ],
-        true,
-    )
-    .map_err(|e| format!("read staged diff failed: {e:#}"))?;
-    let untracked_vec = git::scope_paths(
+        "staged diff",
+    )?;
+    let untracked = collect_git_scope_paths(
         root,
         ["ls-files", "--others", "--exclude-standard", "-z"],
-        true,
-    )
-    .map_err(|e| format!("read untracked files failed: {e:#}"))?;
-
-    let deleted_unstaged = git::scope_paths(
+        "untracked files",
+    )?;
+    let deleted_unstaged = collect_git_scope_paths(
         root,
         [
             "diff",
@@ -324,10 +328,9 @@ fn collect_readonly_git_context(root: &Path) -> std::result::Result<ReadonlyGitC
             "--name-only",
             "-z",
         ],
-        true,
-    )
-    .map_err(|e| format!("read unstaged deletions failed: {e:#}"))?;
-    let deleted_staged = git::scope_paths(
+        "unstaged deletions",
+    )?;
+    let deleted_staged = collect_git_scope_paths(
         root,
         [
             "diff",
@@ -339,9 +342,35 @@ fn collect_readonly_git_context(root: &Path) -> std::result::Result<ReadonlyGitC
             "--name-only",
             "-z",
         ],
-        true,
-    )
-    .map_err(|e| format!("read staged deletions failed: {e:#}"))?;
+        "staged deletions",
+    )?;
+    let added_staged = collect_git_scope_paths(
+        root,
+        [
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--cached",
+            "--no-renames",
+            "--diff-filter=A",
+            "--name-only",
+            "-z",
+        ],
+        "staged additions",
+    )?;
+    let added_unstaged = collect_git_scope_paths(
+        root,
+        [
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--diff-filter=A",
+            "--name-only",
+            "-z",
+        ],
+        "unstaged additions",
+    )?;
 
     let mut rename_pairs = parse_rename_pairs(
         root,
@@ -370,17 +399,21 @@ fn collect_readonly_git_context(root: &Path) -> std::result::Result<ReadonlyGitC
     let mut all_changed = BTreeSet::new();
     all_changed.extend(unstaged);
     all_changed.extend(staged);
-    let untracked: BTreeSet<String> = untracked_vec.into_iter().collect();
     all_changed.extend(untracked.iter().cloned());
 
     let mut deleted = BTreeSet::new();
     deleted.extend(deleted_unstaged);
     deleted.extend(deleted_staged);
 
+    let mut added_or_untracked = BTreeSet::new();
+    added_or_untracked.extend(untracked);
+    added_or_untracked.extend(added_staged);
+    added_or_untracked.extend(added_unstaged);
+
     Ok(ReadonlyGitContext {
         all_changed,
         deleted,
-        untracked,
+        added_or_untracked,
         rename_pairs,
     })
 }
@@ -422,14 +455,19 @@ fn path_exists_in_head(root: &Path, path: &str) -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
+fn matches_repo_relative(base: &Path, candidate: &Path, path: &str) -> bool {
+    candidate
+        .strip_prefix(base)
+        .is_ok_and(|rel| rel.to_string_lossy().replace('\\', "/") == path)
+}
+
 fn is_global_control_or_lock_path(project: &Project, path: &str) -> bool {
-    if path.starts_with(".harness-gate/") {
+    if path.starts_with(".harness-gate/")
+        || matches_repo_relative(&project.execution_root, &project.config_path, path)
+        || matches_repo_relative(&project.execution_root, &project.audit_config, path)
+        || matches_repo_relative(&project.execution_root, &project.secrets_config, path)
+    {
         return true;
-    }
-    if let Ok(rel_cfg) = project.config_path.strip_prefix(&project.execution_root) {
-        if rel_cfg.to_string_lossy().replace('\\', "/") == path {
-            return true;
-        }
     }
     if let Some(impact) = &project.config.scope.impact {
         if impact.inputs.contains_key(path) {
@@ -499,22 +537,26 @@ fn evaluate_with_git(
         }
     }
 
-    let touches_untracked = requested_files
+    let touches_new = requested_files
         .iter()
-        .any(|path| git_ctx.untracked.contains(path));
+        .any(|path| git_ctx.added_or_untracked.contains(path));
     let touches_deleted = requested_files
         .iter()
         .any(|path| git_ctx.deleted.contains(path));
-    if (touches_untracked && !git_ctx.deleted.is_empty())
-        || (touches_deleted && !git_ctx.untracked.is_empty())
+    if (touches_new && !git_ctx.deleted.is_empty())
+        || (touches_deleted && !git_ctx.added_or_untracked.is_empty())
     {
-        for path in git_ctx.deleted.iter().chain(git_ctx.untracked.iter()) {
+        for path in git_ctx
+            .deleted
+            .iter()
+            .chain(git_ctx.added_or_untracked.iter())
+        {
             evaluated.insert(path.clone());
         }
         expanded = true;
         reasons.push(reason(
-            "UNSTAGED_RENAME_OR_DELETE_EXPANDED",
-            "Worktree combines deleted tracked files and untracked files; included both ends to avoid missing an unstaged rename.",
+            "RENAME_OR_DELETE_PAIR_EXPANDED",
+            "Index/worktree combines deleted tracked files with added or untracked files; included both sides to avoid missing a rewritten or unstaged rename.",
         ));
     }
 

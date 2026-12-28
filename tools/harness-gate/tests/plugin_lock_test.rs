@@ -609,4 +609,152 @@ fn locked_plugin_with_recipe_and_pack_supports_execution_only_without_skipping_d
         "HGPLUGIN-DIGEST",
     );
     assert!(!tampered.root().join(".harness-gate/flow.toml").exists());
+
+    // 4. C1: End-to-end runnable locked plugin WITH recipe + pack under --execution-only:
+    //    config check -> verify --plan --all --json -> actual verify --all --json (#204 summary + 2 builtin gates).
+    let runnable_flow = br#"
+version = 2
+[project]
+name = "locked-app"
+default_profile = "full"
+hook_profile = "hook"
+[paths]
+reports = ".harness-gate/reports"
+audit_config = ".harness-gate/audit.toml"
+secrets_config = ".harness-gate/secrets.toml"
+[scope]
+unmatched = "all"
+rules = [{ patterns = ["**"], components = ["app"] }]
+[[steps]]
+id = "app.diff-check"
+label = "app diff check"
+component = "app"
+profiles = ["full", "hook", "ci"]
+program = "git"
+args = ["diff", "--check"]
+cwd = "{root}"
+log = "app_diff_check.log"
+timeout_secs = 30
+"#;
+    let temp = tempfile::tempdir().unwrap();
+    let key = SigningKey::from_bytes(&[56; 32]);
+    let manifest = json!({
+        "schema": "harness-plugin/v1",
+        "name": "locked-runnable",
+        "version": "1.0.0",
+        "source": "https://example.invalid/locked-runnable",
+        "core_versions": [env!("CARGO_PKG_VERSION")],
+        "protocol": "harness-preset-catalog/v1",
+        "platforms": [format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)],
+        "presets": "presets",
+        "programs": ["git"],
+        "dependencies": {},
+        "files": {
+            "presets/catalog.json": hash(catalog),
+            "presets/rust-api.flow.toml": hash(runnable_flow),
+            "presets/rust-api.packs.json": hash(&recipe),
+            "presets/packs/rust.json": hash(&pack),
+        }
+    });
+    let pkg = temp.path().join("store/locked-runnable/1.0.0/presets");
+    write(&pkg.join("catalog.json"), catalog);
+    write(&pkg.join("rust-api.flow.toml"), runnable_flow);
+    write(&pkg.join("rust-api.packs.json"), &recipe);
+    write(&pkg.join("packs/rust.json"), &pack);
+    write(
+        &temp.path().join("operator.json"),
+        serde_json::to_vec(&json!({
+            "key_id": "operator",
+            "public_key": BASE64.encode(key.verifying_key().as_bytes())
+        }))
+        .unwrap(),
+    );
+    let bytes = serde_json::to_vec(&manifest).unwrap();
+    let payload = [b"harness-gate/plugin-manifest/v1\0".as_slice(), &bytes].concat();
+    let sig = key.sign(&payload);
+    write(
+        &temp.path().join("store/locked-runnable/1.0.0/plugin.json"),
+        &bytes,
+    );
+    write(
+        &temp.path().join("store/locked-runnable/1.0.0/plugin.sig"),
+        serde_json::to_vec(&json!({"key_id":"operator","signature":BASE64.encode(sig.to_bytes())}))
+            .unwrap(),
+    );
+    let lock = json!({
+        "schema": "harness-plugin-lock/v1",
+        "plugins": [{
+            "name": "locked-runnable",
+            "version": "1.0.0",
+            "source": "https://example.invalid/locked-runnable",
+            "manifest_sha256": hash(&bytes),
+            "signer": "operator"
+        }]
+    });
+    let runnable = Fixture {
+        temp,
+        key,
+        manifest,
+        lock,
+    };
+    runnable.save_lock();
+    success(&runnable.run(&[
+        "init",
+        "--plugin",
+        "locked-runnable",
+        "--preset",
+        "rust-api",
+        "--execution-only",
+    ]));
+    assert!(!runnable.root().join(".harness-gate/quality.toml").exists());
+    for git_args in [
+        &["init", "--quiet"][..],
+        &["config", "user.name", "Locked E2E"],
+        &["config", "user.email", "locked@example.invalid"],
+        &["config", "commit.gpgsign", "false"],
+        &["add", "."],
+        &["commit", "--quiet", "-m", "locked e2e"],
+    ] {
+        success(
+            &Command::new("git")
+                .args(git_args)
+                .current_dir(runnable.root())
+                .output()
+                .unwrap(),
+        );
+    }
+    success(&runnable.run(&["config", "check"]));
+    success(&runnable.run(&["verify", "--plan", "--all", "--json"]));
+    let v_out = runnable.run(&["verify", "--all", "--json"]);
+    success(&v_out);
+    let summary: Value = serde_json::from_slice(&v_out.stdout).unwrap();
+    assert_eq!(summary["schema"], "verification-result-summary/v1");
+    assert_eq!(summary["passed"], true);
+    assert_eq!(summary["quality"]["enabled"], false);
+    assert_eq!(summary["quality"]["status"], "not_configured");
+    assert_eq!(summary["quality"]["full_quality_status"], "not_configured");
+    let machine: Value = serde_json::from_slice(
+        &fs::read(
+            runnable
+                .root()
+                .join(".harness-gate/reports/test_result.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(machine.get("quality").is_none());
+    let step_ids: Vec<&str> = machine["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["step_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        step_ids,
+        vec![
+            "builtin.secret-scan",
+            "builtin.architecture-audit",
+            "app.diff-check"
+        ]
+    );
 }

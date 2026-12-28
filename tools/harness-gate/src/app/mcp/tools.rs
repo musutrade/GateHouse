@@ -171,9 +171,23 @@ struct VerifyPlanArgs {
     profile: Option<String>,
 }
 
+fn contains_null(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Array(items) => items.iter().any(contains_null),
+        Value::Object(map) => map.values().any(contains_null),
+        _ => false,
+    }
+}
+
 fn decode_args<T: serde::de::DeserializeOwned>(
     arguments: Value,
 ) -> std::result::Result<T, ToolCallError> {
+    if contains_null(&arguments) {
+        return Err(ToolCallError::InvalidParams(
+            "explicit null values are not permitted by tool inputSchema".into(),
+        ));
+    }
     serde_json::from_value(arguments).map_err(|_| {
         ToolCallError::InvalidParams(
             "arguments failed strict schema validation (unknown, missing, or mistyped field)"
@@ -325,11 +339,17 @@ fn call_config_check(
                 .config
                 .steps
                 .iter()
-                .flat_map(|step| step.profiles.iter().cloned())
+                .flat_map(|step| step.profiles.iter())
                 .collect::<BTreeSet<_>>()
                 .into_iter()
+                .map(|profile| sanitize_text(profile))
                 .collect();
-            let components: Vec<String> = project.config.components().into_iter().collect();
+            let components: Vec<String> = project
+                .config
+                .components()
+                .into_iter()
+                .map(|component| sanitize_text(&component))
+                .collect();
             Ok(ToolOutput {
                 payload: json!({
                     "schema": "mcp-config-check/v1",
@@ -576,7 +596,7 @@ fn project_safe_quality(quality: &Value) -> Value {
                     json!({
                         "id": sanitize_opt_str(&item["id"]),
                         "selected": item["selected"].as_bool().unwrap_or(false),
-                        "expectation": item["expectation"],
+                        "expectation": sanitize_json_value(&item["expectation"]),
                         "reasons": sanitize_reasons(&item["reasons"]),
                     })
                 })
@@ -585,10 +605,23 @@ fn project_safe_quality(quality: &Value) -> Value {
         .unwrap_or_default();
     json!({
         "enabled": true,
-        "participation": quality["participation"],
+        "participation": sanitize_json_value(&quality["participation"]),
         "collectors": collectors,
         "policies": policies,
     })
+}
+
+fn sanitize_json_value(value: &Value) -> Value {
+    match value {
+        Value::String(text) => Value::String(sanitize_text(text)),
+        Value::Array(items) => Value::Array(items.iter().map(sanitize_json_value).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, item)| (sanitize_text(key), sanitize_json_value(item)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
 }
 
 fn call_config_suggest(

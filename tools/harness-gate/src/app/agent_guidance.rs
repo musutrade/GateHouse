@@ -77,16 +77,16 @@ fn run_with_io(
 
     let filename = target_filename(target);
     let target_path = root.join(filename);
-    let _lock = if dry_run {
-        None
-    } else {
-        Some(GuidanceLock::acquire(&target_path)?)
-    };
-
     let original = read_existing_target(&target_path)?;
     let line_ending = detect_line_ending(original.as_deref());
     let block = render_managed_block(&project, quality_configured, line_ending)?;
     let candidate = merge_managed_block(original.as_deref(), &block, line_ending)?;
+    ensure!(
+        candidate.len() as u64 <= MAX_GUIDANCE_BYTES,
+        "updated guidance file would exceed {} byte limit ({} bytes); refusing to write an unreadable file",
+        MAX_GUIDANCE_BYTES,
+        candidate.len()
+    );
 
     if original.as_deref() == Some(candidate.as_str()) {
         writeln!(
@@ -125,6 +125,7 @@ fn run_with_io(
         return Ok(false);
     }
 
+    let _lock = GuidanceLock::acquire(&target_path)?;
     publish_guidance(root, &target_path, original.as_deref(), &candidate)?;
     writeln!(
         stdout,
@@ -488,6 +489,11 @@ fn publish_guidance(
     original: Option<&str>,
     candidate: &str,
 ) -> Result<()> {
+    ensure!(
+        candidate.len() as u64 <= MAX_GUIDANCE_BYTES,
+        "updated guidance file exceeds {} byte limit",
+        MAX_GUIDANCE_BYTES
+    );
     match original {
         Some(orig) => publish_existing_guidance(root, target, orig, candidate),
         None => publish_new_guidance(root, target, candidate),

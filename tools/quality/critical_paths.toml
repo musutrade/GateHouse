@@ -490,7 +490,7 @@ path = "tests/plugin_lock_test.rs"
 symbol = "invalid_signature_blocks_execution"
 start = 351
 end = 374
-sha256 = "a93d144ad392dd51ea0f6a966c1ffca3f8b26b409930a0b5b46f3bffdd32444f"
+sha256 = "bc71cc435a08c2a704e89612d1a8388ad86352fa7e187dfe667bb5ca852cbb3c"
 
 [[paths.probes]]
 line = 322
