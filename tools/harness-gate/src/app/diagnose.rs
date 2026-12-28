@@ -915,5 +915,30 @@ mod tests {
         assert!(!env.ci_eligible);
         assert!(env.verification_result.is_none());
         assert!(!ws.join(".harness-gate/reports").exists());
+
+        let mut full_env = env;
+        full_env.affected_components = vec!["core".into()];
+        full_env.selected_steps = vec![DiagnosticStep {
+            id: "builtin.secret-scan".into(),
+            label: "secret scan".into(),
+            kind: "builtin-gate".into(),
+            component: None,
+            depends_on: Vec::new(),
+            reason: "MANDATORY_BUILTIN_GATE".into(),
+        }];
+        let rendered = render_human(&full_env);
+        assert!(rendered.contains("non-authoritative partial"));
+        assert!(rendered.contains("Affected components: core"));
+        assert!(rendered.contains("Selected steps (NOT executed): builtin.secret-scan"));
+        assert!(rendered.contains("reason [GIT_CONTEXT_UNAVAILABLE]"));
+        assert!(rendered.contains("omission [NON_AUTHORITATIVE_NOT_EXECUTED]"));
+        assert_eq!(
+            recommend_verify("ci", true),
+            vec![vec!["harness-gate", "verify", "--profile", "ci", "--all"]]
+        );
+        assert_eq!(
+            recommend_verify("--bad", true),
+            vec![vec!["harness-gate", "verify", "--all"]]
+        );
     }
 }

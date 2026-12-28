@@ -345,6 +345,26 @@ fn merge_managed_block(existing: Option<&str>, block: &str, line_ending: &str) -
     Ok(updated)
 }
 
+fn classify_marker_line(
+    trimmed: &str,
+    start: usize,
+    end: usize,
+    begins: &mut Vec<(usize, usize, String)>,
+    ends: &mut Vec<(usize, usize)>,
+) -> Result<()> {
+    if trimmed.contains("harness-gate:agent-guidance:begin") {
+        let digest = parse_begin_marker(trimmed)?;
+        begins.push((start, end, digest));
+    } else if trimmed.contains("harness-gate:agent-guidance:end") {
+        ensure!(
+            trimmed == END_MARKER,
+            "malformed managed guidance end marker line"
+        );
+        ends.push((start, end));
+    }
+    Ok(())
+}
+
 fn find_managed_block(content: &str) -> Result<Option<BlockSpan>> {
     let mut begins = Vec::new();
     let mut ends = Vec::new();
@@ -352,30 +372,17 @@ fn find_managed_block(content: &str) -> Result<Option<BlockSpan>> {
     for raw_line in content.split_inclusive('\n') {
         let line_end = offset + raw_line.len();
         let trimmed = raw_line.trim_end_matches(['\r', '\n']);
-        if trimmed.contains("harness-gate:agent-guidance:begin") {
-            let digest = parse_begin_marker(trimmed)?;
-            begins.push((offset, line_end, digest));
-        } else if trimmed.contains("harness-gate:agent-guidance:end") {
-            ensure!(
-                trimmed == END_MARKER,
-                "malformed managed guidance end marker line"
-            );
-            ends.push((offset, line_end));
-        }
+        classify_marker_line(trimmed, offset, line_end, &mut begins, &mut ends)?;
         offset = line_end;
     }
     if offset < content.len() {
-        let trimmed = &content[offset..];
-        if trimmed.contains("harness-gate:agent-guidance:begin") {
-            let digest = parse_begin_marker(trimmed)?;
-            begins.push((offset, content.len(), digest));
-        } else if trimmed.contains("harness-gate:agent-guidance:end") {
-            ensure!(
-                trimmed == END_MARKER,
-                "malformed managed guidance end marker line"
-            );
-            ends.push((offset, content.len()));
-        }
+        classify_marker_line(
+            &content[offset..],
+            offset,
+            content.len(),
+            &mut begins,
+            &mut ends,
+        )?;
     }
     match (begins.len(), ends.len()) {
         (0, 0) => Ok(None),
@@ -482,45 +489,53 @@ fn publish_guidance(
     candidate: &str,
 ) -> Result<()> {
     match original {
-        Some(orig) => {
-            let current = read_existing_target(target)?;
-            ensure!(
-                current.as_deref() == Some(orig),
-                "target guidance file changed since preview; no edits applied"
-            );
-            let metadata = fs::symlink_metadata(target)?;
-            let mut temporary = tempfile::NamedTempFile::new_in(root)?;
-            temporary
-                .as_file()
-                .set_permissions(metadata.permissions())?;
-            temporary.write_all(candidate.as_bytes())?;
-            temporary.as_file().sync_all()?;
-            let recheck = read_existing_target(target)?;
-            ensure!(
-                recheck.as_deref() == Some(orig),
-                "target guidance file changed before publication; no edits applied"
-            );
-            temporary
-                .persist(target)
-                .map_err(|error| error.error)
-                .context("publish guidance update")?;
-        }
-        None => {
-            ensure!(
-                fs::symlink_metadata(target).is_err_and(|e| e.kind() == io::ErrorKind::NotFound),
-                "target guidance file appeared after preview; refusing to overwrite"
-            );
-            let mut temporary = tempfile::NamedTempFile::new_in(root)?;
-            temporary.write_all(candidate.as_bytes())?;
-            temporary.as_file().sync_all()?;
-            temporary
-                .persist_noclobber(target)
-                .map_err(|error| error.error)
-                .context(
-                    "target guidance file appeared before publication; refusing to overwrite",
-                )?;
-        }
+        Some(orig) => publish_existing_guidance(root, target, orig, candidate),
+        None => publish_new_guidance(root, target, candidate),
     }
+}
+
+fn publish_existing_guidance(
+    root: &Path,
+    target: &Path,
+    orig: &str,
+    candidate: &str,
+) -> Result<()> {
+    let current = read_existing_target(target)?;
+    ensure!(
+        current.as_deref() == Some(orig),
+        "target guidance file changed since preview; no edits applied"
+    );
+    let metadata = fs::symlink_metadata(target)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(root)?;
+    temporary
+        .as_file()
+        .set_permissions(metadata.permissions())?;
+    temporary.write_all(candidate.as_bytes())?;
+    temporary.as_file().sync_all()?;
+    let recheck = read_existing_target(target)?;
+    ensure!(
+        recheck.as_deref() == Some(orig),
+        "target guidance file changed before publication; no edits applied"
+    );
+    temporary
+        .persist(target)
+        .map_err(|error| error.error)
+        .context("publish guidance update")?;
+    Ok(())
+}
+
+fn publish_new_guidance(root: &Path, target: &Path, candidate: &str) -> Result<()> {
+    ensure!(
+        fs::symlink_metadata(target).is_err_and(|e| e.kind() == io::ErrorKind::NotFound),
+        "target guidance file appeared after preview; refusing to overwrite"
+    );
+    let mut temporary = tempfile::NamedTempFile::new_in(root)?;
+    temporary.write_all(candidate.as_bytes())?;
+    temporary.as_file().sync_all()?;
+    temporary
+        .persist_noclobber(target)
+        .map_err(|error| error.error)
+        .context("target guidance file appeared before publication; refusing to overwrite")?;
     Ok(())
 }
 
@@ -624,6 +639,14 @@ mod tests {
         // If file appears after preview (original = None), publish_guidance refuses to clobber
         fs::write(&target, "appeared concurrently").unwrap();
         assert!(publish_guidance(&ws.root, &target, None, "new content").is_err());
+        assert_eq!(
+            fs::read_to_string(&target).unwrap(),
+            "appeared concurrently"
+        );
+        // If existing file changed since preview, publish_guidance refuses to overwrite
+        assert!(
+            publish_guidance(&ws.root, &target, Some("stale original"), "new content").is_err()
+        );
         assert_eq!(
             fs::read_to_string(&target).unwrap(),
             "appeared concurrently"

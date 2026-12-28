@@ -109,34 +109,12 @@ fn initialize(
     config.validate()?;
     let directory = flow_path.parent().context("flow config has no parent")?;
     let flow_content = toml::to_string_pretty(&config)?;
-    let mut extra_files = Vec::new();
     let quality_generated = !execution_only && preset.recipe.is_some();
-    if let Some(recipe) = preset.recipe.as_deref().filter(|_| !execution_only) {
-        let composition = super::composition::compose(
-            recipe,
-            &preset
-                .packs
-                .iter()
-                .map(|(id, text)| (id.as_str(), text.as_str()))
-                .collect::<Vec<_>>(),
-            &config.project.name,
-        )?;
-        crate::config::quality::validate_project_identifier(&composition.quality.project.id)?;
-        let mut files = composition.files;
-        files.insert(
-            crate::config::quality::QUALITY_CONFIG_PATH.into(),
-            toml::to_string_pretty(&composition.quality)?,
-        );
-        files.insert(
-            ".harness-gate/QUALITY.md".into(),
-            include_str!("../../presets/QUALITY.md").into(),
-        );
-        for (path, content) in files {
-            let path = resolve_inside(&root, PathBuf::from(path))?;
-            ensure_writable(&path, force)?;
-            extra_files.push((path, content));
-        }
-    }
+    let extra_files = if quality_generated {
+        compose_quality_files(&root, &preset, &config.project.name, force)?
+    } else {
+        Vec::new()
+    };
     let gitignore = resolve_inside(&root, PathBuf::from(".harness-gate/.gitignore"))?;
     let mut flow_entries = vec![
         (audit_path.as_path(), AUDIT_TEMPLATE.as_bytes()),
@@ -168,6 +146,40 @@ fn initialize(
 
     print_init_guidance(name, directory, &root, execution_only, quality_generated);
     Ok(())
+}
+
+fn compose_quality_files(
+    root: &Path,
+    preset: &catalog::Preset,
+    project_name: &str,
+    force: bool,
+) -> Result<Vec<(PathBuf, String)>> {
+    let Some(recipe) = preset.recipe.as_deref() else {
+        return Ok(Vec::new());
+    };
+    let packs = preset
+        .packs
+        .iter()
+        .map(|(id, text)| (id.as_str(), text.as_str()))
+        .collect::<Vec<_>>();
+    let composition = super::composition::compose(recipe, &packs, project_name)?;
+    crate::config::quality::validate_project_identifier(&composition.quality.project.id)?;
+    let mut files = composition.files;
+    files.insert(
+        crate::config::quality::QUALITY_CONFIG_PATH.into(),
+        toml::to_string_pretty(&composition.quality)?,
+    );
+    files.insert(
+        ".harness-gate/QUALITY.md".into(),
+        include_str!("../../presets/QUALITY.md").into(),
+    );
+    let mut extra_files = Vec::with_capacity(files.len());
+    for (path, content) in files {
+        let path = resolve_inside(root, PathBuf::from(path))?;
+        ensure_writable(&path, force)?;
+        extra_files.push((path, content));
+    }
+    Ok(extra_files)
 }
 
 fn print_init_guidance(

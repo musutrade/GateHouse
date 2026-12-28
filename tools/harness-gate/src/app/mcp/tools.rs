@@ -224,57 +224,69 @@ fn call_explain(arguments: Value) -> std::result::Result<ToolOutput, ToolCallErr
         ));
     }
     if let Some(code) = args.code {
-        validate_nonempty_bounded(&code, MAX_STR_LEN, "code")?;
-        return match crate::failure::lookup_explanation(&code) {
-            Ok(explanation) => Ok(ToolOutput {
-                payload: json!({
-                    "schema": "mcp-explain/v1",
-                    "authoritative": false,
-                    "untrusted_data": false,
-                    "truncated": false,
-                    "mode": "code",
-                    "entries": [explanation],
-                }),
-                is_error: false,
-            }),
-            Err(error) => Ok(ToolOutput {
-                payload: json!({
-                    "schema": "mcp-explain/v1",
-                    "authoritative": false,
-                    "untrusted_data": false,
-                    "truncated": false,
-                    "mode": "code",
-                    "error": {
-                        "code": "UNKNOWN_CODE",
-                        "message": sanitize_text(&error.to_string()),
-                    },
-                    "entries": [],
-                }),
-                is_error: true,
-            }),
-        };
+        return explain_by_code(&code);
     }
     if let Some(search) = args.search {
-        validate_nonempty_bounded(&search, MAX_STR_LEN, "search")?;
-        if search.trim().is_empty() {
-            return Err(ToolCallError::InvalidParams(
-                "search text must not be blank".into(),
-            ));
-        }
-        let entries = crate::failure::discover_explanations(Some(&search))
-            .map_err(|error| ToolCallError::InvalidParams(sanitize_text(&error.to_string())))?;
-        return Ok(ToolOutput {
+        return explain_by_search(&search);
+    }
+    explain_list()
+}
+
+fn explain_by_code(code: &str) -> std::result::Result<ToolOutput, ToolCallError> {
+    validate_nonempty_bounded(code, MAX_STR_LEN, "code")?;
+    match crate::failure::lookup_explanation(code) {
+        Ok(explanation) => Ok(ToolOutput {
             payload: json!({
                 "schema": "mcp-explain/v1",
                 "authoritative": false,
                 "untrusted_data": false,
                 "truncated": false,
-                "mode": "search",
-                "entries": entries,
+                "mode": "code",
+                "entries": [explanation],
             }),
             is_error: false,
-        });
+        }),
+        Err(error) => Ok(ToolOutput {
+            payload: json!({
+                "schema": "mcp-explain/v1",
+                "authoritative": false,
+                "untrusted_data": false,
+                "truncated": false,
+                "mode": "code",
+                "error": {
+                    "code": "UNKNOWN_CODE",
+                    "message": sanitize_text(&error.to_string()),
+                },
+                "entries": [],
+            }),
+            is_error: true,
+        }),
     }
+}
+
+fn explain_by_search(search: &str) -> std::result::Result<ToolOutput, ToolCallError> {
+    validate_nonempty_bounded(search, MAX_STR_LEN, "search")?;
+    if search.trim().is_empty() {
+        return Err(ToolCallError::InvalidParams(
+            "search text must not be blank".into(),
+        ));
+    }
+    let entries = crate::failure::discover_explanations(Some(search))
+        .map_err(|error| ToolCallError::InvalidParams(sanitize_text(&error.to_string())))?;
+    Ok(ToolOutput {
+        payload: json!({
+            "schema": "mcp-explain/v1",
+            "authoritative": false,
+            "untrusted_data": false,
+            "truncated": false,
+            "mode": "search",
+            "entries": entries,
+        }),
+        is_error: false,
+    })
+}
+
+fn explain_list() -> std::result::Result<ToolOutput, ToolCallError> {
     let entries = crate::failure::discover_explanations(None)
         .map_err(|error| ToolCallError::InvalidParams(sanitize_text(&error.to_string())))?;
     Ok(ToolOutput {
@@ -360,6 +372,24 @@ enum PureScopeSelection {
     Files(Vec<String>),
 }
 
+fn resolve_scope_mode(
+    mode: Option<&str>,
+    has_components: bool,
+    has_files: bool,
+) -> std::result::Result<&'static str, ToolCallError> {
+    match mode {
+        Some("all") => Ok("all"),
+        Some("components") => Ok("components"),
+        Some("files") => Ok("files"),
+        Some(_) => Err(ToolCallError::InvalidParams(
+            "unsupported scope mode; read-only MCP only allows pure in-memory modes: all, components, files (subprocess-backed working-tree/staged/base modes are rejected)".into(),
+        )),
+        None if has_components => Ok("components"),
+        None if has_files => Ok("files"),
+        None => Ok("all"),
+    }
+}
+
 fn parse_pure_scope_selection(
     mode: Option<String>,
     components: Option<Vec<String>>,
@@ -370,19 +400,7 @@ fn parse_pure_scope_selection(
             "components and files are mutually exclusive".into(),
         ));
     }
-    let resolved_mode = match mode.as_deref() {
-        Some("all") => "all",
-        Some("components") => "components",
-        Some("files") => "files",
-        Some(_) => {
-            return Err(ToolCallError::InvalidParams(
-                "unsupported scope mode; read-only MCP only allows pure in-memory modes: all, components, files (subprocess-backed working-tree/staged/base modes are rejected)".into(),
-            ));
-        }
-        None if components.is_some() => "components",
-        None if files.is_some() => "files",
-        None => "all",
-    };
+    let resolved_mode = resolve_scope_mode(mode.as_deref(), components.is_some(), files.is_some())?;
     match resolved_mode {
         "all" => {
             if components.is_some() || files.is_some() {

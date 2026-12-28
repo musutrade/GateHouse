@@ -46,31 +46,41 @@ pub(super) fn run(cli: &Cli) -> Result<bool, CliError> {
 
 fn serve_io(ctx: &McpContext, reader: &mut impl BufRead, writer: &mut impl Write) -> Result<()> {
     loop {
-        match read_bounded_line(reader, MAX_INPUT_FRAME_BYTES)? {
-            LineRead::Eof => return Ok(()),
-            LineRead::Blank => continue,
-            LineRead::TooLarge => {
-                write_bounded_error(
-                    writer,
-                    Value::Null,
-                    -32600,
-                    &format!("input frame exceeds {MAX_INPUT_FRAME_BYTES} byte limit"),
-                )?;
+        let item = read_bounded_line(reader, MAX_INPUT_FRAME_BYTES)?;
+        if !handle_line_read(ctx, item, writer)? {
+            return Ok(());
+        }
+    }
+}
+
+fn handle_line_read(ctx: &McpContext, item: LineRead, writer: &mut impl Write) -> Result<bool> {
+    match item {
+        LineRead::Eof => Ok(false),
+        LineRead::Blank => Ok(true),
+        LineRead::TooLarge => {
+            write_bounded_error(
+                writer,
+                Value::Null,
+                -32600,
+                &format!("input frame exceeds {MAX_INPUT_FRAME_BYTES} byte limit"),
+            )?;
+            Ok(true)
+        }
+        LineRead::InvalidUtf8 => {
+            write_bounded_error(
+                writer,
+                Value::Null,
+                -32700,
+                "input frame is not valid UTF-8",
+            )?;
+            Ok(true)
+        }
+        LineRead::Frame(line) => {
+            if let Some(frame_bytes) = handle_line(ctx, &line) {
+                writer.write_all(&frame_bytes)?;
+                writer.flush()?;
             }
-            LineRead::InvalidUtf8 => {
-                write_bounded_error(
-                    writer,
-                    Value::Null,
-                    -32700,
-                    "input frame is not valid UTF-8",
-                )?;
-            }
-            LineRead::Frame(line) => {
-                if let Some(frame_bytes) = handle_line(ctx, &line) {
-                    writer.write_all(&frame_bytes)?;
-                    writer.flush()?;
-                }
-            }
+            Ok(true)
         }
     }
 }
@@ -94,44 +104,42 @@ fn read_bounded_line(reader: &mut impl BufRead, limit: usize) -> Result<LineRead
             }
             break;
         }
-        if let Some(pos) = available.iter().position(|&b| b == b'\n') {
-            if !oversized {
-                let chunk = &available[..pos];
-                if buf.len().saturating_add(chunk.len()) > limit {
-                    oversized = true;
-                } else {
-                    buf.extend_from_slice(chunk);
-                }
-            }
-            reader.consume(pos + 1);
-            break;
-        }
-        let len = available.len();
+        let (chunk, found_newline, consumed) = match available.iter().position(|&b| b == b'\n') {
+            Some(pos) => (&available[..pos], true, pos + 1),
+            None => (available, false, available.len()),
+        };
         if !oversized {
-            if buf.len().saturating_add(len) > limit {
+            if buf.len().saturating_add(chunk.len()) > limit {
                 oversized = true;
                 buf.clear();
             } else {
-                buf.extend_from_slice(available);
+                buf.extend_from_slice(chunk);
             }
         }
-        reader.consume(len);
+        reader.consume(consumed);
+        if found_newline {
+            break;
+        }
     }
+    Ok(finalize_line_buffer(buf, oversized))
+}
+
+fn finalize_line_buffer(mut buf: Vec<u8>, oversized: bool) -> LineRead {
     if oversized {
-        return Ok(LineRead::TooLarge);
+        return LineRead::TooLarge;
     }
     if buf.last() == Some(&b'\r') {
         buf.pop();
     }
     if buf.is_empty() || buf.iter().all(|b| b.is_ascii_whitespace()) {
-        return Ok(LineRead::Blank);
+        return LineRead::Blank;
     }
     if buf.contains(&0) {
-        return Ok(LineRead::InvalidUtf8);
+        return LineRead::InvalidUtf8;
     }
     match String::from_utf8(buf) {
-        Ok(text) => Ok(LineRead::Frame(text)),
-        Err(_) => Ok(LineRead::InvalidUtf8),
+        Ok(text) => LineRead::Frame(text),
+        Err(_) => LineRead::InvalidUtf8,
     }
 }
 
@@ -244,9 +252,11 @@ fn validate_empty_params(params: Option<Value>) -> std::result::Result<(), &'sta
     }
 }
 
-fn handle_initialize(id: Value, params: Option<Value>) -> Vec<u8> {
+fn validate_initialize_params(
+    params: Option<Value>,
+) -> std::result::Result<&'static str, &'static str> {
     let Some(Value::Object(map)) = params else {
-        return encode_error_frame(id, -32602, "initialize requires a params object");
+        return Err("initialize requires a params object");
     };
     if map.keys().any(|k| {
         !matches!(
@@ -254,28 +264,31 @@ fn handle_initialize(id: Value, params: Option<Value>) -> Vec<u8> {
             "protocolVersion" | "capabilities" | "clientInfo"
         )
     }) {
-        return encode_error_frame(id, -32602, "initialize params contain unknown fields");
+        return Err("initialize params contain unknown fields");
     }
     let Some(requested) = map.get("protocolVersion").and_then(Value::as_str) else {
-        return encode_error_frame(id, -32602, "initialize requires string protocolVersion");
+        return Err("initialize requires string protocolVersion");
     };
     if requested.is_empty() || requested.len() > 64 || requested.chars().any(char::is_control) {
-        return encode_error_frame(id, -32602, "invalid protocolVersion");
+        return Err("invalid protocolVersion");
     }
-    if let Some(cap) = map.get("capabilities") {
-        if !cap.is_object() {
-            return encode_error_frame(id, -32602, "capabilities must be an object");
-        }
+    if map.get("capabilities").is_some_and(|v| !v.is_object()) {
+        return Err("capabilities must be an object");
     }
-    if let Some(info) = map.get("clientInfo") {
-        if !info.is_object() {
-            return encode_error_frame(id, -32602, "clientInfo must be an object");
-        }
+    if map.get("clientInfo").is_some_and(|v| !v.is_object()) {
+        return Err("clientInfo must be an object");
     }
-    let negotiated = if requested == PROTOCOL_PREVIOUS {
+    Ok(if requested == PROTOCOL_PREVIOUS {
         PROTOCOL_PREVIOUS
     } else {
         PROTOCOL_LATEST
+    })
+}
+
+fn handle_initialize(id: Value, params: Option<Value>) -> Vec<u8> {
+    let negotiated = match validate_initialize_params(params) {
+        Ok(version) => version,
+        Err(message) => return encode_error_frame(id, -32602, message),
     };
     let result = json!({
         "protocolVersion": negotiated,
@@ -539,5 +552,75 @@ mod tests {
         assert_eq!(frames[2]["error"]["code"], -32602);
         assert_eq!(frames[3]["id"], 10);
         assert!(frames[3].get("result").is_some());
+    }
+
+    #[test]
+    fn line_reader_initialize_and_scope_validation_cover_edge_cases() {
+        let ws = TestWorkspace::new("mcp-unit-edges");
+        crate::preset::init(&ws.root, "generic", false).unwrap();
+        let ctx = McpContext {
+            root: ws.root.clone(),
+            config: None,
+            plugins: crate::plugins::HostOptions::default(),
+        };
+        let mut raw = Vec::new();
+        raw.extend_from_slice(b"   \r\n");
+        raw.extend_from_slice(b"\xff\xfe\n");
+        raw.extend_from_slice(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\0\n");
+        raw.extend_from_slice(
+            br#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-03-26","extra":1}}"#,
+        );
+        raw.extend_from_slice(b"\r\n");
+        raw.extend_from_slice(
+            br#"{"jsonrpc":"2.0","id":3,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":1}}"#,
+        );
+        raw.extend_from_slice(b"\n");
+        raw.extend_from_slice(
+            br#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"explain","arguments":{"code":"NO_SUCH_CODE"}}}"#,
+        );
+        raw.extend_from_slice(b"\n");
+        raw.extend_from_slice(
+            br#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"explain","arguments":{"search":"   "}}}"#,
+        );
+        raw.extend_from_slice(b"\n");
+        raw.extend_from_slice(
+            br#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"scope_readonly","arguments":{"mode":"components","components":["project"]}}}"#,
+        );
+        raw.extend_from_slice(b"\n");
+        raw.extend_from_slice(
+            br#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"scope_readonly","arguments":{"mode":"all","components":["project"]}}}"#,
+        );
+        raw.extend_from_slice(b"\n");
+        raw.extend_from_slice(
+            br#"{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"scope_readonly","arguments":{"components":["project"],"files":["a"]}}}"#,
+        );
+        raw.extend_from_slice(b"\n");
+        raw.extend_from_slice(
+            br#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"scope_readonly","arguments":{"mode":"components"}}}"#,
+        );
+        raw.extend_from_slice(b"\n");
+        raw.extend_from_slice(
+            br#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"scope_readonly","arguments":{"mode":"files"}}}"#,
+        );
+        // No trailing newline on final frame
+        let mut output = Vec::new();
+        serve_io(&ctx, &mut raw.as_slice(), &mut output).unwrap();
+        let frames: Vec<Value> = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(frames.len(), 11);
+        assert_eq!(frames[0]["error"]["code"], -32700);
+        assert_eq!(frames[1]["error"]["code"], -32700);
+        assert_eq!(frames[2]["error"]["code"], -32602);
+        assert_eq!(frames[3]["error"]["code"], -32602);
+        assert_eq!(frames[4]["result"]["isError"], true);
+        assert_eq!(frames[5]["error"]["code"], -32602);
+        assert_eq!(frames[6]["result"]["isError"], false);
+        assert_eq!(frames[7]["error"]["code"], -32602);
+        assert_eq!(frames[8]["error"]["code"], -32602);
+        assert_eq!(frames[9]["error"]["code"], -32602);
+        assert_eq!(frames[10]["error"]["code"], -32602);
     }
 }
