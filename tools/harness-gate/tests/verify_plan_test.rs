@@ -316,7 +316,33 @@ fn explicit_and_all_modes_preserve_forced_gates_dependency_closure_and_exclusion
     assert!(String::from_utf8(human.stdout)
         .unwrap()
         .contains("not executed"));
-    assert!(!gate(root, &["verify", "--json"]).status.success());
+    // Issue #204 explicit CLI contract revision:
+    // - `--plan` + `--failure-tail-lines` is rejected as a CLI conflict.
+    // - `verify --plan --json` remains strictly read-only (`verification-plan/v1`).
+    // - Bare `verify --json` now executes verification and emits `verification-result-summary/v1`.
+    assert!(
+        !gate(root, &["verify", "--plan", "--failure-tail-lines", "5"])
+            .status
+            .success()
+    );
+    let before_plan = snapshot(root);
+    let plan_again = plan(root, &["--all"]);
+    assert_eq!(plan_again["schema"], "verification-plan/v1");
+    assert!(plan_again["verification_result"].is_null());
+    assert_eq!(snapshot(root), before_plan);
+
+    let bare_json = gate(root, &["verify", "--json"]);
+    assert_eq!(bare_json.status.code(), Some(1), "{bare_json:?}");
+    let summary: Value = serde_json::from_slice(&bare_json.stdout).unwrap();
+    assert_eq!(summary["schema"], "verification-result-summary/v1");
+    assert_eq!(summary["command"], "verify");
+    assert_eq!(summary["invocation_state"], "completed");
+    assert_eq!(summary["status"], "FAIL");
+    assert_eq!(summary["passed"], false);
+    assert_eq!(summary["evidence_complete"], true);
+    assert_eq!(summary["exit_code"], 1);
+    assert_eq!(summary["failure_codes"], json!(["SERVICE_LEASE_FAILURE"]));
+    assert_eq!(summary["failure_excerpts"], json!([]));
     assert!(
         !gate(root, &["verify", "--plan", "--staged", "--components", "a"])
             .status

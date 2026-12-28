@@ -232,10 +232,29 @@ struct MachineArtifactEvidence {
 }
 
 #[derive(Debug, Clone)]
+pub(crate) struct VerifiedArtifact {
+    pub step_id: Option<String>,
+    pub kind: String,
+    pub size_bytes: u64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone)]
 pub(super) struct PublicationOutcome {
     pub status: &'static str,
     pub evidence_complete: bool,
     pub machine_result: serde_json::Value,
+    pub verified_artifacts: BTreeMap<String, VerifiedArtifact>,
+}
+
+#[derive(Debug)]
+pub(super) enum WriteOutcome {
+    Finalized(PublicationOutcome),
+    FinalizedWithPostError {
+        outcome: PublicationOutcome,
+        error: anyhow::Error,
+    },
+    Failed(anyhow::Error),
 }
 
 impl Serialize for VerificationReport {
@@ -532,7 +551,7 @@ fn failure_code(step: &crate::process::TaskResult) -> FailureCode {
     }
 }
 
-fn invocation_relative_path(report_directory: &str, path: &str) -> Option<String> {
+pub(super) fn invocation_relative_path(report_directory: &str, path: &str) -> Option<String> {
     let report_root = Path::new(report_directory);
     let candidate = Path::new(path);
     let relative = if candidate.is_absolute() {
@@ -775,7 +794,45 @@ pub(crate) fn dashboard_document(machine: &serde_json::Value, dashboard: &str) -
 
 /// Report output boundary. The verifier produces a report model; this module
 /// owns local serialization and two-phase evidence publication.
+#[cfg(test)]
 pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<PublicationOutcome> {
+    match write_with_outcome(report, project) {
+        WriteOutcome::Finalized(outcome) => Ok(outcome),
+        WriteOutcome::FinalizedWithPostError { error, .. } | WriteOutcome::Failed(error) => {
+            Err(error)
+        }
+    }
+}
+
+pub(super) fn write_with_outcome(report: &VerificationReport, project: &Project) -> WriteOutcome {
+    match write_core(report, project) {
+        Ok((outcome, None)) => WriteOutcome::Finalized(outcome),
+        Ok((outcome, Some(error))) => WriteOutcome::FinalizedWithPostError { outcome, error },
+        Err(error) => WriteOutcome::Failed(error),
+    }
+}
+
+fn verified_artifacts_map(bindings: &[ArtifactBinding]) -> BTreeMap<String, VerifiedArtifact> {
+    bindings
+        .iter()
+        .map(|binding| {
+            (
+                binding.path.clone(),
+                VerifiedArtifact {
+                    step_id: binding.step_id.clone(),
+                    kind: binding.kind.clone(),
+                    size_bytes: binding.size_bytes,
+                    sha256: binding.sha256.clone(),
+                },
+            )
+        })
+        .collect()
+}
+
+fn write_core(
+    report: &VerificationReport,
+    project: &Project,
+) -> Result<(PublicationOutcome, Option<anyhow::Error>)> {
     let mut generated = BTreeMap::new();
     if let Some(quality) = &report.quality {
         if !quality.project_report.is_null() {
@@ -790,7 +847,7 @@ pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<Pu
     // Publish an explicitly incomplete machine result before staging or
     // finalizing presentations. Only closed-set validation may replace it.
     if let Err(error) = write_preliminary_machine_result(report, project, &mut generated) {
-        return finish_incomplete_report(report, project, vec![error]);
+        return finish_incomplete_report(report, project, vec![error]).map(|o| (o, None));
     }
 
     let disk_bytes = redact_invocation_files_with_generated(project, &generated)?;
@@ -800,7 +857,7 @@ pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<Pu
         stage_report_presentations(report, project, &candidate_verdict, disk_bytes);
     if !render_failures.is_empty() {
         publish_failure_fallback_presentations(report, project, &staged);
-        return finish_incomplete_report(report, project, render_failures);
+        return finish_incomplete_report(report, project, render_failures).map(|o| (o, None));
     }
 
     let assessment = assess_evidence_with_staged(report, project, &staged)?;
@@ -811,11 +868,15 @@ pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<Pu
         if report.verdict_facts().all_required_satisfied {
             bail!("evidence finalization failed: {details}");
         }
-        return Ok(PublicationOutcome {
-            status: gate_verdict_label(&report.gate_verdict(false)),
-            evidence_complete: false,
-            machine_result,
-        });
+        return Ok((
+            PublicationOutcome {
+                status: gate_verdict_label(&report.gate_verdict(false)),
+                evidence_complete: false,
+                machine_result,
+                verified_artifacts: BTreeMap::new(),
+            },
+            None,
+        ));
     }
 
     // Phase 2: publish validated staged presentations, then registry and
@@ -844,19 +905,30 @@ pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<Pu
         }
     };
 
-    // Post-finalization archiving and retention run strictly after verified
-    // publication and must never rewrite the verified result on error.
-    crate::report_history::record(project).with_context(|| {
-        format!("completed report preserved (status={status}); automatic history archive failed")
-    })?;
-    prune_old_invocations(project, &report.invocation_id).with_context(|| {
-        format!("completed report preserved (status={status}); invocation retention pruning failed")
-    })?;
-    Ok(PublicationOutcome {
+    let outcome = PublicationOutcome {
         status,
         evidence_complete: true,
         machine_result: published_machine_result,
-    })
+        verified_artifacts: verified_artifacts_map(&assessment.bindings),
+    };
+
+    // Post-finalization archiving and retention run strictly after verified
+    // publication and must never rewrite the verified result on error.
+    let post_error = crate::report_history::record(project)
+        .with_context(|| {
+            format!(
+                "completed report preserved (status={status}); automatic history archive failed"
+            )
+        })
+        .and_then(|()| {
+            prune_old_invocations(project, &report.invocation_id).with_context(|| {
+                format!(
+                    "completed report preserved (status={status}); invocation retention pruning failed"
+                )
+            })
+        })
+        .err();
+    Ok((outcome, post_error))
 }
 
 fn write_preliminary_machine_result(
@@ -2527,6 +2599,7 @@ mod tests {
             passed: false,
             verdict: None,
             published_machine_result: None,
+            verified_artifacts: std::collections::BTreeMap::new(),
         }
     }
 

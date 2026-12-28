@@ -1169,6 +1169,10 @@ DAG，应先在上层编排器中显式安排 invocation 和结果映射。
 回滚须同时恢复保留的旧 flow 与兼容的不可变 Core/插件产物；不通过移除检查绕过验证。
 Engineering Policy 的 requiredness、阈值、baseline/debt/ratchet 和发布权威保持不变。
 
-## 只读验证计划
+## 只读验证计划与执行期 JSON 摘要
 
 使用 [verify --plan](verification-plan.zh-CN.md) 预览实际 scope/profile 选择、依赖和输入需求，不执行验证。新增 verification-plan/v1 输出不修改配置或政策版本。
+
+对于 Agent 与自动化内循环，`harness-gate verify --json`（含 `check --json`）、`harness-gate step <id> --json` 与 `harness-gate hook --json` 会实际执行验证并在 stdout 输出单个 [verification-result-summary/v1](../schema/verification-result-summary.schema.json) JSON 对象；需只读预览的调用方必须继续传入 `--plan`。可选失败日志摘要通过 `--failure-tail-lines <N>` 显式开启（默认 `0`，对 `builtin.secret-scan` 严禁附带）。
+
+`harness-gate secrets --json` 严格保留 `passed` 与 `findings`（受影响文件路径数组，失败时 stderr 为空），并新增仅含定位信息的 `details`（`[{ "file", "line", "rule_id" }]`，按源字节 `0x0A` 计算 1-based 行号、确定性排序去重并受 `details_truncated` 上限约束），严禁输出匹配文本、片段或可还原指纹。

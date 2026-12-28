@@ -15,6 +15,23 @@ use std::io::Read;
 use std::path::Path;
 
 const MAX_SECRET_SCAN_FILE_BYTES: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_SECRET_FINDING_DETAILS: usize = 1000;
+
+/// Location-only secret finding metadata. Never contains matched values,
+/// source snippets, columns, lengths, or reversible digests.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct SecretFindingDetail {
+    pub file: String,
+    pub line: usize,
+    pub rule_id: String,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct SecretScanOutcome {
+    pub findings: Vec<String>,
+    pub details: Vec<SecretFindingDetail>,
+    pub details_truncated: bool,
+}
 
 fn reject_oversized_file(file: &str, size: u64) -> Result<()> {
     if size > MAX_SECRET_SCAN_FILE_BYTES {
@@ -209,9 +226,34 @@ fn read_staged_scan_file(
 }
 
 pub fn scan(project: &Project, mode: SecretMode) -> std::result::Result<Vec<String>, SecretsError> {
+    scan_with_options(project, mode, None).map(|outcome| outcome.findings)
+}
+
+pub(crate) fn scan_detailed(
+    project: &Project,
+    mode: SecretMode,
+) -> std::result::Result<SecretScanOutcome, SecretsError> {
+    scan_detailed_with_limit(project, mode, MAX_SECRET_FINDING_DETAILS)
+}
+
+pub(crate) fn scan_detailed_with_limit(
+    project: &Project,
+    mode: SecretMode,
+    detail_limit: usize,
+) -> std::result::Result<SecretScanOutcome, SecretsError> {
+    scan_with_options(project, mode, Some(detail_limit))
+}
+
+fn scan_with_options(
+    project: &Project,
+    mode: SecretMode,
+    detail_limit: Option<usize>,
+) -> std::result::Result<SecretScanOutcome, SecretsError> {
     let files = scan_files(project, mode)?;
     let patterns = scanner_for_mode(project, mode).map_err(SecretsError::configuration)?;
     let mut findings = Vec::new();
+    let mut details = Vec::new();
+    let mut details_truncated = false;
 
     for file in files {
         if crate::process::cancelled() {
@@ -226,9 +268,24 @@ pub fn scan(project: &Project, mode: SecretMode) -> std::result::Result<Vec<Stri
         };
         let Some(bytes) = bytes else { continue };
         reject_oversized_file(&file, bytes.len() as u64).map_err(SecretsError::scan)?;
-        if patterns.is_match(&bytes) {
+        if let Some(limit) = detail_limit {
+            let remaining = limit.saturating_sub(details.len());
+            let (matched, file_details, file_truncated) =
+                patterns.scan_file_details(&file, &bytes, remaining);
+            if matched {
+                findings.push(file);
+            }
+            details.extend(file_details);
+            if file_truncated {
+                details_truncated = true;
+            }
+        } else if patterns.is_match(&bytes) {
             findings.push(file);
         }
+    }
+    if detail_limit.is_some() {
+        details.sort();
+        details.dedup();
     }
 
     let mode_label = match mode {
@@ -246,5 +303,145 @@ pub fn scan(project: &Project, mode: SecretMode) -> std::result::Result<Vec<Stri
         true,
     )
     .map_err(SecretsError::scan)?;
-    Ok(findings)
+    Ok(SecretScanOutcome {
+        findings,
+        details,
+        details_truncated,
+    })
+}
+
+#[cfg(test)]
+mod detail_tests {
+    use super::config::{line_number_at_offset, SecretScanner};
+    use super::*;
+    use crate::test_support::TestWorkspace;
+
+    fn default_scanner() -> SecretScanner {
+        SecretScanner::from_source(include_str!("../../presets/default.secrets.toml"))
+            .expect("default secret config")
+    }
+
+    #[test]
+    fn line_numbers_handle_lf_crlf_multiline_and_invalid_utf8_bytes() {
+        assert_eq!(line_number_at_offset(b"abc", 0), 1);
+        assert_eq!(line_number_at_offset(b"line1\nline2", 6), 2);
+        assert_eq!(line_number_at_offset(b"line1\r\nline2", 7), 2);
+        assert_eq!(line_number_at_offset(b"\xff\xfe\nbad\xff\r\nmatch", 10), 3);
+
+        let scanner = default_scanner();
+        let ghp = ["gh", "p_abcdefghijklmnopqrstuvwxyz123456"].concat();
+        let jwt_secret = ["JWT_", "SECRET=correct-horse-battery-staple"].concat();
+        let pg = [
+            "DATABASE_URL=postgresql://app:",
+            "m4pL9vQ2sR7x@db.internal/arc_admin",
+        ]
+        .concat();
+        let webhook_query = [
+            "WEBHOOK_URL=https://hooks.internal.example/notify?key=",
+            "8fbf86b6-4f96-4b69-a97c-6ec55f845db1",
+        ]
+        .concat();
+        let webhook_path = [
+            "ALERT_WEBHOOK_URL=https://hooks.internal.example/notify/",
+            "c51d43d18e6046e0b4ae192c187a44c7",
+        ]
+        .concat();
+
+        let mut payload = Vec::new();
+        payload.extend_from_slice(b"\xff\xfe invalid utf8 header\r\n");
+        payload.extend_from_slice(format!("{ghp} and {ghp}\r\n").as_bytes()); // line 2 (duplicate same rule)
+        payload.extend_from_slice(format!("{jwt_secret}\n").as_bytes()); // line 3
+        payload.extend_from_slice(format!("{pg}\r\n").as_bytes()); // line 4
+        payload.extend_from_slice(format!("{webhook_query}\n").as_bytes()); // line 5
+        payload.extend_from_slice(format!("{webhook_path}\n").as_bytes()); // line 6
+                                                                           // Local test DB placeholder must NOT match.
+        payload.extend_from_slice(
+            b"DATABASE_URL=postgresql://postgres:postgres@localhost/arc_admin_test\n",
+        );
+
+        let (matched, details, truncated) = scanner.scan_file_details("app.env", &payload, 100);
+        assert!(matched);
+        assert!(!truncated);
+        assert_eq!(
+            details,
+            vec![
+                SecretFindingDetail {
+                    file: "app.env".into(),
+                    line: 2,
+                    rule_id: "provider-token".into(),
+                },
+                SecretFindingDetail {
+                    file: "app.env".into(),
+                    line: 3,
+                    rule_id: "named-secret".into(),
+                },
+                SecretFindingDetail {
+                    file: "app.env".into(),
+                    line: 4,
+                    rule_id: "postgres-credentials".into(),
+                },
+                SecretFindingDetail {
+                    file: "app.env".into(),
+                    line: 5,
+                    rule_id: "secret-bearing-webhook-url".into(),
+                },
+                SecretFindingDetail {
+                    file: "app.env".into(),
+                    line: 6,
+                    rule_id: "secret-bearing-webhook-url".into(),
+                },
+            ]
+        );
+
+        // Zero plaintext leakage: serialized JSON has only file, line, rule_id.
+        let serialized = serde_json::to_string(&details).unwrap();
+        for forbidden in [
+            &ghp,
+            "correct-horse-battery-staple",
+            "m4pL9vQ2sR7x",
+            "8fbf86b6-4f96-4b69-a97c-6ec55f845db1",
+            "c51d43d18e6046e0b4ae192c187a44c7",
+        ] {
+            assert!(
+                !serialized.contains(forbidden),
+                "leaked secret: {forbidden}"
+            );
+        }
+    }
+
+    #[test]
+    fn detail_budget_truncates_details_without_dropping_affected_files() {
+        let workspace = TestWorkspace::new("secrets-detail-budget");
+        crate::preset::init(&workspace.root, "generic", false).expect("init");
+        workspace.init_git();
+        let ghp = ["gh", "p_abcdefghijklmnopqrstuvwxyz123456"].concat();
+        let aws = ["AK", "IAIOSFODNN7EXAMPLE"].concat();
+        fs::write(workspace.root.join("a.txt"), format!("{ghp}\n{aws}\n")).unwrap();
+        fs::write(workspace.root.join("b.txt"), format!("ok\n{ghp}\n")).unwrap();
+        let project = Project::discover(Some(workspace.root.clone()), None).unwrap();
+
+        let outcome = scan_detailed_with_limit(&project, SecretMode::WorkingTree, 1).expect("scan");
+        assert_eq!(outcome.findings, vec!["a.txt", "b.txt"]);
+        assert_eq!(outcome.details.len(), 1);
+        assert!(outcome.details_truncated);
+        assert_eq!(outcome.details[0].file, "a.txt");
+        assert_eq!(outcome.details[0].line, 1);
+        assert_eq!(outcome.details[0].rule_id, "provider-token");
+
+        let full = scan_detailed(&project, SecretMode::WorkingTree).expect("full scan");
+        assert_eq!(full.findings, vec!["a.txt", "b.txt"]);
+        assert!(!full.details_truncated);
+        assert_eq!(full.details.len(), 3);
+        assert_eq!(
+            full.details
+                .iter()
+                .map(|d| (d.file.as_str(), d.line, d.rule_id.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("a.txt", 1, "provider-token"),
+                ("a.txt", 2, "provider-token"),
+                ("b.txt", 2, "provider-token"),
+            ]
+        );
+    }
 }

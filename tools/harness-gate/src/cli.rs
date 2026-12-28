@@ -222,12 +222,22 @@ pub(crate) enum Commands {
         /// Explain the execution plan without running gates, commands or collectors.
         #[arg(long)]
         plan: bool,
-        /// Emit a versioned plan envelope (requires --plan).
-        #[arg(long, requires = "plan")]
+        /// Emit machine-readable JSON (verification-plan/v1 with --plan; verification-result-summary/v1 when executing).
+        #[arg(long)]
         json: bool,
+        /// Opt-in bounded, redacted tail lines from verified failing step logs (0 disables excerpts).
+        #[arg(long, default_value_t = 0, value_name = "N", conflicts_with = "plan")]
+        failure_tail_lines: usize,
     },
     /// Run the staged, fast verification profile used by pre-commit.
-    Hook,
+    Hook {
+        /// Emit a verification-result-summary/v1 JSON envelope on stdout.
+        #[arg(long)]
+        json: bool,
+        /// Opt-in bounded, redacted tail lines from verified failing step logs (0 disables excerpts).
+        #[arg(long, default_value_t = 0, value_name = "N")]
+        failure_tail_lines: usize,
+    },
     /// Extract one trace's error context from JSON Lines logs.
     ParseLogs {
         #[arg(short, long)]
@@ -249,6 +259,12 @@ pub(crate) enum Commands {
     Step {
         /// Step id from flow.toml, for example api.clippy.
         id: String,
+        /// Emit a verification-result-summary/v1 JSON envelope on stdout.
+        #[arg(long)]
+        json: bool,
+        /// Opt-in bounded, redacted tail lines from verified failing step logs (0 disables excerpts).
+        #[arg(long, default_value_t = 0, value_name = "N")]
+        failure_tail_lines: usize,
     },
     /// Initialize flow and reference quality packs; provision trusted inputs before verify.
     Init {
@@ -515,5 +531,86 @@ mod podman_capture_cli_tests {
         ] {
             assert!(Cli::try_parse_from(base.into_iter().chain(extra)).is_err());
         }
+    }
+}
+
+#[cfg(test)]
+mod machine_json_cli_tests {
+    use super::*;
+
+    #[test]
+    fn verify_step_and_hook_accept_json_and_opt_in_failure_tail_lines() {
+        let verify = Cli::try_parse_from(["harness-gate", "verify", "--json"]).unwrap();
+        assert!(matches!(
+            verify.command,
+            Commands::Verify {
+                plan: false,
+                json: true,
+                failure_tail_lines: 0,
+                ..
+            }
+        ));
+        let check = Cli::try_parse_from([
+            "harness-gate",
+            "check",
+            "--json",
+            "--failure-tail-lines",
+            "15",
+        ])
+        .unwrap();
+        assert!(matches!(
+            check.command,
+            Commands::Verify {
+                plan: false,
+                json: true,
+                failure_tail_lines: 15,
+                ..
+            }
+        ));
+        let plan = Cli::try_parse_from(["harness-gate", "verify", "--plan", "--json"]).unwrap();
+        assert!(matches!(
+            plan.command,
+            Commands::Verify {
+                plan: true,
+                json: true,
+                failure_tail_lines: 0,
+                ..
+            }
+        ));
+        assert!(Cli::try_parse_from([
+            "harness-gate",
+            "verify",
+            "--plan",
+            "--failure-tail-lines",
+            "5",
+        ])
+        .is_err());
+
+        let step = Cli::try_parse_from([
+            "harness-gate",
+            "step",
+            "api.test",
+            "--json",
+            "--failure-tail-lines",
+            "10",
+        ])
+        .unwrap();
+        assert!(matches!(
+            step.command,
+            Commands::Step {
+                id,
+                json: true,
+                failure_tail_lines: 10
+            } if id == "api.test"
+        ));
+
+        let hook = Cli::try_parse_from(["harness-gate", "hook", "--json"]).unwrap();
+        assert!(matches!(
+            hook.command,
+            Commands::Hook {
+                json: true,
+                failure_tail_lines: 0
+            }
+        ));
     }
 }

@@ -27,6 +27,7 @@ const KEYWORDS: &[&str] = &[
     "default",
 ];
 
+#[allow(dead_code)]
 pub fn load_machine_result_schema() -> Value {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../schema/machine-result.schema.json");
@@ -34,8 +35,22 @@ pub fn load_machine_result_schema() -> Value {
         .expect("parse machine-result schema")
 }
 
+#[allow(dead_code)]
 pub fn validate_machine_result(instance: &Value) -> Result<(), String> {
     validate_document(&load_machine_result_schema(), instance)
+}
+
+#[allow(dead_code)]
+pub fn load_verification_result_summary_schema() -> Value {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../schema/verification-result-summary.schema.json");
+    serde_json::from_slice(&std::fs::read(path).expect("read verification-result-summary schema"))
+        .expect("parse verification-result-summary schema")
+}
+
+#[allow(dead_code)]
+pub fn validate_verification_result_summary(instance: &Value) -> Result<(), String> {
+    validate_document(&load_verification_result_summary_schema(), instance)
 }
 
 pub fn validate_document(schema: &Value, instance: &Value) -> Result<(), String> {

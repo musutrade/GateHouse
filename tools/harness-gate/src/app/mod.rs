@@ -144,6 +144,7 @@ pub(crate) fn run_cli(cli: Cli) -> Result<bool, CliError> {
             components,
             profile,
             json,
+            failure_tail_lines: _,
         } => plan::run(
             cli.project_root.clone(),
             cli.config.clone(),
@@ -502,6 +503,72 @@ fn check_config_json(
     }
 }
 
+fn execution_json_context(
+    command: &Commands,
+) -> Option<(
+    crate::verify::SummaryCommand,
+    Option<String>,
+    Option<String>,
+)> {
+    match command {
+        Commands::Verify {
+            plan: false,
+            json: true,
+            profile,
+            scope,
+            snapshot,
+            snapshot_source,
+            ..
+        } => {
+            let input_mode = if *snapshot {
+                match snapshot_source.unwrap_or(crate::cli::SnapshotSource::Directory) {
+                    crate::cli::SnapshotSource::Directory => "directory",
+                    crate::cli::SnapshotSource::Index => "index",
+                }
+            } else {
+                match scope.mode() {
+                    crate::scope::ScopeMode::WorkingTree => "working-tree",
+                    crate::scope::ScopeMode::Staged => "staged",
+                    crate::scope::ScopeMode::Base(_) => "base",
+                    crate::scope::ScopeMode::All => "all",
+                }
+            };
+            Some((
+                crate::verify::SummaryCommand::Verify,
+                profile.clone(),
+                Some(input_mode.to_string()),
+            ))
+        }
+        Commands::Step { id, json: true, .. } => Some((
+            crate::verify::SummaryCommand::Step,
+            Some(format!("step:{id}")),
+            Some("working-tree".to_string()),
+        )),
+        Commands::Hook { json: true, .. } => Some((
+            crate::verify::SummaryCommand::Hook,
+            None,
+            Some("staged".to_string()),
+        )),
+        _ => None,
+    }
+}
+
+fn emit_pre_invocation_json(
+    context: (
+        crate::verify::SummaryCommand,
+        Option<String>,
+        Option<String>,
+    ),
+    error: &CliError,
+) -> Result<bool, CliError> {
+    let summary = crate::verify::pre_invocation_summary(context.0, context.1, context.2, error);
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&summary).map_err(anyhow::Error::from)?
+    );
+    Ok(false)
+}
+
 fn run_project(
     root: Option<std::path::PathBuf>,
     config: Option<std::path::PathBuf>,
@@ -510,6 +577,7 @@ fn run_project(
     plugins: crate::plugins::HostOptions,
     step_cache_dir: Option<std::path::PathBuf>,
 ) -> Result<bool, CliError> {
+    let json_context = execution_json_context(&command);
     let is_config_check = matches!(
         &command,
         Commands::Config {
@@ -543,13 +611,25 @@ fn run_project(
             print_human_config_error(&error);
             return Ok(false);
         }
-        Err(error) => return Err(error.into()),
+        Err(error) => {
+            let cli_error = CliError::from(error);
+            if let Some(context) = json_context {
+                return emit_pre_invocation_json(context, &cli_error);
+            }
+            return Err(cli_error);
+        }
     };
     project.replay_state_dir = replay_state_dir;
     project.plugins = plugins;
     project.step_cache_dir = step_cache_dir;
     if !is_config_check {
-        project.prepare()?;
+        if let Err(error) = project.prepare() {
+            let cli_error = CliError::from(error);
+            if let Some(context) = json_context {
+                return emit_pre_invocation_json(context, &cli_error);
+            }
+            return Err(cli_error);
+        }
     }
     commands::run(&project, command)
 }

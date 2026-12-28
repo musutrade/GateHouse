@@ -13,7 +13,31 @@ harness-gate verify --plan --components backend,frontend --profile full --json
 ~~~
 
 组件显式选择与 staged/base/all 互斥，profile 来自显式参数或项目默认值。
-check 别名同样支持 --plan；不带 --plan 的 verify --json 会报用法错误。
+check 别名同样支持 --plan。
+
+> **显式 CLI 契约修订（Issue #204 迁移提示）：** 此前不带 `--plan` 的裸
+> `harness-gate verify --json` 会直接报参数用法错误。自本次契约修订起，
+> `harness-gate verify --json`（含 `check` 别名）、`harness-gate step <id> --json`
+> 与 `harness-gate hook --json` 将**实际执行验证**并在 stdout 输出单个
+> [verification-result-summary/v1](../schema/verification-result-summary.schema.json)
+> JSON 对象，退出码与终版 Core 裁决严格一致。**依赖只读预览的旧调用方必须继续显式传入
+> `--plan`（`verify --plan --json`）**；`verify --plan --json` 严格保持只读无副作用与
+> `verification-plan/v1` 格式不变，且 `--plan` 与 `--failure-tail-lines` 互斥。
+
+### 执行期 JSON 摘要（`verification-result-summary/v1`）
+
+执行期 `--json` 摘要直接从本次调用内存终验状态投影白名单字段，不重新序列化原始
+`VerificationReport`，也不回读磁盘 `.harness-gate/reports/test_result.json` 镜像。
+`--json` 模式下 stdout 仅输出单个合法 UTF-8 JSON 对象，不混入进度条、ANSI 颜色或子进程输出。
+`invocation_state` 明确区分 `pre_invocation_failed`、`pending_finalization`、`completed`
+与 `completed_with_post_finalization_error`。单步（`step`）、局部（`hook` / `not_collected`）、
+flow-only（`not_configured`）或 `WAIVED` 永不伪装为完整质量 `pass`。
+
+可选失败日志摘录通过 `--failure-tail-lines <N>` 显式开启（人类与 JSON 模式默认均为 `0`）。
+开启后仅读取本次已核验绑定的失败外部步骤日志，先在受限读取预算内对完整敏感上下文脱敏再截断
+（超预算或跨边界无法安全处理则省略），对 `builtin.secret-scan` 严禁附带任何日志内容；
+架构审计违规仅投影安全定位字段（`file`、`line`、`rule`、稳定 `harness-findings/1` ID），
+所有摘录均显式标记 `untrusted_data: true`。
 
 成功预览退出 0，status=planned；这只表示计划已构造，verification_result
 始终为 null，runtime_inputs=not_validated，不代表验证 PASS。

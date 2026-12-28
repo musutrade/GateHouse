@@ -14,7 +14,40 @@ harness-gate verify --plan --components backend,frontend --profile full --json
 
 Explicit components conflict with staged/base/all, as in execution. A profile
 comes from --profile or project.default_profile. The check alias also accepts
---plan. Bare verify --json is rejected to avoid suggesting a JSON execution mode.
+--plan.
+
+> **Explicit CLI contract revision (Issue #204 — migration notice):** Previously,
+> bare `harness-gate verify --json` without `--plan` exited with a CLI usage
+> error. Starting with this contract revision, `harness-gate verify --json`
+> (including the `check` alias), `harness-gate step <id> --json`, and
+> `harness-gate hook --json` **execute verification** and emit a single
+> [verification-result-summary/v1](../schema/verification-result-summary.schema.json)
+> JSON object on stdout with an exit code matching the final Core verdict.
+> **Callers expecting a read-only preview MUST continue to pass `--plan`
+> (`verify --plan --json`)**, which remains strictly read-only with zero side
+> effects and emits `verification-plan/v1`. Passing `--failure-tail-lines` with
+> `--plan` is rejected as a CLI conflict.
+
+### Execution JSON summary (`verification-result-summary/v1`)
+
+Execution `--json` outputs are projected directly from the current invocation's
+in-memory finalized state rather than re-serializing raw `VerificationReport` or
+re-reading `.harness-gate/reports/test_result.json` from disk. In `--json` mode,
+stdout carries only one valid UTF-8 JSON object without progress bars, ANSI
+colors, or child output. `invocation_state` explicitly distinguishes
+`pre_invocation_failed`, `pending_finalization`, `completed`, and
+`completed_with_post_finalization_error`. Single-step (`step`), partial (`hook`
+or `not_collected`), flow-only (`not_configured`), and `WAIVED` runs never
+masquerade as full quality `pass`.
+
+Optional bounded failure log excerpts are opt-in via `--failure-tail-lines <N>`
+(default `0` in both human and JSON modes). When enabled, Core only reads
+verified invocation-bound failing external step logs within a bounded read
+budget, redacting full sensitive context before truncation (omitting logs that
+exceed the safe read budget or cross secret boundaries) and strictly prohibiting
+any content from `builtin.secret-scan`. Architecture audit failures project only
+safe location fields (`file`, `line`, `rule`, stable `harness-findings/1` ID).
+All excerpts and violation summaries are marked `untrusted_data: true`.
 
 A successful preview exits 0 with status planned. This means the selection plan
 was constructed, never that verification passed. verification_result is always

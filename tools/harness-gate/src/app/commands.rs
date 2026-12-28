@@ -53,7 +53,8 @@ pub(super) fn run(project: &Project, command: Commands) -> Result<bool, CliError
             components,
             profile,
             plan: _,
-            json: _,
+            json,
+            failure_tail_lines,
         } => run_verify_snapshot(
             project,
             snapshot,
@@ -62,15 +63,39 @@ pub(super) fn run(project: &Project, command: Commands) -> Result<bool, CliError
             args.mode(),
             components,
             profile,
+            crate::verify::ExecutionOptions {
+                json,
+                failure_tail_lines,
+            },
         ),
-        Commands::Hook => run_hook(project),
+        Commands::Hook {
+            json,
+            failure_tail_lines,
+        } => run_hook(
+            project,
+            crate::verify::ExecutionOptions {
+                json,
+                failure_tail_lines,
+            },
+        ),
         Commands::ParseLogs { input, output } => {
             crate::audit::parse_logs(&input, &output)?;
             println!("Error context: {}", output.display());
             Ok(true)
         }
         Commands::Config { action } => run_config(project, action),
-        Commands::Step { id } => Ok(crate::verify::run_step(project, &id)?.passed),
+        Commands::Step {
+            id,
+            json,
+            failure_tail_lines,
+        } => run_step(
+            project,
+            &id,
+            crate::verify::ExecutionOptions {
+                json,
+                failure_tail_lines,
+            },
+        ),
         Commands::Init { .. }
         | Commands::Presets
         | Commands::Schema { .. }
@@ -194,17 +219,19 @@ fn run_secrets(project: &Project, staged: bool, json: bool) -> Result<bool, CliE
     } else {
         crate::secrets::SecretMode::WorkingTree
     };
-    let findings = crate::secrets::scan(project, mode)?;
+    let outcome = crate::secrets::scan_detailed(project, mode)?;
     if json {
         println!(
             "{}",
             serde_json::to_string_pretty(&serde_json::json!({
-                "passed": findings.is_empty(),
-                "findings": findings,
+                "passed": outcome.findings.is_empty(),
+                "findings": outcome.findings,
+                "details": outcome.details,
+                "details_truncated": outcome.details_truncated,
             }))
             .map_err(anyhow::Error::from)?
         );
-    } else if findings.is_empty() {
+    } else if outcome.findings.is_empty() {
         println!("{}", ui::pass("Secret scan passed"));
     } else {
         eprintln!(
@@ -212,16 +239,19 @@ fn run_secrets(project: &Project, staged: bool, json: bool) -> Result<bool, CliE
             crate::failure::render_terminal(
                 crate::failure::FailureCode::SecretScanFailure,
                 "secret scan",
-                Some(&format!("Blocking findings in {} file(s)", findings.len())),
+                Some(&format!(
+                    "Blocking findings in {} file(s)",
+                    outcome.findings.len()
+                )),
                 Some(&project.reports.join("secret_scan.json").to_string_lossy()),
             )
         );
-        for file in &findings {
+        for file in &outcome.findings {
             eprintln!("  {file}");
         }
         eprintln!("Remove and revoke each credential before continuing.");
     }
-    Ok(findings.is_empty())
+    Ok(outcome.findings.is_empty())
 }
 
 fn run_audit(project: &Project, json: bool) -> Result<bool, CliError> {
@@ -263,6 +293,7 @@ fn run_audit(project: &Project, json: bool) -> Result<bool, CliError> {
     Ok(outcome.total_violations == 0)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_verify_snapshot(
     project: &Project,
     snapshot: bool,
@@ -271,20 +302,33 @@ fn run_verify_snapshot(
     mode: ScopeMode,
     components: Vec<String>,
     profile: Option<String>,
+    options: crate::verify::ExecutionOptions,
 ) -> Result<bool, CliError> {
     let snapshot_project;
     let project = if snapshot {
-        snapshot_project = match snapshot_source.unwrap_or(crate::cli::SnapshotSource::Directory) {
+        let prepared = match snapshot_source.unwrap_or(crate::cli::SnapshotSource::Directory) {
             crate::cli::SnapshotSource::Directory => {
-                project.directory_snapshot(snapshot_destination.as_deref())?
+                project.directory_snapshot(snapshot_destination.as_deref())
             }
-            crate::cli::SnapshotSource::Index => project.clone(),
+            crate::cli::SnapshotSource::Index => Ok(project.clone()),
+        };
+        snapshot_project = match prepared {
+            Ok(p) => p,
+            Err(error) => {
+                return handle_pre_invocation_error(
+                    crate::verify::SummaryCommand::Verify,
+                    profile,
+                    Some("directory".into()),
+                    options,
+                    error.into(),
+                );
+            }
         };
         &snapshot_project
     } else {
         project
     };
-    run_verify(project, mode, components, profile)
+    run_verify(project, mode, components, profile, options)
 }
 
 fn run_verify(
@@ -292,36 +336,183 @@ fn run_verify(
     mode: ScopeMode,
     components: Vec<String>,
     profile: Option<String>,
+    options: crate::verify::ExecutionOptions,
 ) -> Result<bool, CliError> {
-    let execution_project = match &mode {
+    let profile_name = profile.unwrap_or_else(|| project.config.project.default_profile.clone());
+    let execution_project = match build_verify_project(project, &mode) {
+        Ok(project) => project,
+        Err(error) => {
+            return handle_pre_invocation_error(
+                crate::verify::SummaryCommand::Verify,
+                Some(profile_name),
+                None,
+                options,
+                error,
+            );
+        }
+    };
+    let input_mode = execution_project.input().mode.as_str().to_string();
+    let selected = match crate::verify::select_scope(&execution_project, &mode, &components, false)
+    {
+        Ok(scope) => scope,
+        Err(error) => {
+            return handle_pre_invocation_error(
+                crate::verify::SummaryCommand::Verify,
+                Some(profile_name),
+                Some(input_mode),
+                options,
+                error,
+            );
+        }
+    };
+    if options == crate::verify::ExecutionOptions::default() {
+        return Ok(crate::verify::run(
+            &execution_project,
+            selected,
+            &profile_name,
+            matches!(mode, ScopeMode::Staged),
+        )?
+        .passed);
+    }
+    let outcome = crate::verify::run_with_options(
+        &execution_project,
+        selected,
+        &profile_name,
+        matches!(mode, ScopeMode::Staged),
+        options,
+    );
+    finish_execution(
+        crate::verify::SummaryCommand::Verify,
+        &execution_project,
+        Some(profile_name),
+        Some(input_mode),
+        outcome,
+        options,
+    )
+}
+
+fn build_verify_project(project: &Project, mode: &ScopeMode) -> Result<Project, CliError> {
+    Ok(match mode {
         ScopeMode::Staged => project.staged_snapshot()?,
         ScopeMode::Base(_) => project.clone().with_input_mode(InputMode::Base),
         ScopeMode::All if project.input().content.is_some() => project.clone(),
         ScopeMode::All => project.clone().with_input_mode(InputMode::All),
         ScopeMode::WorkingTree => project.clone(),
-    };
-    let selected = crate::verify::select_scope(&execution_project, &mode, &components, false)?;
-    let profile =
-        profile.unwrap_or_else(|| execution_project.config.project.default_profile.clone());
-    Ok(crate::verify::run(
-        &execution_project,
-        selected,
-        &profile,
-        matches!(mode, ScopeMode::Staged),
-    )?
-    .passed)
+    })
 }
 
-fn run_hook(project: &Project) -> Result<bool, CliError> {
-    let execution_project = project.staged_snapshot()?;
-    let selected = crate::scope::detect(&execution_project, &ScopeMode::Staged)?;
-    Ok(crate::verify::run(
+fn run_hook(project: &Project, options: crate::verify::ExecutionOptions) -> Result<bool, CliError> {
+    let profile_name = project.config.project.hook_profile.clone();
+    let execution_project = match project.staged_snapshot() {
+        Ok(project) => project,
+        Err(error) => {
+            return handle_pre_invocation_error(
+                crate::verify::SummaryCommand::Hook,
+                Some(profile_name),
+                Some("staged".into()),
+                options,
+                error.into(),
+            );
+        }
+    };
+    let selected = match crate::scope::detect(&execution_project, &ScopeMode::Staged) {
+        Ok(scope) => scope,
+        Err(error) => {
+            return handle_pre_invocation_error(
+                crate::verify::SummaryCommand::Hook,
+                Some(profile_name),
+                Some("staged".into()),
+                options,
+                error.into(),
+            );
+        }
+    };
+    let outcome =
+        crate::verify::run_with_options(&execution_project, selected, &profile_name, true, options);
+    finish_execution(
+        crate::verify::SummaryCommand::Hook,
         &execution_project,
-        selected,
-        &execution_project.config.project.hook_profile,
-        true,
-    )?
-    .passed)
+        Some(profile_name),
+        Some("staged".into()),
+        outcome,
+        options,
+    )
+}
+
+fn run_step(
+    project: &Project,
+    id: &str,
+    options: crate::verify::ExecutionOptions,
+) -> Result<bool, CliError> {
+    if options == crate::verify::ExecutionOptions::default() {
+        return Ok(crate::verify::run_step(project, id)?.passed);
+    }
+    let outcome = crate::verify::run_step_with_options(project, id, options);
+    finish_execution(
+        crate::verify::SummaryCommand::Step,
+        project,
+        Some(format!("step:{id}")),
+        Some(project.input().mode.as_str().to_string()),
+        outcome,
+        options,
+    )
+}
+
+fn handle_pre_invocation_error(
+    command: crate::verify::SummaryCommand,
+    profile: Option<String>,
+    input_mode: Option<String>,
+    options: crate::verify::ExecutionOptions,
+    error: CliError,
+) -> Result<bool, CliError> {
+    if !options.json {
+        return Err(error);
+    }
+    let summary = crate::verify::pre_invocation_summary(command, profile, input_mode, &error);
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&summary).map_err(anyhow::Error::from)?
+    );
+    Ok(false)
+}
+
+fn finish_execution(
+    command: crate::verify::SummaryCommand,
+    project: &Project,
+    profile_hint: Option<String>,
+    input_mode_hint: Option<String>,
+    outcome: crate::verify::ExecutionOutcome,
+    options: crate::verify::ExecutionOptions,
+) -> Result<bool, CliError> {
+    if !options.json {
+        if let Some(error) = outcome.error {
+            return Err(error.into());
+        }
+        return Ok(outcome.report.is_some_and(|report| report.passed));
+    }
+    let command_error = outcome
+        .error
+        .as_ref()
+        .map(|error| crate::verify::CommandErrorSummary {
+            code: crate::error::CodedError::code(error).to_string(),
+            message: crate::utils::redaction::redact_text(&error.to_string()),
+        });
+    let summary = crate::verify::build_execution_summary(
+        command,
+        Some(project),
+        outcome.report.as_ref(),
+        outcome.invocation_id.as_deref(),
+        outcome.invocation_state,
+        profile_hint,
+        input_mode_hint,
+        command_error,
+        options.failure_tail_lines,
+    );
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&summary).map_err(anyhow::Error::from)?
+    );
+    Ok(summary.passed)
 }
 
 fn run_config(project: &Project, action: ConfigAction) -> Result<bool, CliError> {
