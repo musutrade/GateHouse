@@ -885,6 +885,16 @@ exclude_patterns = []
 
 auditor 是确定性的整文件正则扫描器，不是语言 parser。正则默认启用 multi-line 模式，因此 `^`/`$` 仍按代码行匹配，`\s` 可以跨行；需要让 `.` 跨行时应在规则中显式使用 `(?s)`。报告定位到匹配起始行。`[engine.comment_syntax.<扩展名>]` 可配置行注释、块注释和字符串定界符；扫描器会跟踪这些词法状态，避免把字符串中的注释标记当成真实注释。需要抽象语法树级判断时，应使用项目语言自己的 lint 工具，并把该工具配置成一个 step。
 
+### 13.3 可选结构依赖方向规则（`[[dependency_rules]]`）
+
+Audit v2 新增可选 `[[dependency_rules]]` 用于单一关系的结构化依赖方向审计（缺省时与既有正则 Audit v2 完全等价）。声明即必需且 fail-closed：
+
+- `relation`：当前仅支持 `"cargo-workspace-direct-normal/v1"`（单个 Cargo workspace 固定 target/features 下的直接 `normal` 包依赖 `consumer -> dependency`）；
+- `graph_path` 与 `expected_graph_sha256`：外部受控生成的 [dependency-graph/v1](../schema/dependency-graph.schema.json) 事实相对路径及其固定 SHA-256（在有界读取后对同一份原始字节先验摘要再解析）；
+- `workspace_manifest`、`lockfile`、`source_inputs` 与 `resolution`：绑定当前 `execution_root`（含 staged snapshot）与独立解析选项摘要（避免循环嵌入）；
+- `member_layers`、`allowed_edges`、`allow_same_layer`、`forbid_cycles = true`：显式成员→层映射与允许有序层对，禁止通配符、自环与环；
+- 缺失、未解析、不完整、摘要/源/锁/选项漂移、越界/链接、超限/超时或命中 `[paths].exclude` 覆盖冲突一律 fail-closed 阻断（无正则兜底），违规计入 `arch_violations` 并透传至 `verify`、`#204` 摘要与 `#69` 只读 findings/SARIF。
+
 ## 15. 最小完整示例
 
 ```toml

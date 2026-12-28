@@ -110,6 +110,18 @@ and expanded selection; prior series reports cannot be mixed with these results.
 Thresholds, selected hotspots and debt/ratchet rules remain unchanged. See the
 [selection review](../../docs/quality/issue-198/README.md).
 
+GH-202 Phase 1 / GH-207 Track A / GH-208 Track B extends risk selection to
+`gh202-gh208-wave4/1`, adding the new Lean 4 verified policy/ratchet kernels
+(`quality-core/verified-kernels/src/{policy,ratchet}.rs`), the split
+`src/verify/report/{model,presentation,storage,evidence,retention}.rs`
+submodules, and the structural dependency audit sources
+(`src/audit/{config,graph,mod,report}.rs`) to the prior inventory and
+registering all new production files under their blocking boundaries in
+`production-source-2`. Both commits are recollected with the same pinned
+analyzer and expanded selection; prior series reports (including
+`gh198-verified-kernels/1`) cannot be mixed with these results. Thresholds,
+selected hotspots and debt/ratchet rules remain unchanged.
+
 Individual diagnostic commands use the same report formats:
 
 ```bash

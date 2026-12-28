@@ -86,23 +86,39 @@ require explicit proven cleanup and a report-directory guard.
 
 A container's immutable runtime object ID is bound after inspection through
 `bind_runtime_identity`; repository configuration cannot substitute that identity.
-[`RunningService::drop`](../tools/harness-gate/src/service/mod.rs) verifies runtime
-ownership, attempts the runtime stop, then calls `release_checked`. If stopping
-fails, it retains the lease marker and records cleanup failure. **Releasing a
-lease alone does not stop the runtime resource.** Keep this ordering when
-changing adapters or moving container-specific code out of Core.
+Active container services managed by [`RunningService`](../tools/harness-gate/src/service/mod.rs)
+hold a `ManagedLifecycle` backed by the lifecycle journal (`lifecycle_public::ManagedLifecycle`),
+not a legacy `ResourceLease`. `RunningService::drop` calls `ManagedLifecycle::cleanup`,
+records any cleanup error in `cleanup_errors` (and emits a stderr warning), and
+`ServiceManager::cleanup` collects those errors so [`verify`](../tools/harness-gate/src/verify/mod.rs)
+merges them into execution errors or a standalone `service.cleanup` failure.
+`ServiceLease::drop` releases a shared service reference. Legacy container lease
+records (`service/lease.rs` + `service/lease/container.rs`) are handled only through
+explicit recovery/inspection paths (validating project, filename, ownership label,
+fresh inspection, and immutable object ID before removing the marker after stop
+succeeds); production `service/lease/retired.rs` explicitly rejects legacy CLI engine
+mutations. **Releasing a lease alone does not stop the runtime resource.** Keep this
+ordering when changing adapters or moving container-specific code out of Core.
 
-`release_checked(self)` stops and joins the heartbeat before releasing ownership,
-returns failures, and suppresses another release attempt on drop. Heartbeat
-failure blocks release and ownership verification. `retain(self)` stops renewal
-and leaves the marker for inspection. Plain `Drop` attempts release but cannot
-return its error; use checked release when a caller must report the outcome.
+In [`ResourceLease`](../tools/harness-gate/src/service/lease.rs), `release_checked`,
+`retain`, and `release_before_guard_close` are `#[cfg(test)]` helpers. In production
+(such as `Invocation._lease` in `src/verify/report.rs`), cleanup runs through
+`ResourceLease::drop`, which calls `finish_release()` (stopping and joining the
+heartbeat thread, then invoking `release()`, then clearing `release_on_drop`) and
+discards any `Err` (and `stop_heartbeat` discards join errors). Heartbeat failure
+records `heartbeat_error` and blocks `release()` so the marker is retained rather
+than deleted under uncertain ownership. Do not claim `ResourceLease::drop` errors
+propagate to the CLI caller; observable consequences on drop are marker removal plus
+release-certificate creation on success, or marker retention without a valid release
+certificate on failure.
 
-For report directories, checked release writes the release certificate while the
+For report directories, `release()` writes and syncs the release certificate while the
 marker still protects the directory, then removes the marker. The directory
-guard remains held through that sequence. A missing report marker is an error;
-ordinary lease release tolerates a missing marker. Do not generalize the latter
-behavior to report-directory completion or treat expiry as proof of completion.
+guard remains held through that sequence. A missing report marker is an error
+(preventing certificate issuance, or invalidating the certificate if the marker
+disappeared mid-release); ordinary lease release tolerates a missing marker. Do not
+generalize the latter behavior to report-directory completion or treat expiry as
+proof of completion.
 
 ## Verification reports: completion is an evidence transition
 
@@ -113,7 +129,9 @@ not one filesystem transaction. The invocation-specific directory is allocated
 with a lease by [`allocate_invocation`](../tools/harness-gate/src/verify/report.rs).
 Compatibility copies do not replace the invocation's bound evidence.
 
-`report::write` uses two-phase publication driven by execution facts frozen once
+Production verification enters report publication via `write_with_outcome` ->
+`write_core` (the bare `report::write` helper is `#[cfg(test)]`). Publication uses
+two-phase publication driven by execution facts frozen once
 at the final decision boundary. Phase 1 writes a preliminary machine result
 explicitly marked as incomplete (`EVIDENCE_PENDING`), redacts invocation files
 once, renders and redacts candidate presentations (`test_result.md`, optional

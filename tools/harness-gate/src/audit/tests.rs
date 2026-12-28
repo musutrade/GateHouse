@@ -337,6 +337,7 @@ fn architecture_rule_detects_multiline_raw_sql_and_query_builder() {
         paths: PathsConfig::default(),
         hard_rules: Vec::new(),
         arch_rules: vec![service_rule],
+        dependency_rules: Vec::new(),
     };
 
     let violations = scan_arch_rules(&test_dir.0, &config, &[]).expect("scan service SQL fixtures");
@@ -372,6 +373,7 @@ fn architecture_rule_scans_every_configured_root() {
             exclude_patterns: Vec::new(),
             allowlist: Vec::new(),
         }],
+        dependency_rules: Vec::new(),
     };
 
     assert_eq!(
@@ -483,6 +485,7 @@ fn missing_rule_root_fails_closed() {
             allowlist: Vec::new(),
         }],
         arch_rules: Vec::new(),
+        dependency_rules: Vec::new(),
     };
 
     let error =
@@ -507,6 +510,7 @@ fn rule_root_cannot_escape_project() {
             allowlist: Vec::new(),
         }],
         arch_rules: Vec::new(),
+        dependency_rules: Vec::new(),
     };
 
     let error = validate_audit_config(&test_dir.0, &config)
@@ -547,6 +551,7 @@ fn report_keeps_rule_names_with_shared_prefixes_separate() {
             },
         ],
         arch_rules: Vec::new(),
+        dependency_rules: Vec::new(),
     };
     let violations = vec![
         Violation {
@@ -881,4 +886,45 @@ fn log_parser_rejects_an_oversized_line_before_retaining_it() {
         log_parser::extract_error_context(&input.to_string_lossy(), &output.to_string_lossy())
             .expect_err("oversized log line must fail closed");
     assert!(error.to_string().contains("exceeds 1048576 bytes"));
+}
+
+#[test]
+fn validate_audit_config_checks_arch_rules_positive_and_negative() {
+    let test_dir = TestDir::new("validate-arch-rule");
+    let pages = test_dir.child("pages");
+    fs::write(pages.join("page.ts"), "export const ok = 1;\n").expect("write page");
+    let valid_rule = ArchRule {
+        name: "component-rule".into(),
+        layer: "component".into(),
+        paths: vec!["pages".into()],
+        extensions: vec!["ts".into()],
+        forbidden_patterns: vec!["HttpClient".into()],
+        allowed_patterns: vec!["// allowed".into()],
+        suggestion: "use service".into(),
+        exclude_patterns: vec!["ignore".into()],
+        allowlist: Vec::new(),
+    };
+    let config = Config {
+        version: AUDIT_CONFIG_VERSION,
+        engine: configured_audit().engine,
+        paths: PathsConfig::default(),
+        hard_rules: Vec::new(),
+        arch_rules: vec![valid_rule.clone()],
+        dependency_rules: Vec::new(),
+    };
+    assert!(validate_audit_config(&test_dir.0, &config).is_ok());
+
+    let mut bad_rule = valid_rule;
+    bad_rule.suggestion = "   ".into();
+    let bad_config = Config {
+        version: AUDIT_CONFIG_VERSION,
+        engine: configured_audit().engine,
+        paths: PathsConfig::default(),
+        hard_rules: Vec::new(),
+        arch_rules: vec![bad_rule],
+        dependency_rules: Vec::new(),
+    };
+    let err = validate_audit_config(&test_dir.0, &bad_config)
+        .expect_err("blank suggestion in arch rule must fail");
+    assert!(err.to_string().contains("requires layer, suggestion"));
 }

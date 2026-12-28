@@ -1008,3 +1008,74 @@ fn file_diagnostic_schema_accepts_real_output_and_rejects_authoritative_or_extra
     non_null_verdict["verification_result"] = json!({"status": "PASS"});
     assert!(schema_validator::validate_file_diagnostic(&non_null_verdict).is_err());
 }
+
+#[test]
+fn dependency_graph_schema_accepts_valid_fact_and_rejects_unknown_or_invalid_fields() {
+    let valid = json!({
+        "schema": "dependency-graph/v1",
+        "relation": "cargo-workspace-direct-normal/v1",
+        "generator": {"name": "cargo-metadata", "version": "1.0.0"},
+        "source_identity": {
+            "workspace_manifest": "Cargo.toml",
+            "lockfile": "Cargo.lock",
+            "inputs": [
+                {"path": "Cargo.toml", "sha256": "a".repeat(64)},
+                {"path": "Cargo.lock", "sha256": "b".repeat(64)}
+            ]
+        },
+        "resolution": {
+            "target": "x86_64-unknown-linux-gnu",
+            "features": [],
+            "no_default_features": false,
+            "all_features": false,
+            "dependency_kind": "normal",
+            "options_digest": "c".repeat(64)
+        },
+        "status": "complete",
+        "complete": true,
+        "expected_members": ["app", "domain"],
+        "resolved_members": ["app", "domain"],
+        "unresolved": [],
+        "nodes": [
+            {"id": "app", "manifest_path": "crates/app/Cargo.toml", "version": "0.1.0"},
+            {"id": "domain", "manifest_path": "crates/domain/Cargo.toml", "version": "0.1.0"}
+        ],
+        "edges": [{
+            "from": "app",
+            "to": "domain",
+            "kind": "normal",
+            "declared_name": "domain",
+            "optional": false,
+            "source": {
+                "file": "crates/app/Cargo.toml",
+                "start_line": 5,
+                "end_line": 5,
+                "column_unit": "utf8-byte"
+            }
+        }]
+    });
+    schema_validator::validate_dependency_graph(&valid).unwrap();
+
+    // Extra property rejected
+    let mut extra = valid.clone();
+    extra
+        .as_object_mut()
+        .unwrap()
+        .insert("extra".into(), json!(1));
+    assert!(schema_validator::validate_dependency_graph(&extra).is_err());
+
+    // Unsupported relation rejected
+    let mut bad_rel = valid.clone();
+    bad_rel["relation"] = json!("cargo-transitive/v1");
+    assert!(schema_validator::validate_dependency_graph(&bad_rel).is_err());
+
+    // Non-normal edge kind rejected
+    let mut bad_edge = valid.clone();
+    bad_edge["edges"][0]["kind"] = json!("dev");
+    assert!(schema_validator::validate_dependency_graph(&bad_edge).is_err());
+
+    // Non-positive start_line rejected
+    let mut bad_line = valid.clone();
+    bad_line["edges"][0]["source"]["start_line"] = json!(0);
+    assert!(schema_validator::validate_dependency_graph(&bad_line).is_err());
+}

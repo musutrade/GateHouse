@@ -4,8 +4,7 @@ mod common;
 use common::*;
 use std::process::Command;
 
-const BASELINE: &str =
-    include_str!("../../../docs/dogfood/arc-admin/sources/.arc-flow/flow.toml.txt");
+const BASELINE: &str = include_str!("../fixtures/arc-admin/sources/.arc-flow/flow.toml.txt");
 
 fn generic_source() -> String {
     let executable = toml::Value::String(
@@ -56,10 +55,8 @@ fn generic_import_preserves_checks_and_frozen_step_inventory_without_host_enviro
     assert!(stdout_str(&output).contains("Authority transfer BLOCKED"));
     assert_eq!(ctx.read_file(".arc-flow/flow.toml"), generic_source());
     let actual: toml::Value = toml::from_str(&ctx.read_file(".harness-gate/flow.toml")).unwrap();
-    let mut expected: toml::Value = toml::from_str(include_str!(
-        "../../../docs/dogfood/arc-admin/import/flow.toml"
-    ))
-    .unwrap();
+    let mut expected: toml::Value =
+        toml::from_str(include_str!("../fixtures/arc-admin/import/flow.toml")).unwrap();
     expected["services"]["test-postgres"]
         .as_table_mut()
         .unwrap()
@@ -73,7 +70,7 @@ fn generic_import_preserves_checks_and_frozen_step_inventory_without_host_enviro
     let report: serde_json::Value =
         serde_json::from_str(&ctx.read_file(".harness-gate/flow.import.json")).unwrap();
     let frozen: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../docs/dogfood/arc-admin/import/flow.import.json"
+        "../fixtures/arc-admin/import/flow.import.json"
     ))
     .unwrap();
     assert_eq!(report["steps"], frozen["steps"]);

@@ -2,6 +2,44 @@ use super::{ArchViolation, Config, Violation};
 use crate::utils::redaction::redact_text;
 use serde::Serialize;
 
+fn append_arch_rule_markdown(
+    output: &mut String,
+    rule_name: &str,
+    suggestion: &str,
+    arch_violations: &[ArchViolation],
+    occurrence_limit: usize,
+) {
+    let violations: Vec<&ArchViolation> = arch_violations
+        .iter()
+        .filter(|v| v.rule_name == rule_name)
+        .collect();
+    let count = violations.len();
+
+    output.push_str(&format!(
+        ">> {}: 违规数量 {}\n",
+        redact_text(rule_name),
+        count
+    ));
+
+    if count > 0 {
+        for v in violations.iter().take(occurrence_limit) {
+            output.push_str(&format!(
+                "    {}:{}: {}\n",
+                redact_text(&v.file.to_string_lossy()),
+                v.line,
+                redact_text(&v.content)
+            ));
+        }
+        if count > occurrence_limit {
+            output.push_str(&format!("    ... 剩余 {} 处\n", count - occurrence_limit));
+        }
+        output.push_str(&format!("  💡 建议: {}\n", redact_text(suggestion)));
+    } else {
+        output.push_str("  ✅ 未发现违规\n");
+    }
+    output.push('\n');
+}
+
 pub(super) fn generate_markdown(
     config: &Config,
     hard_violations: &[Violation],
@@ -46,35 +84,23 @@ pub(super) fn generate_markdown(
     output.push_str("=== 【架构分层违规预扫描】 ===\n\n");
 
     for rule in &config.arch_rules {
-        let violations: Vec<&ArchViolation> = arch_violations
-            .iter()
-            .filter(|v| v.rule_name == rule.name)
-            .collect();
-        let count = violations.len();
+        append_arch_rule_markdown(
+            &mut output,
+            &rule.name,
+            &rule.suggestion,
+            arch_violations,
+            occurrence_limit,
+        );
+    }
 
-        output.push_str(&format!(
-            ">> {}: 违规数量 {}\n",
-            redact_text(&rule.name),
-            count
-        ));
-
-        if count > 0 {
-            for v in violations.iter().take(occurrence_limit) {
-                output.push_str(&format!(
-                    "    {}:{}: {}\n",
-                    redact_text(&v.file.to_string_lossy()),
-                    v.line,
-                    redact_text(&v.content)
-                ));
-            }
-            if count > occurrence_limit {
-                output.push_str(&format!("    ... 剩余 {} 处\n", count - occurrence_limit));
-            }
-            output.push_str(&format!("  💡 建议: {}\n", redact_text(&rule.suggestion)));
-        } else {
-            output.push_str("  ✅ 未发现违规\n");
-        }
-        output.push('\n');
+    for rule in &config.dependency_rules {
+        append_arch_rule_markdown(
+            &mut output,
+            &rule.id,
+            &rule.suggestion,
+            arch_violations,
+            occurrence_limit,
+        );
     }
 
     output
@@ -168,6 +194,30 @@ pub(super) fn generate_report(
         arch_json.push(JsonArchViolation {
             rule: redact_text(&rule.name),
             layer: redact_text(&rule.layer),
+            count: occurrences.len(),
+            suggestion: redact_text(&rule.suggestion),
+            occurrences,
+        });
+    }
+
+    for rule in &config.dependency_rules {
+        let rule_violations: Vec<&ArchViolation> = arch_violations
+            .iter()
+            .filter(|v| v.rule_name == rule.id)
+            .collect();
+
+        let occurrences: Vec<JsonOccurrence> = rule_violations
+            .iter()
+            .map(|v| JsonOccurrence {
+                file: redact_text(&v.file.to_string_lossy()),
+                line: v.line,
+                content: redact_text(&v.content),
+            })
+            .collect();
+
+        arch_json.push(JsonArchViolation {
+            rule: redact_text(&rule.id),
+            layer: redact_text(&rule.relation),
             count: occurrences.len(),
             suggestion: redact_text(&rule.suggestion),
             occurrences,

@@ -57,6 +57,13 @@ boundary, retaining the full prior inventory and requiring fresh paired
 base/head evidence under that same selection. No threshold, requiredness, debt
 or ratchet rule changes.
 
+GH-202 Phase 1 / GH-207 Track A / GH-208 Track B extends the selection to
+`gh202-gh208-wave4/1`, adding `quality-core/verified-kernels/src/{policy,ratchet}.rs`,
+the split `verify/report/{model,presentation,storage,evidence,retention}.rs`
+submodules, and `audit/{config,graph,mod,report}.rs` while keeping all prior
+sources, thresholds, requiredness, debt, and ratchet rules unchanged and
+requiring fresh paired base/head recollection under the same selection.
+
 ## 4. Debt and no-regression ratchet
 
 - Historical debt may be retained only when the governing policy explicitly permits it and the debt remains visible.

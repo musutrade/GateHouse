@@ -13,10 +13,7 @@ fn arc_admin_required_commands_fail_through_generic_hooks() {
     let output = TempDir::new().unwrap();
     success(
         Command::new("python3")
-            .arg(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../docs/dogfood/arc-admin/negative/run.py"),
-            )
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/arc-admin/negative/run.py"))
             .args([
                 "--harness-gate",
                 env!("CARGO_BIN_EXE_harness-gate"),
@@ -28,7 +25,21 @@ fn arc_admin_required_commands_fail_through_generic_hooks() {
     );
     let cases: Value =
         serde_json::from_slice(&fs::read(output.path().join("commands.json")).unwrap()).unwrap();
-    assert_eq!(cases["cases"].as_array().unwrap().len(), 6);
+    assert_eq!(cases["schema"], "arc-admin-negative-commands/v1");
+    assert_eq!(cases["frozen_sources_unchanged"], true);
+    assert_eq!(cases["disposable_fixtures_removed"], true);
+    assert_eq!(cases["frozen_source_hashes"].as_object().unwrap().len(), 10);
+    let list = cases["cases"].as_array().unwrap();
+    assert_eq!(list.len(), 6);
+    for case in list {
+        let injected = case["injected_exit_code"].as_i64().unwrap();
+        let expected_exit = if injected == 0 { 0 } else { 1 };
+        assert_eq!(case["expected_exit_code"].as_i64(), Some(expected_exit));
+        assert_eq!(case["receipt"]["exit_code"].as_i64(), Some(expected_exit));
+        assert_eq!(case["report"]["passed"].as_bool(), Some(injected == 0));
+        assert_eq!(case["report"]["evidence_complete"].as_bool(), Some(true));
+        assert_ne!(case["absent_ci"]["exit_code"].as_i64(), Some(0));
+    }
 }
 
 const FLOW: &str = r#"

@@ -461,19 +461,7 @@ fn matches_repo_relative(base: &Path, candidate: &Path, path: &str) -> bool {
         .is_ok_and(|rel| rel.to_string_lossy().replace('\\', "/") == path)
 }
 
-fn is_global_control_or_lock_path(project: &Project, path: &str) -> bool {
-    if path.starts_with(".harness-gate/")
-        || matches_repo_relative(&project.execution_root, &project.config_path, path)
-        || matches_repo_relative(&project.execution_root, &project.audit_config, path)
-        || matches_repo_relative(&project.execution_root, &project.secrets_config, path)
-    {
-        return true;
-    }
-    if let Some(impact) = &project.config.scope.impact {
-        if impact.inputs.contains_key(path) {
-            return true;
-        }
-    }
+fn is_lockfile_name(path: &str) -> bool {
     let name = Path::new(path)
         .file_name()
         .and_then(|s| s.to_str())
@@ -483,6 +471,29 @@ fn is_global_control_or_lock_path(project: &Project, path: &str) -> bool {
         || name.ends_with("-lock.yaml")
         || name.ends_with("-lock.yml")
         || matches!(name, "go.sum" | "yarn.lock" | "pnpm-lock.yaml")
+}
+
+fn is_global_control_or_lock_path(project: &Project, path: &str) -> bool {
+    if path.starts_with(".harness-gate/")
+        || matches_repo_relative(&project.execution_root, &project.config_path, path)
+        || matches_repo_relative(&project.execution_root, &project.audit_config, path)
+        || matches_repo_relative(&project.execution_root, &project.secrets_config, path)
+    {
+        return true;
+    }
+    if project
+        .config
+        .scope
+        .impact
+        .as_ref()
+        .is_some_and(|impact| impact.inputs.contains_key(path))
+    {
+        return true;
+    }
+    if crate::audit::dependency_control_inputs(&project.audit_config).contains(path) {
+        return true;
+    }
+    is_lockfile_name(path)
 }
 
 fn evaluate_with_git(

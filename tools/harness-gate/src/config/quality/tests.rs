@@ -8,8 +8,7 @@ const POLICY: &str = include_str!("../../../fixtures/workflow/policy.json");
 #[test]
 fn arc_admin_quality_validates_with_imported_flow_and_rejects_binding_loss() {
     let root = TestWorkspace::new("arc-admin-quality");
-    let fixture =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/dogfood/arc-admin");
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/arc-admin");
     root.child(".harness-gate");
     for binding in ["backend", "frontend", "frontend-api"] {
         let destination = format!(".harness-gate/packs/{binding}");

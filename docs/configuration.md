@@ -725,6 +725,38 @@ final symlink. An excluded `target` link may therefore point to an external
 build cache. Excluded paths still reject absolute paths, `..` traversal, and
 parent directories that escape through a symlink.
 
+### Optional structural dependency rules (`[[dependency_rules]]`)
+
+Audit v2 supports an optional `[[dependency_rules]]` array for single-relation
+structural dependency verification without embedding a Cargo resolver inside
+Core. Omitting `[[dependency_rules]]` preserves existing regex-only audit v2
+behavior unchanged.
+
+When declared, each rule is required and fail-closed:
+
+- `relation`: currently `"cargo-workspace-direct-normal/v1"` (direct `normal`
+  package dependencies `consumer -> dependency` inside one Cargo workspace under
+  fixed target/features; dev/build dependencies and transitive inference are out
+  of scope).
+- `graph_path` & `expected_graph_sha256`: repo-relative path to the externally
+  generated [dependency-graph/v1](../schema/dependency-graph.schema.json) JSON
+  fact and its pinned SHA-256 digest (verified on the exact bounded bytes read
+  once before JSON parsing).
+- `workspace_manifest`, `lockfile`, `source_inputs`, and `resolution`: bind the
+  graph fact to the active `execution_root` (including staged snapshots) and an
+  independent canonical `options_digest` (avoiding circular embedding of
+  `expected_graph_sha256`).
+- `member_layers`, `allowed_edges`, `allow_same_layer`, `forbid_cycles = true`:
+  explicit member-to-layer mapping and ordered allowed layer pairs; wildcards,
+  self-loops, and cycles are forbidden.
+- Fail-closed boundaries: missing/incomplete/unresolved graphs, raw SHA-256 or
+  source/lockfile/options drift, symlink escapes, size/node/edge/time budget
+  overflows, or GH-196 `[paths].exclude` conflicts against required graph/member
+  inputs all fail audit execution (never falling back to empty violations or
+  regex scanning). Structural violations appear in `arch_violations`, block
+  `audit` and `verify`, and project read-only into `#204` summaries and `#69`
+  normalized findings/SARIF.
+
 <a id="audit-v2-migration"></a>
 
 ### Audit v2 migration

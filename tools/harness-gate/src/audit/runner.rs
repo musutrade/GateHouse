@@ -21,13 +21,28 @@ pub fn run(
     run_with_config(project_root, report_dir, emit_json, config).map_err(AuditError::execution)
 }
 
-fn run_with_config(
+fn truncate_markdown(markdown: String, max_bytes: usize, json_filename: &str) -> String {
+    if markdown.len() <= max_bytes {
+        return markdown;
+    }
+    let mut value = markdown;
+    let mut boundary = max_bytes;
+    while !value.is_char_boundary(boundary) {
+        boundary -= 1;
+    }
+    value.truncate(boundary);
+    value.push_str(&format!(
+        "\n\n... (report truncated to {} bytes; see {})",
+        max_bytes, json_filename
+    ));
+    value
+}
+
+fn scan_all_hard_rules(
     project_root: &Path,
-    report_dir: &Path,
-    emit_json: bool,
-    config: Config,
-) -> Result<AuditOutcome> {
-    let exclude_dirs = validate_audit_config(project_root, &config)?;
+    config: &Config,
+    exclude_dirs: &[std::path::PathBuf],
+) -> Result<Vec<super::Violation>> {
     let mut all_hard_violations = Vec::new();
     for rule in &config.hard_rules {
         let root_paths =
@@ -35,12 +50,28 @@ fn run_with_config(
         all_hard_violations.extend(scan_files(
             project_root,
             &root_paths,
-            &exclude_dirs,
+            exclude_dirs,
             rule,
             &config.engine,
         )?);
     }
-    let arch_violations = scan_arch_rules(project_root, &config, &exclude_dirs)?;
+    Ok(all_hard_violations)
+}
+
+fn run_with_config(
+    project_root: &Path,
+    report_dir: &Path,
+    emit_json: bool,
+    config: Config,
+) -> Result<AuditOutcome> {
+    let exclude_dirs = validate_audit_config(project_root, &config)?;
+    let all_hard_violations = scan_all_hard_rules(project_root, &config, &exclude_dirs)?;
+    let mut arch_violations = scan_arch_rules(project_root, &config, &exclude_dirs)?;
+    arch_violations.extend(super::graph::evaluate_dependency_rules(
+        project_root,
+        &config.dependency_rules,
+        &exclude_dirs,
+    )?);
     let report = generate_report(&config, &all_hard_violations, &arch_violations);
     let full_json = serde_json::to_string_pretty(&report)?;
     let outcome = AuditOutcome {
@@ -57,21 +88,11 @@ fn run_with_config(
         true,
     )?;
     let markdown = generate_markdown(&config, &all_hard_violations, &arch_violations);
-    let truncated = if markdown.len() > config.engine.markdown_max_bytes {
-        let mut value = markdown;
-        let mut boundary = config.engine.markdown_max_bytes;
-        while !value.is_char_boundary(boundary) {
-            boundary -= 1;
-        }
-        value.truncate(boundary);
-        value.push_str(&format!(
-            "\n\n... (report truncated to {} bytes; see {})",
-            config.engine.markdown_max_bytes, config.engine.json_report_filename
-        ));
-        value
-    } else {
-        markdown
-    };
+    let truncated = truncate_markdown(
+        markdown,
+        config.engine.markdown_max_bytes,
+        &config.engine.json_report_filename,
+    );
     output_fs::confined_atomic_write(
         report_dir,
         Path::new(&config.engine.markdown_report_filename),

@@ -13,8 +13,10 @@ const KEYWORDS: &[&str] = &[
     "anyOf",
     "items",
     "minItems",
+    "maxItems",
     "uniqueItems",
     "minLength",
+    "maxLength",
     "minimum",
     "pattern",
     "format",
@@ -64,6 +66,19 @@ pub fn load_file_diagnostic_schema() -> Value {
 #[allow(dead_code)]
 pub fn validate_file_diagnostic(instance: &Value) -> Result<(), String> {
     validate_document(&load_file_diagnostic_schema(), instance)
+}
+
+#[allow(dead_code)]
+pub fn load_dependency_graph_schema() -> Value {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../schema/dependency-graph.schema.json");
+    serde_json::from_slice(&std::fs::read(path).expect("read dependency-graph schema"))
+        .expect("parse dependency-graph schema")
+}
+
+#[allow(dead_code)]
+pub fn validate_dependency_graph(instance: &Value) -> Result<(), String> {
+    validate_document(&load_dependency_graph_schema(), instance)
 }
 
 pub fn validate_document(schema: &Value, instance: &Value) -> Result<(), String> {
@@ -163,6 +178,14 @@ fn validate(schema: &Value, instance: &Value, root: &Value, path: &str) -> Resul
             }
         }
     }
+    if let Some(maximum) = schema.get("maxItems").and_then(Value::as_u64) {
+        if let Some(array) = instance.as_array() {
+            let length = array.len() as u64;
+            if length > maximum {
+                return Err(format!("{path}: {length} items > maxItems {maximum}"));
+            }
+        }
+    }
     if schema.get("uniqueItems") == Some(&Value::Bool(true)) {
         if let Some(array) = instance.as_array() {
             for (index, item) in array.iter().enumerate() {
@@ -177,6 +200,14 @@ fn validate(schema: &Value, instance: &Value, root: &Value, path: &str) -> Resul
             let length = text.chars().count() as u64;
             if length < minimum {
                 return Err(format!("{path}: {length} chars < minLength {minimum}"));
+            }
+        }
+    }
+    if let Some(maximum) = schema.get("maxLength").and_then(Value::as_u64) {
+        if let Some(text) = instance.as_str() {
+            let length = text.chars().count() as u64;
+            if length > maximum {
+                return Err(format!("{path}: {length} chars > maxLength {maximum}"));
             }
         }
     }

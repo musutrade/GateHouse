@@ -47,6 +47,144 @@ MUTANT_TARGET = "now_secs < expires_secs"
 MUTANT_REPLACEMENT = "now_secs <= expires_secs"
 MUTANT_TARGET_THEOREM = "waiver_rejects_expired"
 
+TARGETED_MUTANT_SPECS: tuple[dict[str, Any], ...] = (
+    {
+        "id": "policy_required_informational",
+        "rust_rel": "src/policy.rs",
+        "target": "Violation::Informational => false,",
+        "replacement": "Violation::Informational => true,",
+        "extracted_def": "policy.policy_combination_valid",
+        "spec_rel": "proofs/PolicySpec.lean",
+        "target_theorem": "policy_combination_valid_exact",
+        "witness_input": {"required": True, "violation": "Informational"},
+        "witness_snippet": """
+section PolicyCombWitnessReplay
+open gatehouse_verified_kernels
+
+def policyCombWitnessLabel : RustM Bool → String
+  | .ok true => "true"
+  | .ok false => "false"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ policyCombWitnessLabel
+  (policy.policy_combination_valid true policy.Violation.Informational))
+
+end PolicyCombWitnessReplay
+""",
+        "expected_unmutated": "false",
+        "expected_mutated": "true",
+    },
+    {
+        "id": "policy_join_fail_measurement_error",
+        "rust_rel": "src/policy.rs",
+        "target": (
+            "BlockerContribution::Fail => match right {\n"
+            "            BlockerContribution::MeasurementError => BlockerContribution::MeasurementError,"
+        ),
+        "replacement": (
+            "BlockerContribution::Fail => match right {\n"
+            "            BlockerContribution::MeasurementError => BlockerContribution::Fail,"
+        ),
+        "extracted_def": "policy.join_blockers",
+        "spec_rel": "proofs/PolicySpec.lean",
+        "target_theorem": "join_blockers_exact",
+        "witness_input": {"left": "Fail", "right": "MeasurementError"},
+        "witness_snippet": """
+section PolicyJoinWitnessReplay
+open gatehouse_verified_kernels
+
+def policyJoinWitnessLabel : RustM policy.BlockerContribution → String
+  | .ok policy.BlockerContribution.NonBlocking => "NonBlocking"
+  | .ok policy.BlockerContribution.Blocked => "Blocked"
+  | .ok policy.BlockerContribution.Fail => "Fail"
+  | .ok policy.BlockerContribution.MeasurementError => "MeasurementError"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ policyJoinWitnessLabel
+  (policy.join_blockers policy.BlockerContribution.Fail policy.BlockerContribution.MeasurementError))
+
+end PolicyJoinWitnessReplay
+""",
+        "expected_unmutated": "MeasurementError",
+        "expected_mutated": "Fail",
+    },
+    {
+        "id": "ratchet_legacy_regression",
+        "rust_rel": "src/ratchet.rs",
+        "target": "!head_pass && base_failed && !regression && allow_legacy",
+        "replacement": "!head_pass && base_failed && allow_legacy",
+        "extracted_def": "ratchet.ratchet_decision",
+        "spec_rel": "proofs/RatchetSpec.lean",
+        "target_theorem": "legacy_iff",
+        "witness_input": {
+            "op": "Le",
+            "head_pass": False,
+            "base_pass": False,
+            "order": "Greater",
+            "allow_legacy": True,
+            "deny_regression": False,
+        },
+        "witness_snippet": """
+section RatchetLegacyWitnessReplay
+open gatehouse_verified_kernels
+
+def ratchetLegacyWitnessLabel : RustM ratchet.RatchetDecision → String
+  | .ok d =>
+    let act := match d.action with
+      | ratchet.RatchetAction.Pass => "Pass"
+      | ratchet.RatchetAction.LegacyInfo => "LegacyInfo"
+      | ratchet.RatchetAction.Violation => "Violation"
+    (if d.legacy_debt_allowed then "true" else "false") ++ "/" ++ act
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ ratchetLegacyWitnessLabel
+  (ratchet.ratchet_decision comparison.CmpOp.Le false
+    (ratchet.Prior.Existing false comparison.CmpOrder.Greater) true false))
+
+end RatchetLegacyWitnessReplay
+""",
+        "expected_unmutated": "false/Violation",
+        "expected_mutated": "true/LegacyInfo",
+    },
+    {
+        "id": "ratchet_deny_regression",
+        "rust_rel": "src/ratchet.rs",
+        "target": "(!head_pass && !legacy_debt_allowed) || (regression && deny_regression)",
+        "replacement": "!head_pass && !legacy_debt_allowed",
+        "extracted_def": "ratchet.ratchet_decision",
+        "spec_rel": "proofs/RatchetSpec.lean",
+        "target_theorem": "violation_iff",
+        "witness_input": {
+            "op": "Le",
+            "head_pass": True,
+            "base_pass": True,
+            "order": "Greater",
+            "allow_legacy": True,
+            "deny_regression": True,
+        },
+        "witness_snippet": """
+section RatchetDenyWitnessReplay
+open gatehouse_verified_kernels
+
+def ratchetDenyWitnessLabel : RustM ratchet.RatchetDecision → String
+  | .ok d =>
+    match d.action with
+    | ratchet.RatchetAction.Pass => "Pass"
+    | ratchet.RatchetAction.LegacyInfo => "LegacyInfo"
+    | ratchet.RatchetAction.Violation => "Violation"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ ratchetDenyWitnessLabel
+  (ratchet.ratchet_decision comparison.CmpOp.Le true
+    (ratchet.Prior.Existing true comparison.CmpOrder.Greater) true true))
+
+end RatchetDenyWitnessReplay
+""",
+        "expected_unmutated": "Violation",
+        "expected_mutated": "Pass",
+    },
+)
+
 MUTANT_COUNTEREXAMPLE_PROBE = """
 section MutantCounterexampleProbe
 open gatehouse_verified_kernels
@@ -631,7 +769,12 @@ def verify_theorems_and_axioms(
     return records, errors
 
 
-def apply_single_point_mutation(original: str, target: str, replacement: str) -> tuple[str, str]:
+def apply_single_point_mutation(
+    original: str,
+    target: str,
+    replacement: str,
+    source_label: str = "src/verdict.rs",
+) -> tuple[str, str]:
     """Mutate a single unique occurrence and return `(mutated, unified_diff)`."""
     hits = original.count(target)
     if hits != 1:
@@ -643,8 +786,8 @@ def apply_single_point_mutation(original: str, target: str, replacement: str) ->
         difflib.unified_diff(
             original.splitlines(),
             mutated.splitlines(),
-            fromfile="src/verdict.rs (original)",
-            tofile="src/verdict.rs (mutant)",
+            fromfile=f"{source_label} (original)",
+            tofile=f"{source_label} (mutant)",
             lineterm="",
             n=1,
         )
@@ -658,18 +801,22 @@ def extract_crate_to_lean(
     env: dict[str, str],
     *,
     mutate_verdict: bool = False,
+    mutation: tuple[str, str, str] | None = None,
 ) -> tuple[int, str, str, str, str]:
     shutil.copyfile(crate_dir / "Cargo.toml", work_dir / "Cargo.toml")
     shutil.copytree(crate_dir / "src", work_dir / "src")
 
     mutation_diff = ""
-    if mutate_verdict:
-        verdict_rs = work_dir / "src" / "verdict.rs"
-        original = verdict_rs.read_text(encoding="utf-8")
+    if mutate_verdict and mutation is None:
+        mutation = ("src/verdict.rs", MUTANT_TARGET, MUTANT_REPLACEMENT)
+    if mutation is not None:
+        rust_rel, target, replacement = mutation
+        target_rs = work_dir / rust_rel
+        original = target_rs.read_text(encoding="utf-8")
         mutated, mutation_diff = apply_single_point_mutation(
-            original, MUTANT_TARGET, MUTANT_REPLACEMENT
+            original, target, replacement, source_label=rust_rel
         )
-        verdict_rs.write_text(mutated, encoding="utf-8")
+        target_rs.write_text(mutated, encoding="utf-8")
 
     run_env = env.copy()
     run_env["CARGO_TARGET_DIR"] = str(work_dir / "target")
@@ -728,12 +875,227 @@ def run_witness_replay(
     }
 
 
+def run_generic_witness_replay(
+    work: Path,
+    prelude_text: str,
+    types_body: str,
+    funs_body: str,
+    witness_snippet: str,
+    env: dict[str, str],
+    filename: str,
+) -> dict[str, Any]:
+    parts = [prelude_text.rstrip()]
+    if types_body:
+        parts.append(types_body)
+    parts.append(funs_body)
+    parts.append(witness_snippet.strip())
+    replay_file = work / filename
+    replay_file.write_text("\n\n".join(parts) + "\n", encoding="utf-8")
+    proc = subprocess.run(
+        ["lean", str(replay_file)],
+        cwd=work,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    output = (proc.stdout + "\n" + proc.stderr).strip()
+    val_m = re.search(r"WITNESS_VALUE=(\S+)", output)
+    return {
+        "returncode": proc.returncode,
+        "value": val_m.group(1) if val_m else None,
+        "output": output[-1000:],
+    }
+
+
+def run_targeted_mutant_verification(
+    crate_dir: Path,
+    prelude_path: Path,
+    helper_paths: list[Path],
+    spec_path: Path,
+    spec_cfg: dict[str, Any],
+    unmutated_funs_body: str,
+    unmutated_witness: dict[str, Any] | None,
+    env: dict[str, str],
+) -> dict[str, Any]:
+    rust_rel = spec_cfg["rust_rel"]
+    target = spec_cfg["target"]
+    replacement = spec_cfg["replacement"]
+    extracted_def_name = spec_cfg["extracted_def"]
+    target_theorem = spec_cfg["target_theorem"]
+    unmutated_def = extract_lean_definition(unmutated_funs_body, extracted_def_name)
+
+    with tempfile.TemporaryDirectory(prefix=f"gh-formal-mut-{spec_cfg['id']}-") as tmp:
+        work = Path(tmp)
+        try:
+            rc, types_body, funs_body, extract_diag, mutation_diff = extract_crate_to_lean(
+                crate_dir,
+                work,
+                env,
+                mutation=(rust_rel, target, replacement),
+            )
+        except (RuntimeError, subprocess.TimeoutExpired) as exc:
+            return {
+                "id": spec_cfg["id"],
+                "passed": False,
+                "rust_source": rust_rel,
+                "mutation": f"{target} -> {replacement}",
+                "target_theorem": target_theorem,
+                "extract_returncode": None,
+                "lean_returncode": None,
+                "errors": [str(exc)],
+            }
+        if rc != 0 or not funs_body:
+            return {
+                "id": spec_cfg["id"],
+                "passed": False,
+                "rust_source": rust_rel,
+                "mutation": f"{target} -> {replacement}",
+                "target_theorem": target_theorem,
+                "extract_returncode": rc,
+                "lean_returncode": None,
+                "errors": [
+                    f"mutant cargo-hax extraction failed (rc={rc}); extraction failure cannot kill mutant"
+                ],
+                "diagnostics": extract_diag[-4000:],
+            }
+
+        mutated_def = extract_lean_definition(funs_body, extracted_def_name)
+        errors: list[str] = []
+        if not mutated_def or mutated_def == unmutated_def:
+            errors.append(
+                f"mutated extraction did not change `{extracted_def_name}` definition"
+            )
+
+        prelude_text = prelude_path.read_text(encoding="utf-8")
+        spec_text = spec_path.read_text(encoding="utf-8")
+        thm_start, thm_end = find_theorem_span(spec_text, target_theorem)
+
+        prefix_parts = [prelude_text.rstrip()]
+        if types_body:
+            prefix_parts.append(types_body)
+        prefix_parts.append(funs_body)
+        for helper_path in helper_paths:
+            prefix_parts.append(helper_path.read_text(encoding="utf-8").rstrip())
+        prefix_text = "\n\n".join(prefix_parts) + "\n\n"
+        spec_offset = prefix_text.count("\n")
+        full_text = prefix_text + spec_text.rstrip() + "\n"
+
+        verify_file = work / "VerifyMutantContract.lean"
+        verify_file.write_text(full_text, encoding="utf-8")
+        try:
+            lean_proc = subprocess.run(
+                ["lean", str(verify_file)],
+                cwd=work,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+        except subprocess.TimeoutExpired:
+            return {
+                "id": spec_cfg["id"],
+                "passed": False,
+                "rust_source": rust_rel,
+                "mutation": f"{target} -> {replacement}",
+                "target_theorem": target_theorem,
+                "extract_returncode": rc,
+                "lean_returncode": None,
+                "errors": ["mutant Lean verification timed out; timeout cannot kill mutant"],
+            }
+
+        lean_output = (lean_proc.stdout + "\n" + lean_proc.stderr).strip()
+        error_lines = extract_error_lines(lean_output)
+        target_global_start = spec_offset + thm_start
+        target_global_end = spec_offset + thm_end
+        target_theorem_errors = [
+            {
+                "spec_line": line_no - spec_offset,
+                "file_line": line_no,
+                "message": msg,
+            }
+            for line_no, msg in error_lines
+            if target_global_start <= line_no <= target_global_end
+        ]
+
+        if lean_proc.returncode == 0:
+            errors.append(
+                f"mutant `{spec_cfg['id']}` unexpectedly passed original contract Lean verification"
+            )
+        if not target_theorem_errors:
+            errors.append(
+                f"original contract theorem `{target_theorem}` "
+                f"({spec_path.name}:{thm_start}-{thm_end}) did not fail under mutant `{spec_cfg['id']}`"
+            )
+
+        if (
+            not unmutated_witness
+            or unmutated_witness.get("returncode") != 0
+            or unmutated_witness.get("value") != spec_cfg["expected_unmutated"]
+        ):
+            errors.append(
+                f"unmutated witness for `{spec_cfg['id']}` did not match expected "
+                f"{spec_cfg['expected_unmutated']!r}: {unmutated_witness}"
+            )
+
+        witness_mutated = run_generic_witness_replay(
+            work,
+            prelude_text,
+            types_body,
+            funs_body,
+            spec_cfg["witness_snippet"],
+            env,
+            "WitnessMutated.lean",
+        )
+        if (
+            witness_mutated["returncode"] != 0
+            or witness_mutated["value"] != spec_cfg["expected_mutated"]
+        ):
+            errors.append(
+                f"mutated witness for `{spec_cfg['id']}` did not flip to "
+                f"{spec_cfg['expected_mutated']!r}: {witness_mutated}"
+            )
+
+        return {
+            "id": spec_cfg["id"],
+            "passed": not errors,
+            "rust_source": rust_rel,
+            "mutation": f"{target} -> {replacement}",
+            "mutation_diff": mutation_diff,
+            "extracted_def": extracted_def_name,
+            "target_theorem": target_theorem,
+            "target_theorem_location": f"{spec_path.name}:{thm_start}-{thm_end}",
+            "effective_lean_inputs": {
+                "prelude": {
+                    "path": str(prelude_path),
+                    "sha256": sha256_file(prelude_path),
+                },
+                "spec": {
+                    "path": str(spec_path),
+                    "sha256": sha256_file(spec_path),
+                },
+            },
+            "extract_returncode": rc,
+            "lean_returncode": lean_proc.returncode,
+            "target_theorem_errors": target_theorem_errors,
+            "extracted_definition_changed": bool(mutated_def and mutated_def != unmutated_def),
+            "unmutated_definition": unmutated_def,
+            "mutated_definition": mutated_def,
+            "witness_input": spec_cfg["witness_input"],
+            "witness_unmutated": unmutated_witness,
+            "witness_mutated": witness_mutated,
+            "errors": errors,
+            "diagnostics": lean_output[-4000:],
+        }
+
+
 def run_positive_verification(
     crate_dir: Path,
     prelude_path: Path,
     spec_paths: list[Path],
     required_theorems: tuple[str, ...],
     env: dict[str, str],
+    targeted_specs: tuple[dict[str, Any], ...] = (),
 ) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="gh-formal-pos-") as tmp:
         work = Path(tmp)
@@ -809,16 +1171,35 @@ def run_positive_verification(
                 f"unmutated witness replay unexpected result: {witness_unmutated}"
             )
 
+        targeted_unmutated_witnesses: dict[str, dict[str, Any]] = {}
+        for spec_cfg in targeted_specs:
+            tw = run_generic_witness_replay(
+                work,
+                prelude_text,
+                types_body,
+                funs_body,
+                spec_cfg["witness_snippet"],
+                env,
+                f"WitnessUnmutated_{spec_cfg['id']}.lean",
+            )
+            targeted_unmutated_witnesses[spec_cfg["id"]] = tw
+            if tw["returncode"] != 0 or tw["value"] != spec_cfg["expected_unmutated"]:
+                errors.append(
+                    f"unmutated witness replay for `{spec_cfg['id']}` unexpected result: {tw}"
+                )
+
         return {
             "passed": not errors and all(t["verified"] for t in theorems),
             "extract_returncode": rc,
             "lean_returncode": lean_proc.returncode,
             "probe_returncode": probe_proc.returncode,
             "theorems": theorems,
+            "extracted_funs_body": funs_body,
             "extracted_evaluate_waiver": extract_lean_definition(
                 funs_body, "verdict.evaluate_waiver"
             ),
             "witness_unmutated": witness_unmutated,
+            "targeted_unmutated_witnesses": targeted_unmutated_witnesses,
             "errors": errors,
             "diagnostics": lean_output[-4000:],
         }
@@ -1047,6 +1428,12 @@ def main(argv: list[str] | None = None) -> int:
     prelude_path = effective_lean["prelude_path"]
     spec_paths = effective_lean["helper_paths"] + effective_lean["spec_paths"]
     verdict_spec = effective_lean["verdict_spec_path"]
+    spec_path_by_rel = dict(zip(effective_lean["specs_rel"], effective_lean["spec_paths"]))
+    active_targeted_mutants = tuple(
+        cfg
+        for cfg in TARGETED_MUTANT_SPECS
+        if cfg["spec_rel"] in spec_path_by_rel and (crate_dir / cfg["rust_rel"]).is_file()
+    )
 
     env, tool_info = build_hax_env(args.tools_dir)
 
@@ -1082,16 +1469,24 @@ def main(argv: list[str] | None = None) -> int:
             )
 
     pos = run_positive_verification(
-        crate_dir, prelude_path, spec_paths, required_theorems, env
+        crate_dir,
+        prelude_path,
+        spec_paths,
+        required_theorems,
+        env,
+        targeted_specs=active_targeted_mutants,
     )
+    mutant_checks: list[dict[str, Any]] = []
     if args.skip_mutant_check:
         mutant = {
+            "id": "waiver_expiry",
             "passed": False,
             "skipped": True,
             "errors": [
                 "mutant check skipped (--skip-mutant-check); overall PASS cannot be issued"
             ],
         }
+        mutant_checks.append(mutant)
     elif pos["passed"]:
         mutant = run_mutant_verification(
             crate_dir,
@@ -1101,30 +1496,48 @@ def main(argv: list[str] | None = None) -> int:
             pos["witness_unmutated"],
             env,
         )
+        mutant["id"] = "waiver_expiry"
+        mutant_checks.append(mutant)
+        for spec_cfg in active_targeted_mutants:
+            extra_res = run_targeted_mutant_verification(
+                crate_dir,
+                prelude_path,
+                effective_lean["helper_paths"],
+                spec_path_by_rel[spec_cfg["spec_rel"]],
+                spec_cfg,
+                pos["extracted_funs_body"],
+                pos.get("targeted_unmutated_witnesses", {}).get(spec_cfg["id"]),
+                env,
+            )
+            mutant_checks.append(extra_res)
     else:
         mutant = {
+            "id": "waiver_expiry",
             "passed": False,
             "skipped": False,
             "errors": [
                 "mutant check not executed because unmutated positive verification failed"
             ],
         }
+        mutant_checks.append(mutant)
 
     all_errors = list(pos["errors"])
     if ci_mode and baseline_audit is None:
         all_errors.append("CI mode requires an independent baseline audit")
     if baseline_audit is not None:
         all_errors.extend(baseline_audit["violations"])
-    all_errors.extend(mutant["errors"])
+    for m_res in mutant_checks:
+        all_errors.extend(m_res["errors"])
 
     baseline_ok = (
         baseline_audit is not None and baseline_audit["passed"]
         if ci_mode
         else (baseline_audit is None or baseline_audit["passed"])
     )
+    all_mutants_passed = bool(mutant_checks) and all(m["passed"] for m in mutant_checks)
     overall_passed = (
         pos["passed"]
-        and mutant["passed"]
+        and all_mutants_passed
         and baseline_ok
         and not all_errors
     )
@@ -1139,6 +1552,12 @@ def main(argv: list[str] | None = None) -> int:
     comparison_spec_sha = effective_lean["spec_hashes"].get(
         "proofs/ComparisonSpec.lean"
     )
+    policy_spec_sha = effective_lean["spec_hashes"].get("proofs/PolicySpec.lean")
+    ratchet_spec_sha = effective_lean["spec_hashes"].get("proofs/RatchetSpec.lean")
+    rust_sources = {
+        p.relative_to(crate_dir).as_posix(): sha256_file(p)
+        for p in sorted((crate_dir / "src").glob("*.rs"))
+    }
     payload = {
         "schema": "gatehouse-formal-kernels/v2",
         "passed": overall_passed,
@@ -1152,12 +1571,17 @@ def main(argv: list[str] | None = None) -> int:
             "lib_rs_sha256": sha256_file(crate_dir / "src" / "lib.rs"),
             "comparison_rs_sha256": sha256_file(crate_dir / "src" / "comparison.rs"),
             "verdict_rs_sha256": sha256_file(crate_dir / "src" / "verdict.rs"),
+            "policy_rs_sha256": rust_sources.get("src/policy.rs"),
+            "ratchet_rs_sha256": rust_sources.get("src/ratchet.rs"),
+            "rust_sources": rust_sources,
             "prelude_lean_sha256": effective_lean["prelude_sha256"],
             "spec_helpers_lean_sha256": spec_helpers_sha,
             "comparison_spec_lean_sha256": comparison_spec_sha,
             "verdict_spec_lean_sha256": effective_lean["spec_hashes"][
                 effective_lean["verdict_spec_rel"]
             ],
+            "policy_spec_lean_sha256": policy_spec_sha,
+            "ratchet_spec_lean_sha256": ratchet_spec_sha,
             "effective_lean_inputs": effective_lean["manifest"],
         },
         "baseline_provenance": baseline_provenance,
@@ -1165,11 +1589,14 @@ def main(argv: list[str] | None = None) -> int:
         "summary": {
             "required_theorems": len(required_theorems),
             "verified_theorems": verified_count,
-            "mutant_blocked": mutant["passed"],
+            "mutant_blocked": all_mutants_passed,
+            "mutants_total": len(mutant_checks),
+            "mutants_killed": sum(1 for m in mutant_checks if m["passed"]),
             "error_count": len(all_errors),
         },
         "theorems": pos["theorems"],
         "mutant_check": mutant,
+        "mutant_checks": mutant_checks,
         "errors": all_errors,
     }
 

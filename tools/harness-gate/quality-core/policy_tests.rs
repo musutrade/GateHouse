@@ -120,6 +120,14 @@ fn difference(a: &Value, b: &Value, path: &str) -> Option<String> {
     Some(format!("{path}: Rust {a} versus Python {b}"))
 }
 
+fn has_required_informational_rule(policy_doc: &Value) -> bool {
+    policy_doc["rules"].as_array().is_some_and(|rules| {
+        rules
+            .iter()
+            .any(|r| r["required"] == true && r["on_violation"] == "informational")
+    })
+}
+
 #[test]
 fn frozen_policy_and_reference_acceptance_match_python() {
     let reference = reference();
@@ -127,6 +135,8 @@ fn frozen_policy_and_reference_acceptance_match_python() {
     // it in this process under nextest instead of generating the matrix twice.
     green_local_gates_and_breaking_contract_block_project_with_provenance(&reference);
     let mut mismatches = Vec::new();
+    let mut p1_tightened_evaluate = 0usize;
+    let mut p1_tightened_report = 0usize;
     for (position, case) in reference.1.iter().enumerate() {
         if let Some(index) = case.get("evaluate_case_ref") {
             let index = usize::try_from(index.as_u64().expect("integer case reference")).unwrap();
@@ -150,6 +160,23 @@ fn frozen_policy_and_reference_acceptance_match_python() {
                 &source["kwargs"]["project"],
                 &source["args"][0],
             );
+            if has_required_informational_rule(&source["args"][0]) {
+                // Intentional P1 tightening (#202 Phase 1): frozen Python oracle accepts
+                // `required=true && on_violation=informational`, while Rust rejects it.
+                match actual {
+                    Err(error)
+                        if error.message.contains("required=true")
+                            && error.message.contains("on_violation=informational") =>
+                    {
+                        p1_tightened_report += 1;
+                    }
+                    other => mismatches.push(format!(
+                        "{}: expected P1 required+informational rejection, got {other:?}",
+                        case["name"]
+                    )),
+                }
+                continue;
+            }
             match actual {
                 Ok(value) => {
                     if let Some(diff) = difference(&value, expected, "$.value") {
@@ -181,10 +208,32 @@ fn frozen_policy_and_reference_acceptance_match_python() {
                 json!({"accepted":false,"reason_class":format!("{:?}",e.class),"reason":e.message})
             }
         };
+        if case["kind"] == "evaluate" && has_required_informational_rule(&case["args"][0]) {
+            assert_eq!(case["oracle"]["accepted"], true);
+            if actual["accepted"] == false
+                && actual["reason_class"] == "MeasurementError"
+                && actual["reason"].as_str().is_some_and(|m| {
+                    m.contains("required=true") && m.contains("on_violation=informational")
+                })
+            {
+                p1_tightened_evaluate += 1;
+            } else {
+                mismatches.push(format!(
+                    "{}: expected P1 required+informational rejection, got {actual}",
+                    case["name"]
+                ));
+            }
+            continue;
+        }
         if let Some(diff) = difference(&actual, &case["oracle"], "$") {
             mismatches.push(format!("{}: {diff}", case["name"]));
         }
     }
+    assert_eq!(
+        (p1_tightened_evaluate, p1_tightened_report),
+        (1, 1),
+        "expected exactly the single frozen test_policy_engine required+informational case to tighten"
+    );
     assert!(
         mismatches.is_empty(),
         "{} mismatches:\n{}",

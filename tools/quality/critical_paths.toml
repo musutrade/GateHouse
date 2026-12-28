@@ -54,9 +54,9 @@ sha256 = "45ee5d6b14daa9343995dfc11ba74beadd80345a1332241ea6e58673b8156e30"
 [paths.test_source]
 path = "tests/failure_paths_test.rs"
 symbol = "verification_cleanup_cancel_and_report_precedence_retains_resource_evidence"
-start = 631
-end = 857
-sha256 = "a6970be3bca49f74a5a777a5014dfa55477f409bae28041e908684bf060a612e"
+start = 642
+end = 868
+sha256 = "9b632998210cc8af70082e7576196c1dc35b7b9762ae4743eb06a6a77b4b32c3"
 
 [[paths.probes]]
 line = 373
@@ -262,11 +262,11 @@ platform_note = "Runs on all supported host platforms; no external daemon requir
 binary = "harness-gate"
 assertions = ["assert!(matches!(error, VerifyError::Report { .. }));"]
 [paths.source]
-path = "src/verify/report.rs"
+path = "src/verify/report/storage.rs"
 symbol = "write_report_file"
-start = 1506
-end = 1516
-sha256 = "9a7ecc7feaf093f08ce8a91c7c96bc4794a0fe1f6564a1bd7ff19d13589103df"
+start = 214
+end = 228
+sha256 = "f93f7b03b23f0daf039906f6f0cb7cfdc9f47719268ad0759716c39eea5102a8"
 
 [paths.test_source]
 path = "src/verify/tests.rs"
@@ -276,7 +276,7 @@ end = 614
 sha256 = "02e01146c118148625d97af3d6f07d6ed5b7ff8545f8246802b86553bd73cbd6"
 
 [[paths.probes]]
-line = 1507
+line = 219
 column = 5
 text = "report_target(project, relative)?;"
 
@@ -293,21 +293,21 @@ binary = "harness-gate"
 test = "verify::report::tests::manifest_records_digests_and_detects_tampering"
 assertions = ["assert!(verify_manifest(&invocation_project).is_err());"]
 [paths.source]
-path = "src/verify/report.rs"
+path = "src/verify/report/evidence.rs"
 symbol = "verify_manifest_without_result_at"
-start = 2177
-end = 2266
-sha256 = "9a7ecc7feaf093f08ce8a91c7c96bc4794a0fe1f6564a1bd7ff19d13589103df"
+start = 750
+end = 780
+sha256 = "2e421a06586cea99707fc49dbb9b5cab736b6e6429ee39e71038a383dc3b4c42"
 
 [paths.test_source]
 path = "src/verify/report.rs"
 symbol = "manifest_records_digests_and_detects_tampering"
-start = 3466
-end = 3538
-sha256 = "9a7ecc7feaf093f08ce8a91c7c96bc4794a0fe1f6564a1bd7ff19d13589103df"
+start = 1123
+end = 1195
+sha256 = "aeda3115e0f7eeac40359d80acdb9ed0aab8c38192e280aa72d1bac2361c7015"
 
 [[paths.probes]]
-line = 2262
+line = 776
 column = 13
 text = "bail!(\"artifact digest or size changed: {}\", artifact.path);"
 
@@ -366,7 +366,7 @@ path = "src/service/lease.rs"
 symbol = "fake_docker_and_podman_cleanup_requires_fresh_complete_ownership"
 start = 1827
 end = 1914
-sha256 = "18ed12a031a4f436267642477d848963fcd796d1d5f48d25cdf615f6caf6167e"
+sha256 = "31c351c078abe71e88f001a37cf34e4a3459a39e4d493dfb452e102ff6feabf4"
 
 [[paths.probes]]
 line = 97

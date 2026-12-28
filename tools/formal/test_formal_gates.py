@@ -300,8 +300,8 @@ class FormalGatesUnitTests(unittest.TestCase):
             rpath = cand_reorder / "proofs" / "formal-contract.toml"
             rpath.write_text(
                 rpath.read_text(encoding="utf-8").replace(
-                    'specs = [\n  "proofs/ComparisonSpec.lean",\n  "proofs/VerdictSpec.lean",\n]',
-                    'specs = [\n  "proofs/VerdictSpec.lean",\n  "proofs/ComparisonSpec.lean",\n]',
+                    '  "proofs/ComparisonSpec.lean",\n  "proofs/VerdictSpec.lean",',
+                    '  "proofs/VerdictSpec.lean",\n  "proofs/ComparisonSpec.lean",',
                     1,
                 ),
                 encoding="utf-8",
@@ -625,6 +625,90 @@ class FormalGatesUnitTests(unittest.TestCase):
                 "unrecognized constraint field",
                 "\n".join(res_unknown_field["violations"]),
             )
+
+    def test_targeted_policy_and_ratchet_mutant_rejection_rules(self) -> None:
+        prelude = CRATE_DIR / "proofs" / "Prelude.lean"
+        helpers = [CRATE_DIR / "proofs" / "SpecHelpers.lean"]
+        for spec_cfg in verify_k.TARGETED_MUTANT_SPECS:
+            spec_path = CRATE_DIR / spec_cfg["spec_rel"]
+            self.assertTrue(spec_path.is_file(), spec_cfg["id"])
+            thm_start, thm_end = verify_k.find_theorem_span(
+                spec_path.read_text(encoding="utf-8"), spec_cfg["target_theorem"]
+            )
+            self.assertLess(thm_start, thm_end)
+
+            # 1. Extraction failure never kills a mutant.
+            with mock.patch.object(
+                verify_k,
+                "extract_crate_to_lean",
+                return_value=(1, "", "", "extract failed", "diff"),
+            ):
+                res_ext = verify_k.run_targeted_mutant_verification(
+                    CRATE_DIR,
+                    prelude,
+                    helpers,
+                    spec_path,
+                    spec_cfg,
+                    unmutated_funs_body=f"def {spec_cfg['extracted_def']} := 0",
+                    unmutated_witness={"returncode": 0, "value": spec_cfg["expected_unmutated"]},
+                    env={},
+                )
+            self.assertFalse(res_ext["passed"])
+            self.assertIn("extraction failure cannot kill mutant", "\n".join(res_ext["errors"]))
+
+            # 2. Unchanged extracted definition + unrelated error outside target theorem fails closed.
+            fake_funs = f"namespace gatehouse_verified_kernels\ndef {spec_cfg['extracted_def']} := 0\nend gatehouse_verified_kernels"
+            fake_lean = mock.Mock(
+                returncode=1,
+                stdout="",
+                stderr="VerifyMutantContract.lean:1:1: error: unrelated error outside theorem span\n",
+            )
+            fake_witness = {"returncode": 0, "value": spec_cfg["expected_mutated"], "output": ""}
+            with mock.patch.object(
+                verify_k,
+                "extract_crate_to_lean",
+                return_value=(0, "", fake_funs, "", "diff"),
+            ), mock.patch.object(verify_k.subprocess, "run", return_value=fake_lean), mock.patch.object(
+                verify_k, "run_generic_witness_replay", return_value=fake_witness
+            ):
+                res_bad = verify_k.run_targeted_mutant_verification(
+                    CRATE_DIR,
+                    prelude,
+                    helpers,
+                    spec_path,
+                    spec_cfg,
+                    unmutated_funs_body=fake_funs,
+                    unmutated_witness={"returncode": 0, "value": spec_cfg["expected_unmutated"]},
+                    env={},
+                )
+            self.assertFalse(res_bad["passed"])
+            joined = "\n".join(res_bad["errors"])
+            self.assertIn("did not change", joined)
+            self.assertIn("did not fail under mutant", joined)
+
+            # 3. Lean timeout never kills a mutant.
+            changed_funs = f"namespace gatehouse_verified_kernels\ndef {spec_cfg['extracted_def']} := 1\nend gatehouse_verified_kernels"
+            with mock.patch.object(
+                verify_k,
+                "extract_crate_to_lean",
+                return_value=(0, "", changed_funs, "", "diff"),
+            ), mock.patch.object(
+                verify_k.subprocess,
+                "run",
+                side_effect=verify_k.subprocess.TimeoutExpired(cmd="lean", timeout=120),
+            ):
+                res_to = verify_k.run_targeted_mutant_verification(
+                    CRATE_DIR,
+                    prelude,
+                    helpers,
+                    spec_path,
+                    spec_cfg,
+                    unmutated_funs_body=fake_funs,
+                    unmutated_witness={"returncode": 0, "value": spec_cfg["expected_unmutated"]},
+                    env={},
+                )
+            self.assertFalse(res_to["passed"])
+            self.assertIn("timeout cannot kill mutant", "\n".join(res_to["errors"]))
 
 
 if __name__ == "__main__":
