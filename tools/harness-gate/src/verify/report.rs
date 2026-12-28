@@ -232,10 +232,48 @@ struct MachineArtifactEvidence {
 }
 
 #[derive(Debug, Clone)]
+pub(crate) struct VerifiedArtifact {
+    pub step_id: Option<String>,
+    pub kind: String,
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub excerpt_unsafe_reason: Option<&'static str>,
+}
+
+#[derive(Debug, Clone)]
 pub(super) struct PublicationOutcome {
     pub status: &'static str,
     pub evidence_complete: bool,
     pub machine_result: serde_json::Value,
+    pub verified_artifacts: BTreeMap<String, VerifiedArtifact>,
+}
+
+#[derive(Debug)]
+pub(super) enum WriteOutcome {
+    Finalized(PublicationOutcome),
+    FinalizedWithPostError {
+        outcome: PublicationOutcome,
+        error: anyhow::Error,
+    },
+    Failed {
+        machine_result: Option<serde_json::Value>,
+        error: anyhow::Error,
+    },
+}
+
+#[derive(Debug)]
+struct WriteCoreError {
+    machine_result: Option<serde_json::Value>,
+    error: anyhow::Error,
+}
+
+impl From<anyhow::Error> for WriteCoreError {
+    fn from(error: anyhow::Error) -> Self {
+        Self {
+            machine_result: None,
+            error,
+        }
+    }
 }
 
 impl Serialize for VerificationReport {
@@ -532,7 +570,7 @@ fn failure_code(step: &crate::process::TaskResult) -> FailureCode {
     }
 }
 
-fn invocation_relative_path(report_directory: &str, path: &str) -> Option<String> {
+pub(super) fn invocation_relative_path(report_directory: &str, path: &str) -> Option<String> {
     let report_root = Path::new(report_directory);
     let candidate = Path::new(path);
     let relative = if candidate.is_absolute() {
@@ -775,7 +813,55 @@ pub(crate) fn dashboard_document(machine: &serde_json::Value, dashboard: &str) -
 
 /// Report output boundary. The verifier produces a report model; this module
 /// owns local serialization and two-phase evidence publication.
+#[cfg(test)]
 pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<PublicationOutcome> {
+    match write_with_outcome(report, project) {
+        WriteOutcome::Finalized(outcome) => Ok(outcome),
+        WriteOutcome::FinalizedWithPostError { error, .. } | WriteOutcome::Failed { error, .. } => {
+            Err(error)
+        }
+    }
+}
+
+pub(super) fn write_with_outcome(report: &VerificationReport, project: &Project) -> WriteOutcome {
+    match write_core(report, project) {
+        Ok((outcome, None)) => WriteOutcome::Finalized(outcome),
+        Ok((outcome, Some(error))) => WriteOutcome::FinalizedWithPostError { outcome, error },
+        Err(WriteCoreError {
+            machine_result,
+            error,
+        }) => WriteOutcome::Failed {
+            machine_result,
+            error,
+        },
+    }
+}
+
+fn verified_artifacts_map(
+    bindings: &[ArtifactBinding],
+    unsafe_excerpts: &BTreeMap<String, &'static str>,
+) -> BTreeMap<String, VerifiedArtifact> {
+    bindings
+        .iter()
+        .map(|binding| {
+            (
+                binding.path.clone(),
+                VerifiedArtifact {
+                    step_id: binding.step_id.clone(),
+                    kind: binding.kind.clone(),
+                    size_bytes: binding.size_bytes,
+                    sha256: binding.sha256.clone(),
+                    excerpt_unsafe_reason: unsafe_excerpts.get(&binding.path).copied(),
+                },
+            )
+        })
+        .collect()
+}
+
+fn write_core(
+    report: &VerificationReport,
+    project: &Project,
+) -> std::result::Result<(PublicationOutcome, Option<anyhow::Error>), WriteCoreError> {
     let mut generated = BTreeMap::new();
     if let Some(quality) = &report.quality {
         if !quality.project_report.is_null() {
@@ -790,17 +876,18 @@ pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<Pu
     // Publish an explicitly incomplete machine result before staging or
     // finalizing presentations. Only closed-set validation may replace it.
     if let Err(error) = write_preliminary_machine_result(report, project, &mut generated) {
-        return finish_incomplete_report(report, project, vec![error]);
+        return Err(finish_incomplete_report(report, project, vec![error]));
     }
 
-    let disk_bytes = redact_invocation_files_with_generated(project, &generated)?;
+    let (disk_bytes, unsafe_excerpts) =
+        redact_invocation_files_with_generated(project, &generated)?;
     let candidate_verdict = report.gate_verdict(true);
     let status = gate_verdict_label(&candidate_verdict);
     let (staged, render_failures) =
         stage_report_presentations(report, project, &candidate_verdict, disk_bytes);
     if !render_failures.is_empty() {
         publish_failure_fallback_presentations(report, project, &staged);
-        return finish_incomplete_report(report, project, render_failures);
+        return Err(finish_incomplete_report(report, project, render_failures));
     }
 
     let assessment = assess_evidence_with_staged(report, project, &staged)?;
@@ -809,13 +896,20 @@ pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<Pu
         publish_failure_fallback_presentations(report, project, &staged);
         let machine_result = write_machine_result(report, project, &assessment, true)?;
         if report.verdict_facts().all_required_satisfied {
-            bail!("evidence finalization failed: {details}");
+            return Err(WriteCoreError {
+                machine_result: Some(machine_result),
+                error: anyhow::anyhow!("evidence finalization failed: {details}"),
+            });
         }
-        return Ok(PublicationOutcome {
-            status: gate_verdict_label(&report.gate_verdict(false)),
-            evidence_complete: false,
-            machine_result,
-        });
+        return Ok((
+            PublicationOutcome {
+                status: gate_verdict_label(&report.gate_verdict(false)),
+                evidence_complete: false,
+                machine_result,
+                verified_artifacts: BTreeMap::new(),
+            },
+            None,
+        ));
     }
 
     // Phase 2: publish validated staged presentations, then registry and
@@ -831,32 +925,39 @@ pub(super) fn write(report: &VerificationReport, project: &Project) -> Result<Pu
         Ok(machine_result) => machine_result,
         Err(error) => {
             rollback_failed_publication(report, project, &staged);
-            let failure = EvidenceAssessment {
-                bindings: assessment.bindings.clone(),
-                failures: vec![MachineFailure {
-                    step_id: None,
-                    code: FailureCode::EvidenceFinalizationFailure.to_string(),
-                    message: redact_text(&format!("{error:#}")),
-                }],
-            };
-            let _ = write_machine_result(report, project, &failure, true);
-            return Err(error);
+            return Err(record_finalization_failure(
+                report,
+                project,
+                &assessment.bindings,
+                error,
+            ));
         }
+    };
+
+    let outcome = PublicationOutcome {
+        status,
+        evidence_complete: true,
+        machine_result: published_machine_result,
+        verified_artifacts: verified_artifacts_map(&assessment.bindings, &unsafe_excerpts),
     };
 
     // Post-finalization archiving and retention run strictly after verified
     // publication and must never rewrite the verified result on error.
-    crate::report_history::record(project).with_context(|| {
-        format!("completed report preserved (status={status}); automatic history archive failed")
-    })?;
-    prune_old_invocations(project, &report.invocation_id).with_context(|| {
-        format!("completed report preserved (status={status}); invocation retention pruning failed")
-    })?;
-    Ok(PublicationOutcome {
-        status,
-        evidence_complete: true,
-        machine_result: published_machine_result,
-    })
+    let post_error = crate::report_history::record(project)
+        .with_context(|| {
+            format!(
+                "completed report preserved (status={status}); automatic history archive failed"
+            )
+        })
+        .and_then(|()| {
+            prune_old_invocations(project, &report.invocation_id).with_context(|| {
+                format!(
+                    "completed report preserved (status={status}); invocation retention pruning failed"
+                )
+            })
+        })
+        .err();
+    Ok((outcome, post_error))
 }
 
 fn write_preliminary_machine_result(
@@ -989,11 +1090,38 @@ fn rollback_failed_publication(
     }
 }
 
+fn record_finalization_failure(
+    report: &VerificationReport,
+    project: &Project,
+    bindings: &[ArtifactBinding],
+    error: anyhow::Error,
+) -> WriteCoreError {
+    let failure = EvidenceAssessment {
+        bindings: bindings.to_vec(),
+        failures: vec![MachineFailure {
+            step_id: None,
+            code: FailureCode::EvidenceFinalizationFailure.to_string(),
+            message: redact_text(&format!("{error:#}")),
+        }],
+    };
+    let machine_result = write_machine_result(report, project, &failure, true)
+        .ok()
+        .or_else(|| {
+            redacted_machine_result(report, &failure)
+                .ok()
+                .map(|(_, machine)| machine)
+        });
+    WriteCoreError {
+        machine_result,
+        error,
+    }
+}
+
 fn finish_incomplete_report(
     report: &VerificationReport,
     project: &Project,
     failures: Vec<anyhow::Error>,
-) -> Result<PublicationOutcome> {
+) -> WriteCoreError {
     let details = failures
         .iter()
         .map(|error| redact_text(&format!("{error:#}")))
@@ -1007,8 +1135,22 @@ fn finish_incomplete_report(
             message: details.clone(),
         }],
     };
-    let _ = write_machine_result(report, project, &assessment, true)?;
-    bail!("one or more report outputs failed: {details}");
+    let (machine_result, error) = match write_machine_result(report, project, &assessment, true) {
+        Ok(machine) => (
+            Some(machine),
+            anyhow::anyhow!("one or more report outputs failed: {details}"),
+        ),
+        Err(write_err) => (
+            redacted_machine_result(report, &assessment)
+                .ok()
+                .map(|(_, machine)| machine),
+            write_err,
+        ),
+    };
+    WriteCoreError {
+        machine_result,
+        error,
+    }
 }
 
 #[cfg(test)]
@@ -1373,17 +1515,25 @@ fn write_report_file(project: &Project, relative: &str, contents: impl AsRef<[u8
     .with_context(|| format!("write report {relative}"))
 }
 
+fn redacted_machine_result(
+    report: &VerificationReport,
+    assessment: &EvidenceAssessment,
+) -> Result<(Vec<u8>, serde_json::Value)> {
+    let value = machine_result_with_assessment(report, assessment);
+    let contents = redacted_json_bytes(&value).context("serialize machine result")?;
+    ensure_supported_machine_result(&contents)?;
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&contents).context("parse redacted machine result")?;
+    Ok((contents, parsed))
+}
+
 fn write_machine_result(
     report: &VerificationReport,
     project: &Project,
     assessment: &EvidenceAssessment,
     _final: bool,
 ) -> Result<serde_json::Value> {
-    let value = machine_result_with_assessment(report, assessment);
-    let contents = redacted_json_bytes(&value).context("serialize machine result")?;
-    ensure_supported_machine_result(&contents)?;
-    let parsed: serde_json::Value =
-        serde_json::from_slice(&contents).context("parse redacted machine result")?;
+    let (contents, parsed) = redacted_machine_result(report, assessment)?;
     write_report_file(project, MACHINE_RESULT_FILE, contents)?;
     Ok(parsed)
 }
@@ -2198,9 +2348,9 @@ fn redact_invocation_files(project: &Project) -> Result<()> {
 fn redact_invocation_files_with_generated(
     project: &Project,
     generated: &BTreeMap<String, String>,
-) -> Result<u64> {
+) -> Result<(u64, BTreeMap<String, &'static str>)> {
     if !project.reports.exists() {
-        return Ok(0);
+        return Ok((0, BTreeMap::new()));
     }
 
     let repository = project
@@ -2215,8 +2365,15 @@ fn redact_invocation_files_with_generated(
         bail!("report directory escapes project root");
     }
     let mut total_bytes = 0_u64;
-    redact_directory(&reports, &reports, &mut total_bytes, generated)?;
-    Ok(total_bytes)
+    let mut unsafe_excerpts = BTreeMap::new();
+    redact_directory(
+        &reports,
+        &reports,
+        &mut total_bytes,
+        generated,
+        &mut unsafe_excerpts,
+    )?;
+    Ok((total_bytes, unsafe_excerpts))
 }
 
 fn redact_directory(
@@ -2224,6 +2381,7 @@ fn redact_directory(
     directory: &Path,
     total_bytes: &mut u64,
     generated: &BTreeMap<String, String>,
+    unsafe_excerpts: &mut BTreeMap<String, &'static str>,
 ) -> Result<()> {
     if !directory.exists() {
         return Ok(());
@@ -2237,61 +2395,79 @@ fn redact_directory(
             .file_type()
             .with_context(|| format!("inspect evidence entry {}", path.display()))?;
         if file_type.is_dir() {
-            redact_directory(root, &path, total_bytes, generated)?;
+            redact_directory(root, &path, total_bytes, generated, unsafe_excerpts)?;
             continue;
         }
         if !file_type.is_file() {
             continue;
         }
-        // Check the declared size before allocating a buffer. Report files
-        // are untrusted evidence and must not turn redaction into a memory
-        // amplification path.
-        let metadata = fs::symlink_metadata(&path)
-            .with_context(|| format!("inspect evidence {}", path.display()))?;
-        *total_bytes = total_bytes
-            .checked_add(metadata.len())
-            .ok_or_else(|| anyhow::anyhow!("invocation evidence byte budget overflow"))?;
-        if *total_bytes > MAX_INVOCATION_EVIDENCE_BYTES {
-            bail!(
-                "invocation evidence exceeds {} bytes (observed {})",
-                MAX_INVOCATION_EVIDENCE_BYTES,
-                *total_bytes
-            );
+        redact_evidence_file(root, &path, total_bytes, generated, unsafe_excerpts)?;
+    }
+    Ok(())
+}
+
+fn account_evidence_bytes(total_bytes: &mut u64, size: u64) -> Result<()> {
+    *total_bytes = total_bytes
+        .checked_add(size)
+        .ok_or_else(|| anyhow::anyhow!("invocation evidence byte budget overflow"))?;
+    if *total_bytes > MAX_INVOCATION_EVIDENCE_BYTES {
+        bail!(
+            "invocation evidence exceeds {} bytes (observed {})",
+            MAX_INVOCATION_EVIDENCE_BYTES,
+            *total_bytes
+        );
+    }
+    Ok(())
+}
+
+fn is_skipped_redaction_entry(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name == "manifest.json" || name.ends_with(".tmp"))
+}
+
+fn redact_evidence_file(
+    root: &Path,
+    path: &Path,
+    total_bytes: &mut u64,
+    generated: &BTreeMap<String, String>,
+    unsafe_excerpts: &mut BTreeMap<String, &'static str>,
+) -> Result<()> {
+    // Check the declared size before allocating a buffer. Report files
+    // are untrusted evidence and must not turn redaction into a memory
+    // amplification path.
+    let metadata = fs::symlink_metadata(path)
+        .with_context(|| format!("inspect evidence {}", path.display()))?;
+    account_evidence_bytes(total_bytes, metadata.len())?;
+    let relative = path.strip_prefix(root).context("resolve evidence path")?;
+    if let Some(expected) = relative.to_str().and_then(|name| generated.get(name)) {
+        // Only exact bytes redacted from the Core-owned model qualify. A
+        // filename, extension or pre-existing file grants no exemption.
+        if sha256_file(path)? != *expected {
+            bail!("generated JSON changed after redaction: {}", path.display());
         }
-        let relative = path.strip_prefix(root).context("resolve evidence path")?;
-        if let Some(expected) = relative.to_str().and_then(|name| generated.get(name)) {
-            // Only exact bytes redacted from the Core-owned model qualify. A
-            // filename, extension or pre-existing file grants no exemption.
-            if sha256_file(&path)? != *expected {
-                bail!("generated JSON changed after redaction: {}", path.display());
-            }
-            continue;
-        }
-        if metadata.len() > REDACTION_TEXT_LIMIT as u64 {
-            bail!("text evidence exceeds redaction limit: {}", path.display());
-        }
-        if path.file_name().and_then(|name| name.to_str()) == Some("manifest.json")
-            || path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.ends_with(".tmp"))
-        {
-            continue;
-        }
-        let bytes = fs::read(&path).with_context(|| format!("read evidence {}", path.display()))?;
-        // Invalid UTF-8 (truncated multibyte output, binary fragments, UTF-16)
-        // must not exempt a file from redaction. Decode the whole file lossily
-        // so patterns spanning an invalid byte still match; untouched files
-        // keep their original bytes, redacted ones are published as UTF-8.
-        let text = String::from_utf8_lossy(&bytes);
-        let redacted = redact_text(&text);
-        if redacted != text {
-            let relative = path
-                .strip_prefix(root)
-                .with_context(|| format!("resolve evidence path {}", path.display()))?;
-            crate::utils::fs::confined_atomic_write(root, relative, redacted.as_bytes(), true)
-                .with_context(|| format!("publish redacted evidence {}", path.display()))?;
-        }
+        return Ok(());
+    }
+    if metadata.len() > REDACTION_TEXT_LIMIT as u64 {
+        bail!("text evidence exceeds redaction limit: {}", path.display());
+    }
+    if is_skipped_redaction_entry(path) {
+        return Ok(());
+    }
+    let bytes = fs::read(path).with_context(|| format!("read evidence {}", path.display()))?;
+    if let Some(reason) = super::terminal::detect_unsafe_excerpt_reason(&bytes) {
+        let rel_key = relative.to_string_lossy().replace('\\', "/");
+        unsafe_excerpts.insert(rel_key, reason);
+    }
+    // Invalid UTF-8 (truncated multibyte output, binary fragments, UTF-16)
+    // must not exempt a file from redaction. Decode the whole file lossily
+    // so patterns spanning an invalid byte still match; untouched files
+    // keep their original bytes, redacted ones are published as UTF-8.
+    let text = String::from_utf8_lossy(&bytes);
+    let redacted = redact_text(&text);
+    if redacted != text {
+        crate::utils::fs::confined_atomic_write(root, relative, redacted.as_bytes(), true)
+            .with_context(|| format!("publish redacted evidence {}", path.display()))?;
     }
     Ok(())
 }
@@ -2527,6 +2703,7 @@ mod tests {
             passed: false,
             verdict: None,
             published_machine_result: None,
+            verified_artifacts: std::collections::BTreeMap::new(),
         }
     }
 

@@ -56,7 +56,7 @@ path = "tests/failure_paths_test.rs"
 symbol = "verification_cleanup_cancel_and_report_precedence_retains_resource_evidence"
 start = 631
 end = 857
-sha256 = "9f345972e717987df121dbb27ea995a236aa503b7d653f6dca73dca2512a1f66"
+sha256 = "a6970be3bca49f74a5a777a5014dfa55477f409bae28041e908684bf060a612e"
 
 [[paths.probes]]
 line = 373
@@ -171,9 +171,9 @@ assertions = ["assert!(!report.passed);", "step.label == \"secret scan\" && !ste
 [paths.source]
 path = "src/verify/mod.rs"
 symbol = "run_selected"
-start = 321
-end = 466
-sha256 = "5c1846fe276abd4477a9d5de9b0f659c9051e3b4be5e940424c097955edeb9cb"
+start = 482
+end = 654
+sha256 = "ffe1ec3fa6e33d25c08269be9614dce1c0409fc398a671907690231916780958"
 
 [paths.test_source]
 path = "src/verify/tests.rs"
@@ -183,9 +183,9 @@ end = 575
 sha256 = "02e01146c118148625d97af3d6f07d6ed5b7ff8545f8246802b86553bd73cbd6"
 
 [[paths.probes]]
-line = 448
-column = 5
-text = "publish_report(&mut report, &invocation_project, project, &mut progress)?;"
+line = 611
+column = 9
+text = "publish_report(&mut report, &invocation_project, project, bar)"
 
 [[paths]]
 id = "config.invalid"
@@ -264,9 +264,9 @@ assertions = ["assert!(matches!(error, VerifyError::Report { .. }));"]
 [paths.source]
 path = "src/verify/report.rs"
 symbol = "write_report_file"
-start = 1364
-end = 1374
-sha256 = "590fd88d060e3474cfad3483574505cf6eb0cf31ff03bd16939d3fd8abffa852"
+start = 1506
+end = 1516
+sha256 = "9a7ecc7feaf093f08ce8a91c7c96bc4794a0fe1f6564a1bd7ff19d13589103df"
 
 [paths.test_source]
 path = "src/verify/tests.rs"
@@ -276,7 +276,7 @@ end = 614
 sha256 = "02e01146c118148625d97af3d6f07d6ed5b7ff8545f8246802b86553bd73cbd6"
 
 [[paths.probes]]
-line = 1365
+line = 1507
 column = 5
 text = "report_target(project, relative)?;"
 
@@ -295,19 +295,19 @@ assertions = ["assert!(verify_manifest(&invocation_project).is_err());"]
 [paths.source]
 path = "src/verify/report.rs"
 symbol = "verify_manifest_without_result_at"
-start = 2027
-end = 2116
-sha256 = "590fd88d060e3474cfad3483574505cf6eb0cf31ff03bd16939d3fd8abffa852"
+start = 2177
+end = 2266
+sha256 = "9a7ecc7feaf093f08ce8a91c7c96bc4794a0fe1f6564a1bd7ff19d13589103df"
 
 [paths.test_source]
 path = "src/verify/report.rs"
 symbol = "manifest_records_digests_and_detects_tampering"
-start = 3289
-end = 3361
-sha256 = "590fd88d060e3474cfad3483574505cf6eb0cf31ff03bd16939d3fd8abffa852"
+start = 3466
+end = 3538
+sha256 = "9a7ecc7feaf093f08ce8a91c7c96bc4794a0fe1f6564a1bd7ff19d13589103df"
 
 [[paths.probes]]
-line = 2112
+line = 2262
 column = 13
 text = "bail!(\"artifact digest or size changed: {}\", artifact.path);"
 
@@ -457,9 +457,9 @@ sha256 = "86b48e7948a57eb329f675e590f6f6f94a65c2d2c0bf1b086f99bec7d5e2ccc8"
 [paths.test_source]
 path = "tests/verify_plan_test.rs"
 symbol = "staged_plan_uses_indexed_configuration_without_filters_objects_reports_or_tokens"
-start = 437
-end = 526
-sha256 = "49383024445f90d9423c51722da354d195bcd915cc386cd09f3682a331c7a049"
+start = 463
+end = 552
+sha256 = "49593662c973d5a2ab2347b9a9ad8974d68ff3538cd5477965bd3e40c5ddb1b0"
 
 [[paths.probes]]
 line = 52

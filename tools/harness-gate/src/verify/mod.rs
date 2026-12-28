@@ -6,6 +6,9 @@ mod quality;
 mod report;
 mod runtime;
 pub(crate) use report::{dashboard_document, verify_manifest_at};
+pub(crate) use terminal::{
+    build_execution_summary, pre_invocation_summary, CommandErrorSummary, SummaryCommand,
+};
 mod scheduler;
 mod steps;
 mod terminal;
@@ -27,10 +30,50 @@ use gatehouse_verified_kernels::verdict::{
 };
 use plan::VerificationPlan;
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Mutex;
 use steps::{print_external_result, print_result};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ExecutionOptions {
+    pub json: bool,
+    pub failure_tail_lines: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InvocationState {
+    PreInvocationFailed,
+    PendingFinalization,
+    Completed,
+    CompletedWithPostFinalizationError,
+}
+
+impl InvocationState {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::PreInvocationFailed => "pre_invocation_failed",
+            Self::PendingFinalization => "pending_finalization",
+            Self::Completed => "completed",
+            Self::CompletedWithPostFinalizationError => "completed_with_post_finalization_error",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct ExecutionOutcome {
+    pub report: Option<VerificationReport>,
+    pub invocation_id: Option<String>,
+    pub invocation_state: InvocationState,
+    pub error: Option<VerifyError>,
+}
+
+#[derive(Debug, Default)]
+struct CapturedInvocation {
+    report: Option<VerificationReport>,
+    invocation_id: Option<String>,
+    invocation_state: Option<InvocationState>,
+}
 
 /// Shared scope selection for execution and read-only plan inspection.
 pub(crate) fn select_scope(
@@ -138,6 +181,9 @@ pub struct VerificationReport {
     /// Finalized redacted machine result captured at report publication so
     /// compatibility serialization reflects on-disk evidence completion state.
     pub(crate) published_machine_result: Option<serde_json::Value>,
+    /// Verified artifact bindings captured at Phase 2 finalization for safe,
+    /// invocation-bound excerpt and audit-violation projection.
+    pub(crate) verified_artifacts: BTreeMap<String, report::VerifiedArtifact>,
 }
 
 impl VerificationReport {
@@ -260,17 +306,35 @@ pub fn run(
     profile: &str,
     staged: bool,
 ) -> std::result::Result<VerificationReport, VerifyError> {
-    if !project
-        .config
-        .steps
-        .iter()
-        .any(|step| step.profiles.contains(profile))
-    {
-        return Err(VerifyError::UnknownProfile {
-            profile: profile.to_string(),
-        });
+    validate_profile(project, profile)?;
+    run_selected(
+        project,
+        scope,
+        profile,
+        staged,
+        None,
+        None,
+        ExecutionOptions::default(),
+        None,
+    )
+}
+
+pub(crate) fn run_with_options(
+    project: &Project,
+    scope: ScopeResult,
+    profile: &str,
+    staged: bool,
+    options: ExecutionOptions,
+) -> ExecutionOutcome {
+    if let Err(error) = validate_profile(project, profile) {
+        return ExecutionOutcome {
+            report: None,
+            invocation_id: None,
+            invocation_state: InvocationState::PreInvocationFailed,
+            error: Some(error),
+        };
     }
-    run_selected(project, scope, profile, staged, None, None)
+    capture_execution(project, scope, profile, staged, None, None, options)
 }
 
 pub(crate) fn run_with_request_id(
@@ -280,6 +344,56 @@ pub(crate) fn run_with_request_id(
     staged: bool,
     request_id: Option<&str>,
 ) -> std::result::Result<VerificationReport, VerifyError> {
+    validate_profile(project, profile)?;
+    run_selected(
+        project,
+        scope,
+        profile,
+        staged,
+        None,
+        request_id,
+        ExecutionOptions::default(),
+        None,
+    )
+}
+
+pub fn run_step(
+    project: &Project,
+    id: &str,
+) -> std::result::Result<VerificationReport, VerifyError> {
+    let (scope, profile) = validate_step_selection(project, id)?;
+    run_selected(
+        project,
+        scope,
+        &profile,
+        false,
+        Some(id),
+        None,
+        ExecutionOptions::default(),
+        None,
+    )
+}
+
+pub(crate) fn run_step_with_options(
+    project: &Project,
+    id: &str,
+    options: ExecutionOptions,
+) -> ExecutionOutcome {
+    let (scope, profile) = match validate_step_selection(project, id) {
+        Ok(selection) => selection,
+        Err(error) => {
+            return ExecutionOutcome {
+                report: None,
+                invocation_id: None,
+                invocation_state: InvocationState::PreInvocationFailed,
+                error: Some(error),
+            };
+        }
+    };
+    capture_execution(project, scope, &profile, false, Some(id), None, options)
+}
+
+fn validate_profile(project: &Project, profile: &str) -> std::result::Result<(), VerifyError> {
     if !project
         .config
         .steps
@@ -290,13 +404,13 @@ pub(crate) fn run_with_request_id(
             profile: profile.to_string(),
         });
     }
-    run_selected(project, scope, profile, staged, None, request_id)
+    Ok(())
 }
 
-pub fn run_step(
+fn validate_step_selection(
     project: &Project,
     id: &str,
-) -> std::result::Result<VerificationReport, VerifyError> {
+) -> std::result::Result<(ScopeResult, String), VerifyError> {
     let step = project
         .config
         .step(id)
@@ -308,16 +422,63 @@ pub fn run_step(
             profile,
         });
     }
-    run_selected(
-        project,
+    Ok((
         explicit_scope(std::slice::from_ref(&step.component)),
-        &project.config.project.default_profile,
-        false,
-        Some(id),
-        None,
-    )
+        profile,
+    ))
 }
 
+fn capture_execution(
+    project: &Project,
+    scope: ScopeResult,
+    profile: &str,
+    staged: bool,
+    only_step: Option<&str>,
+    request_id: Option<&str>,
+    options: ExecutionOptions,
+) -> ExecutionOutcome {
+    let mut captured = CapturedInvocation::default();
+    match run_selected(
+        project,
+        scope,
+        profile,
+        staged,
+        only_step,
+        request_id,
+        options,
+        Some(&mut captured),
+    ) {
+        Ok(report) => {
+            let invocation_id = Some(report.invocation_id.clone());
+            let invocation_state = captured
+                .invocation_state
+                .unwrap_or(InvocationState::Completed);
+            ExecutionOutcome {
+                report: Some(report),
+                invocation_id,
+                invocation_state,
+                error: None,
+            }
+        }
+        Err(error) => {
+            let invocation_state = captured.invocation_state.unwrap_or_else(|| {
+                if captured.invocation_id.is_some() {
+                    InvocationState::PendingFinalization
+                } else {
+                    InvocationState::PreInvocationFailed
+                }
+            });
+            ExecutionOutcome {
+                report: captured.report,
+                invocation_id: captured.invocation_id,
+                invocation_state,
+                error: Some(error),
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn run_selected(
     project: &Project,
     scope: ScopeResult,
@@ -325,32 +486,26 @@ fn run_selected(
     staged: bool,
     only_step: Option<&str>,
     request_id: Option<&str>,
+    options: ExecutionOptions,
+    mut captured: Option<&mut CapturedInvocation>,
 ) -> std::result::Result<VerificationReport, VerifyError> {
     crate::plugins::check(&project.execution_root, &project.plugins)
         .map_err(VerifyError::execution)?;
     validate_execution_limits(project)?;
-    println!("{}", ui::heading("harness-gate verify"));
-    println!("Scope: {}", scope.mode);
-    println!(
-        "Components: {}\n",
-        if scope.components.is_empty() {
-            "none".to_string()
-        } else {
-            scope
-                .components
-                .iter()
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", ")
-        }
-    );
+    if !options.json {
+        print_verify_header(&scope);
+    }
 
     let plan = VerificationPlan::build(project, &scope, profile, only_step)
         .map_err(VerifyError::execution)?;
     waiver::validate_plan_waivers(project, &plan, &scope).map_err(VerifyError::execution)?;
     let (invocation, invocation_project) =
         prepare_invocation(project, profile, staged, only_step, request_id)?;
-    let mut progress = Progress::new(plan.nodes.len());
+    if let Some(slot) = captured.as_deref_mut() {
+        slot.invocation_id = Some(invocation.id.clone());
+        slot.invocation_state = Some(InvocationState::PendingFinalization);
+    }
+    let mut progress = (!options.json).then(|| Progress::new(plan.nodes.len()));
     scope.write_reports(&invocation_project)?;
     let quality_inputs = if only_step.is_none() {
         quality::prepare(project, &scope, profile)
@@ -380,12 +535,15 @@ fn run_selected(
         results,
         &invocation,
         &invocation_project,
-        &mut progress,
+        progress.as_mut(),
         cleanup_error.as_ref(),
+        !options.json,
     );
     let quality = quality::run(&invocation_project, profile, quality_inputs);
-    if let Some(result) = &quality {
-        println!("{}", quality::diagnostics(result));
+    if !options.json {
+        if let Some(result) = &quality {
+            println!("{}", quality::diagnostics(result));
+        }
     }
     let collected_output = quality
         .as_ref()
@@ -444,15 +602,42 @@ fn run_selected(
         quality,
         verdict: Some(facts),
         published_machine_result: None,
+        verified_artifacts: BTreeMap::new(),
     };
-    publish_report(&mut report, &invocation_project, project, &mut progress)?;
+    let publish_result = if captured.is_none() && options == ExecutionOptions::default() {
+        let bar = progress
+            .as_mut()
+            .expect("human verification creates progress bar");
+        publish_report(&mut report, &invocation_project, project, bar)
+    } else {
+        publish_report_with_options(
+            &mut report,
+            &invocation_project,
+            project,
+            progress.as_mut(),
+            options,
+            captured.as_deref_mut(),
+        )
+    };
+    if let Err(error) = publish_result {
+        if let Some(slot) = captured {
+            slot.report = Some(report);
+        }
+        return Err(error);
+    }
 
     // Publication happens before returning cancellation or adapter failures so
     // callers retain the same report and log evidence as a normal run.
     if facts.any_cancelled {
+        if let Some(slot) = captured {
+            slot.report = Some(report);
+        }
         return Err(VerifyError::Cancelled);
     }
     if let Some(failure) = scheduler::primary_failure(&plan, failures) {
+        if let Some(slot) = captured {
+            slot.report = Some(report);
+        }
         return Err(match failure.error {
             scheduler::SchedulerError::Secrets(error) => VerifyError::Secrets(error),
             scheduler::SchedulerError::Audit(error) => VerifyError::Audit(error),
@@ -460,9 +645,30 @@ fn run_selected(
         });
     }
     if let Some(error) = cleanup_error {
+        if let Some(slot) = captured {
+            slot.report = Some(report);
+        }
         return Err(VerifyError::execution(error));
     }
     Ok(report)
+}
+
+fn print_verify_header(scope: &ScopeResult) {
+    println!("{}", ui::heading("harness-gate verify"));
+    println!("Scope: {}", scope.mode);
+    println!(
+        "Components: {}\n",
+        if scope.components.is_empty() {
+            "none".to_string()
+        } else {
+            scope
+                .components
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    );
 }
 
 fn validate_execution_limits(project: &Project) -> Result<(), VerifyError> {
@@ -574,8 +780,9 @@ fn merge_results(
     results: Vec<scheduler::ScheduledResult>,
     invocation: &report::Invocation,
     invocation_project: &Project,
-    progress: &mut Progress,
+    mut progress: Option<&mut Progress>,
     cleanup_error: Option<&anyhow::Error>,
+    emit_human: bool,
 ) -> (Vec<TaskResult>, Vec<SkippedStep>) {
     let mut ordered = results;
     ordered.sort_by_key(|result| {
@@ -587,7 +794,9 @@ fn merge_results(
     let mut steps = Vec::new();
     let mut skipped_steps = Vec::new();
     for result in ordered {
-        progress.clear();
+        if let Some(bar) = progress.as_deref_mut() {
+            bar.clear();
+        }
         if result.node_result.status == plan::NodeStatus::Skipped {
             skipped_steps.push(SkippedStep {
                 id: result.node_result.id,
@@ -616,19 +825,23 @@ fn merge_results(
                     .to_string_lossy()
                     .into_owned();
             }
-            match result.node_result.kind {
-                plan::PlanNodeKind::Builtin(_) => print_result(&task_result),
-                plan::PlanNodeKind::External => {
-                    if progress.enabled() {
-                        print_result(&task_result);
-                    } else {
-                        print_external_result(&task_result);
+            if emit_human {
+                match result.node_result.kind {
+                    plan::PlanNodeKind::Builtin(_) => print_result(&task_result),
+                    plan::PlanNodeKind::External => {
+                        if progress.as_deref().is_some_and(Progress::enabled) {
+                            print_result(&task_result);
+                        } else {
+                            print_external_result(&task_result);
+                        }
                     }
                 }
             }
             steps.push(task_result);
         }
-        progress.complete();
+        if let Some(bar) = progress.as_deref_mut() {
+            bar.complete();
+        }
     }
     if let Some(error) = cleanup_error {
         steps.push(TaskResult {
@@ -664,13 +877,104 @@ pub(super) fn publish_report(
     project: &Project,
     progress: &mut Progress,
 ) -> Result<(), VerifyError> {
-    let outcome = report::write(report, invocation_project).map_err(VerifyError::report)?;
-    report.published_machine_result = Some(outcome.machine_result);
-    if !outcome.evidence_complete {
-        report.passed = false;
-    }
+    publish_report_with_options(
+        report,
+        invocation_project,
+        project,
+        Some(progress),
+        ExecutionOptions::default(),
+        None,
+    )
+}
+
+fn publish_report_with_options(
+    report: &mut VerificationReport,
+    invocation_project: &Project,
+    project: &Project,
+    progress: Option<&mut Progress>,
+    options: ExecutionOptions,
+    mut captured: Option<&mut CapturedInvocation>,
+) -> Result<(), VerifyError> {
+    let outcome = match report::write_with_outcome(report, invocation_project) {
+        report::WriteOutcome::Finalized(outcome) => outcome,
+        report::WriteOutcome::FinalizedWithPostError { outcome, error } => {
+            apply_publication_outcome(report, outcome);
+            record_state(
+                captured.as_deref_mut(),
+                InvocationState::CompletedWithPostFinalizationError,
+            );
+            return Err(VerifyError::report(error));
+        }
+        report::WriteOutcome::Failed {
+            machine_result,
+            error,
+        } => {
+            if let Some(machine) = machine_result {
+                report.published_machine_result = Some(machine);
+                report.verified_artifacts.clear();
+                report.passed = false;
+            }
+            record_state(
+                captured.as_deref_mut(),
+                InvocationState::PendingFinalization,
+            );
+            return Err(VerifyError::report(error));
+        }
+    };
     let status = outcome.status;
-    let state = if outcome.evidence_complete {
+    let evidence_complete = outcome.evidence_complete;
+    apply_publication_outcome(report, outcome);
+    if let Err(error) = run_post_finalization_copies(
+        report,
+        invocation_project,
+        project,
+        status,
+        evidence_complete,
+    ) {
+        record_state(
+            captured.as_deref_mut(),
+            if evidence_complete {
+                InvocationState::CompletedWithPostFinalizationError
+            } else {
+                InvocationState::PendingFinalization
+            },
+        );
+        return Err(error);
+    }
+    record_state(
+        captured,
+        if evidence_complete {
+            InvocationState::Completed
+        } else {
+            InvocationState::PendingFinalization
+        },
+    );
+    if !options.json {
+        emit_human_publication(
+            report,
+            project,
+            progress,
+            status,
+            options.failure_tail_lines,
+        );
+    }
+    Ok(())
+}
+
+fn record_state(captured: Option<&mut CapturedInvocation>, state: InvocationState) {
+    if let Some(slot) = captured {
+        slot.invocation_state = Some(state);
+    }
+}
+
+fn run_post_finalization_copies(
+    report: &VerificationReport,
+    invocation_project: &Project,
+    project: &Project,
+    status: &str,
+    evidence_complete: bool,
+) -> Result<(), VerifyError> {
+    let state = if evidence_complete {
         "completed invocation"
     } else {
         "incomplete invocation"
@@ -686,22 +990,40 @@ pub(super) fn publish_report(
             "{state} {} (status={status}) preserved; legacy report mirror failed",
             report.invocation_id
         )))
-    })?;
+    })
+}
+
+fn apply_publication_outcome(report: &mut VerificationReport, outcome: report::PublicationOutcome) {
+    report.published_machine_result = Some(outcome.machine_result);
+    report.verified_artifacts = outcome.verified_artifacts;
+    if !outcome.evidence_complete {
+        report.passed = false;
+    }
+}
+
+fn emit_human_publication(
+    report: &VerificationReport,
+    project: &Project,
+    progress: Option<&mut Progress>,
+    status: &str,
+    failure_tail_lines: usize,
+) {
     if project.config.report_templates.source_repository.is_some() {
         eprintln!("report_templates.source_repository is deprecated: Core renders local evidence locations; platform navigation belongs to external report consumers");
     }
     if !project.config.notifications.webhooks.is_empty() {
         eprintln!("notifications.webhooks is deprecated: verification only writes results; deliver saved results through an external consumer");
     }
-    progress.finish();
+    if let Some(bar) = progress {
+        bar.finish();
+    }
     terminal::print(report);
+    terminal::print_failure_excerpts(report, failure_tail_lines);
     println!(
         "\nVerification report: {}",
         project.reports.join("test_result.md").display()
     );
     println!("TEST_SUMMARY: {status}");
-
-    Ok(())
 }
 
 pub fn explicit_scope(components: &[String]) -> ScopeResult {

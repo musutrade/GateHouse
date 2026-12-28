@@ -1254,3 +1254,41 @@ exclude_patterns = []
     assert!(!failed.status.success());
     assert!(!String::from_utf8_lossy(&failed.stderr).contains("error[ARCHITECTURE_AUDIT_FAILURE]"));
 }
+
+#[test]
+fn secrets_json_emits_location_only_details_with_zero_plaintext_leakage() {
+    let root = fixture();
+    let ghp = ["gh", "p_abcdefghijklmnopqrstuvwxyz123456"].concat();
+    let jwt_secret = ["JWT_", "SECRET=correct-horse-battery-staple"].concat();
+    let mut payload = Vec::new();
+    payload.extend_from_slice(b"\xff\xfe non-utf8 line 1\r\n");
+    payload.extend_from_slice(format!("{ghp} {ghp}\r\n").as_bytes());
+    payload.extend_from_slice(format!("{jwt_secret}\n").as_bytes());
+    fs::write(root.path().join("creds.env"), &payload).unwrap();
+
+    let output = command(root.path())
+        .args(["secrets", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        output.stderr.is_empty(),
+        "secrets --json failure must keep stderr empty: {:?}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let raw_stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(!raw_stdout.contains(&ghp));
+    assert!(!raw_stdout.contains("correct-horse-battery-staple"));
+
+    let report: Value = serde_json::from_str(&raw_stdout).unwrap();
+    assert_eq!(report["passed"], false);
+    assert_eq!(report["findings"], serde_json::json!(["creds.env"]));
+    assert_eq!(report["details_truncated"], false);
+    assert_eq!(
+        report["details"],
+        serde_json::json!([
+            { "file": "creds.env", "line": 2, "rule_id": "provider-token" },
+            { "file": "creds.env", "line": 3, "rule_id": "named-secret" }
+        ])
+    );
+}

@@ -26,7 +26,7 @@ pub(super) struct Source {
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Location {
+pub(crate) struct Location {
     pub path: String,
     pub line: u32,
     pub end_line: u32,
@@ -76,11 +76,11 @@ pub(super) struct Report {
     pub history: Vec<Record>,
 }
 
-pub(super) fn digest(bytes: &[u8]) -> String {
+pub(crate) fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-pub(super) fn identity(namespace: &str, rule: &str, anchor: &str) -> String {
+pub(crate) fn identity(namespace: &str, rule: &str, anchor: &str) -> String {
     digest(&serde_json::to_vec(&(VERSION, namespace, rule, anchor)).expect("string tuple"))
 }
 
@@ -124,7 +124,7 @@ pub(super) fn validate_context(context: &Context) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn validate_location(location: &Location) -> Result<()> {
+pub(crate) fn validate_location(location: &Location) -> Result<()> {
     let path = &location.path;
     ensure!(
         !path.is_empty()
@@ -143,7 +143,7 @@ pub(super) fn validate_location(location: &Location) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn validate_identifier(value: &str) -> Result<()> {
+pub(crate) fn validate_identifier(value: &str) -> Result<()> {
     ensure!(
         !value.trim().is_empty()
             && value.len() <= 1024

@@ -143,7 +143,11 @@ error. Callers and consumers (including `publish_report` and compatibility JSON
 serialization) must retain the finalized report outcome and `evidence_complete`
 state rather than assuming completion or recomputing completeness from step
 metadata alone. Likewise `VerificationReport` serialization before publication
-does not perform filesystem evidence finalization.
+does not perform filesystem evidence finalization. Stdout execution summaries
+(`verification-result-summary/v1`) project strictly from this in-memory
+finalized `PublicationOutcome` and verified artifact bindings via
+`write_with_outcome`, never re-serializing raw `VerificationReport` or reading
+legacy `.harness-gate/reports/test_result.json` mirrors back from disk.
 
 Output paths must be report-relative. Runtime checks reject traversal and
 pre-existing symlink escapes, including when callers bypass configuration

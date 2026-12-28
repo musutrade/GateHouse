@@ -881,6 +881,10 @@ a migrated flow with v0.4.9 or downgrade checks to bypass validation. Engineerin
 Policy requiredness, thresholds, baseline/debt/ratchet and release authority remain
 unchanged.
 
-## Read-only verification plans
+## Read-only verification plans and execution JSON summaries
 
 Use [verify --plan](verification-plan.md) to inspect the effective scope/profile selection and requirements without executing verification. The additive verification-plan/v1 output does not change configuration or policy versions.
+
+For agent and automation loops, `harness-gate verify --json` (and `check --json`), `harness-gate step <id> --json`, and `harness-gate hook --json` execute verification and emit a single [verification-result-summary/v1](../schema/verification-result-summary.schema.json) JSON object on stdout. Callers requiring a read-only preview must continue to pass `--plan`. Optional bounded, redacted failure excerpts are opt-in via `--failure-tail-lines <N>` (default `0`, prohibited for `builtin.secret-scan`).
+
+`harness-gate secrets --json` preserves `passed` and `findings` (`Vec<String>` of affected files with empty stderr on failure) and adds location-only `details` (`[{ "file", "line", "rule_id" }]`, 1-based starting line of the complete match counted by `0x0A` raw source bytes, deterministically sorted/deduplicated, and capped at 1000 detail entries—truncating only `details` with `details_truncated: true` while keeping every affected file in `findings`) without ever outputting matched values, snippets, or reversible digests.

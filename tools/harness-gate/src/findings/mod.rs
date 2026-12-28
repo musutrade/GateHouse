@@ -1,6 +1,6 @@
 //! Presentation-only interfaces. This module cannot evaluate or update policy.
 mod history;
-mod model;
+pub(crate) mod model;
 mod sarif;
 #[cfg(test)]
 mod tests;

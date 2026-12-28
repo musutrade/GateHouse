@@ -1,0 +1,564 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://musutrade.github.io/GateHouse/schema/verification-result-summary.schema.json",
+  "title": "GateHouse verification-result-summary/v1",
+  "description": "Versioned stdout execution summary envelope for harness-gate verify --json, step --json, and hook --json. Projected strictly from in-memory finalized Core invocation state; independent from disk machine-result.schema.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "command",
+    "invocation_state",
+    "invocation_id",
+    "profile",
+    "input_mode",
+    "scope",
+    "identity",
+    "status",
+    "passed",
+    "evidence_complete",
+    "exit_code",
+    "command_error",
+    "quality",
+    "counts",
+    "failure_codes",
+    "failures",
+    "steps",
+    "failure_excerpts",
+    "audit_violations",
+    "suggested_next_commands",
+    "truncated"
+  ],
+  "properties": {
+    "schema": {
+      "const": "verification-result-summary/v1"
+    },
+    "command": {
+      "type": "string",
+      "enum": [
+        "verify",
+        "step",
+        "hook"
+      ]
+    },
+    "invocation_state": {
+      "type": "string",
+      "enum": [
+        "pre_invocation_failed",
+        "pending_finalization",
+        "completed",
+        "completed_with_post_finalization_error"
+      ]
+    },
+    "invocation_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "profile": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "input_mode": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "working-tree",
+        "staged",
+        "base",
+        "all",
+        "directory",
+        "content-index",
+        null
+      ]
+    },
+    "scope": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/definitions/scope"
+        }
+      ]
+    },
+    "identity": {
+      "$ref": "#/definitions/identity"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "PASS",
+        "WAIVED",
+        "FAIL",
+        "CANCELLED"
+      ]
+    },
+    "passed": {
+      "type": "boolean"
+    },
+    "evidence_complete": {
+      "type": "boolean"
+    },
+    "exit_code": {
+      "type": "integer",
+      "enum": [
+        0,
+        1
+      ]
+    },
+    "command_error": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/definitions/command_error"
+        }
+      ]
+    },
+    "quality": {
+      "$ref": "#/definitions/quality"
+    },
+    "counts": {
+      "$ref": "#/definitions/counts"
+    },
+    "failure_codes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "failures": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/failure"
+      }
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/step"
+      }
+    },
+    "failure_excerpts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/failure_excerpt"
+      }
+    },
+    "audit_violations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/audit_violation"
+      }
+    },
+    "suggested_next_commands": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "truncated": {
+      "type": "boolean"
+    }
+  },
+  "definitions": {
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "components",
+        "changed_files_count",
+        "unmatched_files_count"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "minLength": 1
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "changed_files_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unmatched_files_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_identity",
+        "source_identity",
+        "configuration_digest",
+        "report_directory",
+        "executor_version"
+      ],
+      "properties": {
+        "project_identity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_identity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "configuration_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "report_directory": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "executor_version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "command_error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "status",
+        "full_quality_status",
+        "phase",
+        "error"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pass",
+            "fail",
+            "blocked",
+            "not_collected",
+            "not_configured"
+          ]
+        },
+        "full_quality_status": {
+          "type": "string",
+          "enum": [
+            "pass",
+            "fail",
+            "blocked",
+            "not_collected",
+            "not_configured",
+            "waived"
+          ]
+        },
+        "phase": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total_steps",
+        "passed_steps",
+        "failed_steps",
+        "waived_steps",
+        "cancelled_steps",
+        "skipped_steps",
+        "failure_codes_count",
+        "failures_count"
+      ],
+      "properties": {
+        "total_steps": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "passed_steps": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed_steps": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "waived_steps": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cancelled_steps": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skipped_steps": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failure_codes_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failures_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step_id",
+        "code",
+        "message"
+      ],
+      "properties": {
+        "step_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step_id",
+        "label",
+        "status",
+        "passed",
+        "waived",
+        "cancelled",
+        "timed_out",
+        "duration_ms",
+        "failure_code",
+        "log"
+      ],
+      "properties": {
+        "step_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PASS",
+            "WAIVED",
+            "FAIL",
+            "CANCELLED"
+          ]
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "waived": {
+          "type": "boolean"
+        },
+        "cancelled": {
+          "type": "boolean"
+        },
+        "timed_out": {
+          "type": "boolean"
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failure_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "log": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "failure_excerpt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step_id",
+        "log_path",
+        "untrusted_data",
+        "data_origin",
+        "trust_warning",
+        "requested_lines",
+        "returned_lines",
+        "truncated",
+        "omitted_reason",
+        "lines"
+      ],
+      "properties": {
+        "step_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "log_path": {
+          "type": "string",
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+"
+        },
+        "untrusted_data": {
+          "const": true
+        },
+        "data_origin": {
+          "const": "step_log_excerpt"
+        },
+        "trust_warning": {
+          "type": "string",
+          "minLength": 1
+        },
+        "requested_lines": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "returned_lines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "omitted_reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "exceeds_safe_read_budget",
+            "unverified_log_artifact",
+            "non_utf8_or_binary_log",
+            "unsafe_secret_boundary",
+            null
+          ]
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "audit_violation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "line",
+        "rule",
+        "id",
+        "namespace",
+        "severity",
+        "untrusted_data"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rule": {
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "namespace": {
+          "const": "builtin.architecture-audit"
+        },
+        "severity": {
+          "type": "string",
+          "minLength": 1
+        },
+        "untrusted_data": {
+          "const": true
+        }
+      }
+    }
+  }
+}
