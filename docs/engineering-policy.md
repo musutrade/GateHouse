@@ -112,9 +112,9 @@ requiring fresh paired base/head recollection under the same selection.
      bound source input is read with the rule's byte cap, hashed, and dropped
      immediately; cross-rule caching retains only `(byte_len, sha256)` metadata
      and re-checks the active rule's size cap on hits (preventing cumulative raw
-     file residency across many inputs). File byte caps (8 MiB default),
-     `source_inputs` count (4096), `resolution.features` count (256), node count
-     (4096), and edge count (32768) are rejected up front during load/graph
+     file residency across many inputs). File byte caps (2 MiB default, 8 MiB
+     hard cap), `source_inputs` count (4096), `resolution.features` count (256),
+     node count (4096), and edge count (32768) are rejected up front during load/graph
      validation; cycle witness count (64), total witness bytes (64 KiB), and the
      evaluation deadline (`max_eval_ms`: 5 s default / 30 s hard cap) are
      checked continuously during traversal and cycle construction. Local debug
