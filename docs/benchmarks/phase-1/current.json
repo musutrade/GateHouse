@@ -1,153 +1,156 @@
 {
   "binary": {
-    "bytes": 10249672,
-    "path": "/home/runner/work/Harness-Gate/Harness-Gate/tools/harness-gate/target/release-small/harness-gate",
-    "sha256": "85ec6cccd1b321ad952709e02beee13e59d8fa7b6d6765f7c0fc040f898e8fa5"
+    "bytes": 7906824,
+    "path": "/home/runner/work/GateHouse/GateHouse/tools/harness-gate/target/release-small/harness-gate",
+    "sha256": "45100a2f1e089b9ef6ad15beebac98a75b0698df6f3c99af4a1710daf9ff4d06"
   },
   "cache_state": "cold-and-warm",
-  "cargo": "cargo 1.99.0 (5f94df478 2026-08-27)",
-  "commit": "16873ca9c5ebbd06c6b06d4391ab098fafc05194",
+  "cargo": "cargo 1.101.0 (6b5fa4792 2026-12-16)",
+  "commit": "a723ff5a7f0b518179ba91808aa30cf890493631",
   "fixture_version": 1,
   "harness_version": 1,
   "logical_cpus": 4,
   "machine": "x86_64",
-  "os": "Linux-6.17.0-1022-azure-x86_64-with-glibc2.39",
-  "processor": "x86_64",
-  "python": "3.12.3",
+  "os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "processor": "",
+  "python": "3.15.3",
   "raw_evidence": "target/quality/benchmark-runs",
   "regression_policy": {
     "comparison": "parallel median wall time versus serial median",
     "incompatible_series": "record as a new baseline series",
     "threshold_percent": 15.0
   },
-  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)",
   "scope_matcher": {
     "cached_per_iteration_us": {
       "count": 5,
-      "max": 5724.41,
-      "median": 5703.13,
-      "min": 5506.39
+      "max": 4047.62,
+      "median": 3762.05,
+      "min": 3591.08
     },
     "equivalent": true,
     "iterations": 100,
     "paths": 601,
     "runs": [
       {
-        "cached_per_iteration_us": 5506.39,
-        "cached_total_us": 550639,
+        "cached_per_iteration_us": 4038.9,
+        "cached_total_us": 403890,
         "equivalent": true,
         "iterations": 100,
         "mode": "working-tree",
         "paths": 601,
         "raw": "benchmark-runs/scope/sample-1.json",
         "sample": 1,
-        "speedup": 1.950470271811477,
-        "uncached_per_iteration_us": 10740.05,
-        "uncached_total_us": 1074005,
-        "wall_seconds": 1.9008062499999596
+        "speedup": 1.7809502587338135,
+        "uncached_per_iteration_us": 7193.08,
+        "uncached_total_us": 719308,
+        "wall_seconds": 1.1667852410000705
       },
       {
-        "cached_per_iteration_us": 5724.41,
-        "cached_total_us": 572441,
+        "cached_per_iteration_us": 3591.08,
+        "cached_total_us": 359108,
         "equivalent": true,
         "iterations": 100,
         "mode": "working-tree",
         "paths": 601,
         "raw": "benchmark-runs/scope/sample-2.json",
         "sample": 2,
-        "speedup": 1.9139981238241146,
-        "uncached_per_iteration_us": 10956.51,
-        "uncached_total_us": 1095651,
-        "wall_seconds": 1.944228323999937
+        "speedup": 2.0811677823941546,
+        "uncached_per_iteration_us": 7473.64,
+        "uncached_total_us": 747364,
+        "wall_seconds": 1.149755384999935
       },
       {
-        "cached_per_iteration_us": 5709.22,
-        "cached_total_us": 570922,
+        "cached_per_iteration_us": 3629.74,
+        "cached_total_us": 362974,
         "equivalent": true,
         "iterations": 100,
         "mode": "working-tree",
         "paths": 601,
         "raw": "benchmark-runs/scope/sample-3.json",
         "sample": 3,
-        "speedup": 1.9136431946920944,
-        "uncached_per_iteration_us": 10925.41,
-        "uncached_total_us": 1092541,
-        "wall_seconds": 1.9393411990000686
+        "speedup": 1.9427176602180876,
+        "uncached_per_iteration_us": 7051.56,
+        "uncached_total_us": 705156,
+        "wall_seconds": 1.1113974749999898
       },
       {
-        "cached_per_iteration_us": 5703.13,
-        "cached_total_us": 570313,
+        "cached_per_iteration_us": 4047.62,
+        "cached_total_us": 404762,
         "equivalent": true,
         "iterations": 100,
         "mode": "working-tree",
         "paths": 601,
         "raw": "benchmark-runs/scope/sample-4.json",
         "sample": 4,
-        "speedup": 1.9175610585766063,
-        "uncached_per_iteration_us": 10936.1,
-        "uncached_total_us": 1093610,
-        "wall_seconds": 1.9398578869999028
+        "speedup": 1.7922260488879886,
+        "uncached_per_iteration_us": 7254.25,
+        "uncached_total_us": 725425,
+        "wall_seconds": 1.1789639439999746
       },
       {
-        "cached_per_iteration_us": 5540.03,
-        "cached_total_us": 554003,
+        "cached_per_iteration_us": 3762.05,
+        "cached_total_us": 376205,
         "equivalent": true,
         "iterations": 100,
         "mode": "working-tree",
         "paths": 601,
         "raw": "benchmark-runs/scope/sample-5.json",
         "sample": 5,
-        "speedup": 1.9414804612971412,
-        "uncached_per_iteration_us": 10755.86,
-        "uncached_total_us": 1075586,
-        "wall_seconds": 1.905745895999985
+        "speedup": 1.9154902247444876,
+        "uncached_per_iteration_us": 7206.17,
+        "uncached_total_us": 720617,
+        "wall_seconds": 1.1421054529999992
       }
     ],
     "speedup": {
       "count": 5,
-      "max": 1.950470271811477,
-      "median": 1.9175610585766063,
-      "min": 1.9136431946920944
+      "max": 2.0811677823941546,
+      "median": 1.9154902247444876,
+      "min": 1.7809502587338135
     },
     "uncached_per_iteration_us": {
       "count": 5,
-      "max": 10956.51,
-      "median": 10925.41,
-      "min": 10740.05
+      "max": 7473.64,
+      "median": 7206.17,
+      "min": 7051.56
     }
   },
-  "series_key": "x86_64-unknown-linux-gnu:rustc 1.99.0 (b940084d7 2026-09-28):1:1:cold-and-warm",
+  "series_key": "x86_64-unknown-linux-gnu:rustc 1.101.0 (4fe83d837 2026-12-22):1:1:cold-and-warm",
   "target": "x86_64-unknown-linux-gnu",
   "tests_seconds": {
-    "cold": 162.19341015899997,
+    "cold": 145.24425908199999,
     "count": 5,
-    "max": 117.54752599299997,
-    "median": 116.82291358200007,
-    "min": 116.44572765499993,
+    "excluded_binaries": [
+      "benchmark_fixture_test"
+    ],
+    "max": 109.05581450600005,
+    "median": 107.95576584499997,
+    "min": 105.20224420600005,
     "warm_samples": [
-      117.54752599299997,
-      116.979378914,
-      116.817309787,
-      116.82291358200007,
-      116.44572765499993
+      105.73998416799998,
+      105.20224420600005,
+      108.22583535899992,
+      109.05581450600005,
+      107.95576584499997
     ]
   },
-  "timestamp_utc": "2026-10-05T10:37:34.942185+00:00",
+  "timestamp_utc": "2026-12-28T11:58:03.152919+00:00",
   "tool": "quality-benchmarks",
   "verification": {
     "comparison": {
-      "delta_percent": -41.32421708837649,
-      "parallel_median_seconds": 0.4511554719999822,
+      "delta_percent": -47.33952853487812,
+      "parallel_median_seconds": 0.3531185540000479,
       "regression": false,
-      "serial_median_seconds": 0.7688955300000089,
-      "speedup": 1.704280625460394
+      "serial_median_seconds": 0.6705571449999752,
+      "speedup": 1.8989575523688973
     },
     "parallel": {
       "configured_limit": 2,
       "count": 5,
-      "max": 0.46973668700002236,
-      "median": 0.4511554719999822,
-      "min": 0.45012751499996284,
+      "max": 0.3572555470000225,
+      "median": 0.3531185540000479,
+      "min": 0.35231122699997286,
       "observed_peak": 2,
       "runs": [
         {
@@ -157,7 +160,7 @@
           "report": "benchmark-runs/parallel/sample-1/test_result.json",
           "sample": 1,
           "scheduler_overhead_seconds": 0.0,
-          "seconds": 0.4505479639999521,
+          "seconds": 0.353128082000012,
           "service_startup_reuse": {
             "node_uses": 0,
             "reuses": 0,
@@ -166,27 +169,27 @@
           },
           "steps": [
             {
-              "duration_ms": 51,
+              "duration_ms": 6,
               "label": "secret scan",
-              "log": "benchmark-runs/parallel/sample-1/invocations/inv-1791196642-872015722-59498-1/secret_scan.json",
+              "log": "benchmark-runs/parallel/sample-1/invocations/inv-1798459075-397052963-156251-1/secret_scan.json",
               "passed": true
             },
             {
-              "duration_ms": 1,
+              "duration_ms": 0,
               "label": "architecture audit",
-              "log": "benchmark-runs/parallel/sample-1/invocations/inv-1791196642-872015722-59498-1/review_context.json",
+              "log": "benchmark-runs/parallel/sample-1/invocations/inv-1798459075-397052963-156251-1/review_context.json",
               "passed": true
             },
             {
-              "duration_ms": 317,
+              "duration_ms": 316,
               "label": "benchmark diff",
-              "log": "benchmark-runs/parallel/sample-1/invocations/inv-1791196642-872015722-59498-1/logs/benchmark_diff.log",
+              "log": "benchmark-runs/parallel/sample-1/invocations/inv-1798459075-397052963-156251-1/logs/benchmark_diff.log",
               "passed": true
             },
             {
               "duration_ms": 316,
               "label": "benchmark status",
-              "log": "benchmark-runs/parallel/sample-1/invocations/inv-1791196642-872015722-59498-1/logs/benchmark_status.log",
+              "log": "benchmark-runs/parallel/sample-1/invocations/inv-1798459075-397052963-156251-1/logs/benchmark_status.log",
               "passed": true
             }
           ]
@@ -198,7 +201,7 @@
           "report": "benchmark-runs/parallel/sample-2/test_result.json",
           "sample": 2,
           "scheduler_overhead_seconds": 0.0,
-          "seconds": 0.45133061999990787,
+          "seconds": 0.3531185540000479,
           "service_startup_reuse": {
             "node_uses": 0,
             "reuses": 0,
@@ -207,27 +210,27 @@
           },
           "steps": [
             {
-              "duration_ms": 52,
+              "duration_ms": 6,
               "label": "secret scan",
-              "log": "benchmark-runs/parallel/sample-2/invocations/inv-1791196643-326713178-59523-1/secret_scan.json",
+              "log": "benchmark-runs/parallel/sample-2/invocations/inv-1798459075-754205659-156269-1/secret_scan.json",
               "passed": true
             },
             {
-              "duration_ms": 1,
+              "duration_ms": 0,
               "label": "architecture audit",
-              "log": "benchmark-runs/parallel/sample-2/invocations/inv-1791196643-326713178-59523-1/review_context.json",
+              "log": "benchmark-runs/parallel/sample-2/invocations/inv-1798459075-754205659-156269-1/review_context.json",
               "passed": true
             },
             {
               "duration_ms": 316,
               "label": "benchmark diff",
-              "log": "benchmark-runs/parallel/sample-2/invocations/inv-1791196643-326713178-59523-1/logs/benchmark_diff.log",
+              "log": "benchmark-runs/parallel/sample-2/invocations/inv-1798459075-754205659-156269-1/logs/benchmark_diff.log",
               "passed": true
             },
             {
               "duration_ms": 316,
               "label": "benchmark status",
-              "log": "benchmark-runs/parallel/sample-2/invocations/inv-1791196643-326713178-59523-1/logs/benchmark_status.log",
+              "log": "benchmark-runs/parallel/sample-2/invocations/inv-1798459075-754205659-156269-1/logs/benchmark_status.log",
               "passed": true
             }
           ]
@@ -239,7 +242,7 @@
           "report": "benchmark-runs/parallel/sample-3/test_result.json",
           "sample": 3,
           "scheduler_overhead_seconds": 0.0,
-          "seconds": 0.45012751499996284,
+          "seconds": 0.35231122699997286,
           "service_startup_reuse": {
             "node_uses": 0,
             "reuses": 0,
@@ -248,27 +251,27 @@
           },
           "steps": [
             {
-              "duration_ms": 51,
+              "duration_ms": 6,
               "label": "secret scan",
-              "log": "benchmark-runs/parallel/sample-3/invocations/inv-1791196643-787430146-59548-1/secret_scan.json",
+              "log": "benchmark-runs/parallel/sample-3/invocations/inv-1798459076-111360111-156287-1/secret_scan.json",
               "passed": true
             },
             {
-              "duration_ms": 1,
+              "duration_ms": 0,
               "label": "architecture audit",
-              "log": "benchmark-runs/parallel/sample-3/invocations/inv-1791196643-787430146-59548-1/review_context.json",
+              "log": "benchmark-runs/parallel/sample-3/invocations/inv-1798459076-111360111-156287-1/review_context.json",
               "passed": true
             },
             {
               "duration_ms": 316,
               "label": "benchmark diff",
-              "log": "benchmark-runs/parallel/sample-3/invocations/inv-1791196643-787430146-59548-1/logs/benchmark_diff.log",
+              "log": "benchmark-runs/parallel/sample-3/invocations/inv-1798459076-111360111-156287-1/logs/benchmark_diff.log",
               "passed": true
             },
             {
               "duration_ms": 316,
               "label": "benchmark status",
-              "log": "benchmark-runs/parallel/sample-3/invocations/inv-1791196643-787430146-59548-1/logs/benchmark_status.log",
+              "log": "benchmark-runs/parallel/sample-3/invocations/inv-1798459076-111360111-156287-1/logs/benchmark_status.log",
               "passed": true
             }
           ]
@@ -280,7 +283,7 @@
           "report": "benchmark-runs/parallel/sample-4/test_result.json",
           "sample": 4,
           "scheduler_overhead_seconds": 0.0,
-          "seconds": 0.4511554719999822,
+          "seconds": 0.3572555470000225,
           "service_startup_reuse": {
             "node_uses": 0,
             "reuses": 0,
@@ -289,27 +292,27 @@
           },
           "steps": [
             {
-              "duration_ms": 51,
+              "duration_ms": 6,
               "label": "secret scan",
-              "log": "benchmark-runs/parallel/sample-4/invocations/inv-1791196644-241373306-59573-1/secret_scan.json",
+              "log": "benchmark-runs/parallel/sample-4/invocations/inv-1798459076-467356825-156305-1/secret_scan.json",
               "passed": true
             },
             {
-              "duration_ms": 1,
+              "duration_ms": 0,
               "label": "architecture audit",
-              "log": "benchmark-runs/parallel/sample-4/invocations/inv-1791196644-241373306-59573-1/review_context.json",
+              "log": "benchmark-runs/parallel/sample-4/invocations/inv-1798459076-467356825-156305-1/review_context.json",
               "passed": true
             },
             {
               "duration_ms": 317,
               "label": "benchmark diff",
-              "log": "benchmark-runs/parallel/sample-4/invocations/inv-1791196644-241373306-59573-1/logs/benchmark_diff.log",
+              "log": "benchmark-runs/parallel/sample-4/invocations/inv-1798459076-467356825-156305-1/logs/benchmark_diff.log",
               "passed": true
             },
             {
-              "duration_ms": 316,
+              "duration_ms": 317,
               "label": "benchmark status",
-              "log": "benchmark-runs/parallel/sample-4/invocations/inv-1791196644-241373306-59573-1/logs/benchmark_status.log",
+              "log": "benchmark-runs/parallel/sample-4/invocations/inv-1798459076-467356825-156305-1/logs/benchmark_status.log",
               "passed": true
             }
           ]
@@ -321,7 +324,7 @@
           "report": "benchmark-runs/parallel/sample-5/test_result.json",
           "sample": 5,
           "scheduler_overhead_seconds": 0.0,
-          "seconds": 0.46973668700002236,
+          "seconds": 0.352963337999995,
           "service_startup_reuse": {
             "node_uses": 0,
             "reuses": 0,
@@ -330,38 +333,38 @@
           },
           "steps": [
             {
-              "duration_ms": 51,
+              "duration_ms": 6,
               "label": "secret scan",
-              "log": "benchmark-runs/parallel/sample-5/invocations/inv-1791196644-695996922-59598-1/secret_scan.json",
+              "log": "benchmark-runs/parallel/sample-5/invocations/inv-1798459076-828916542-156323-1/secret_scan.json",
               "passed": true
             },
             {
-              "duration_ms": 1,
+              "duration_ms": 0,
               "label": "architecture audit",
-              "log": "benchmark-runs/parallel/sample-5/invocations/inv-1791196644-695996922-59598-1/review_context.json",
+              "log": "benchmark-runs/parallel/sample-5/invocations/inv-1798459076-828916542-156323-1/review_context.json",
               "passed": true
             },
             {
-              "duration_ms": 317,
+              "duration_ms": 316,
               "label": "benchmark diff",
-              "log": "benchmark-runs/parallel/sample-5/invocations/inv-1791196644-695996922-59598-1/logs/benchmark_diff.log",
+              "log": "benchmark-runs/parallel/sample-5/invocations/inv-1798459076-828916542-156323-1/logs/benchmark_diff.log",
               "passed": true
             },
             {
               "duration_ms": 316,
               "label": "benchmark status",
-              "log": "benchmark-runs/parallel/sample-5/invocations/inv-1791196644-695996922-59598-1/logs/benchmark_status.log",
+              "log": "benchmark-runs/parallel/sample-5/invocations/inv-1798459076-828916542-156323-1/logs/benchmark_status.log",
               "passed": true
             }
           ]
         }
       ],
       "samples": [
-        0.4505479639999521,
-        0.45133061999990787,
-        0.45012751499996284,
-        0.4511554719999822,
-        0.46973668700002236
+        0.353128082000012,
+        0.3531185540000479,
+        0.35231122699997286,
+        0.3572555470000225,
+        0.352963337999995
       ],
       "scheduler_overhead_seconds": {
         "count": 5,
@@ -379,9 +382,9 @@
     "serial": {
       "configured_limit": 1,
       "count": 5,
-      "max": 0.7715491299999258,
-      "median": 0.7688955300000089,
-      "min": 0.7680825290000257,
+      "max": 0.6710020309999436,
+      "median": 0.6705571449999752,
+      "min": 0.6694847170000457,
       "observed_peak": 1,
       "runs": [
         {
@@ -390,8 +393,8 @@
           "observed_peak": 1,
           "report": "benchmark-runs/serial/sample-1/test_result.json",
           "sample": 1,
-          "scheduler_overhead_seconds": 0.08389553000000882,
-          "seconds": 0.7688955300000089,
+          "scheduler_overhead_seconds": 0.031557144999975195,
+          "seconds": 0.6705571449999752,
           "service_startup_reuse": {
             "node_uses": 2,
             "reuses": 1,
@@ -400,27 +403,27 @@
           },
           "steps": [
             {
-              "duration_ms": 51,
+              "duration_ms": 6,
               "label": "secret scan",
-              "log": "benchmark-runs/serial/sample-1/invocations/inv-1791196638-987106361-59355-1/secret_scan.json",
+              "log": "benchmark-runs/serial/sample-1/invocations/inv-1798459072-011239216-156148-1/secret_scan.json",
               "passed": true
             },
             {
-              "duration_ms": 1,
+              "duration_ms": 0,
               "label": "architecture audit",
-              "log": "benchmark-runs/serial/sample-1/invocations/inv-1791196638-987106361-59355-1/review_context.json",
-              "passed": true
-            },
-            {
-              "duration_ms": 316,
-              "label": "benchmark diff",
-              "log": "benchmark-runs/serial/sample-1/invocations/inv-1791196638-987106361-59355-1/logs/benchmark_diff.log",
+              "log": "benchmark-runs/serial/sample-1/invocations/inv-1798459072-011239216-156148-1/review_context.json",
               "passed": true
             },
             {
               "duration_ms": 317,
+              "label": "benchmark diff",
+              "log": "benchmark-runs/serial/sample-1/invocations/inv-1798459072-011239216-156148-1/logs/benchmark_diff.log",
+              "passed": true
+            },
+            {
+              "duration_ms": 316,
               "label": "benchmark status",
-              "log": "benchmark-runs/serial/sample-1/invocations/inv-1791196638-987106361-59355-1/logs/benchmark_status.log",
+              "log": "benchmark-runs/serial/sample-1/invocations/inv-1798459072-011239216-156148-1/logs/benchmark_status.log",
               "passed": true
             }
           ]
@@ -431,8 +434,8 @@
           "observed_peak": 1,
           "report": "benchmark-runs/serial/sample-2/test_result.json",
           "sample": 2,
-          "scheduler_overhead_seconds": 0.08308252900002566,
-          "seconds": 0.7680825290000257,
+          "scheduler_overhead_seconds": 0.031575677000011626,
+          "seconds": 0.6695756770000116,
           "service_startup_reuse": {
             "node_uses": 2,
             "reuses": 1,
@@ -441,27 +444,27 @@
           },
           "steps": [
             {
-              "duration_ms": 51,
+              "duration_ms": 6,
               "label": "secret scan",
-              "log": "benchmark-runs/serial/sample-2/invocations/inv-1791196639-760615436-59382-1/secret_scan.json",
+              "log": "benchmark-runs/serial/sample-2/invocations/inv-1798459072-686068711-156168-1/secret_scan.json",
               "passed": true
             },
             {
-              "duration_ms": 1,
+              "duration_ms": 0,
               "label": "architecture audit",
-              "log": "benchmark-runs/serial/sample-2/invocations/inv-1791196639-760615436-59382-1/review_context.json",
+              "log": "benchmark-runs/serial/sample-2/invocations/inv-1798459072-686068711-156168-1/review_context.json",
               "passed": true
             },
             {
               "duration_ms": 316,
               "label": "benchmark diff",
-              "log": "benchmark-runs/serial/sample-2/invocations/inv-1791196639-760615436-59382-1/logs/benchmark_diff.log",
+              "log": "benchmark-runs/serial/sample-2/invocations/inv-1798459072-686068711-156168-1/logs/benchmark_diff.log",
               "passed": true
             },
             {
-              "duration_ms": 317,
+              "duration_ms": 316,
               "label": "benchmark status",
-              "log": "benchmark-runs/serial/sample-2/invocations/inv-1791196639-760615436-59382-1/logs/benchmark_status.log",
+              "log": "benchmark-runs/serial/sample-2/invocations/inv-1798459072-686068711-156168-1/logs/benchmark_status.log",
               "passed": true
             }
           ]
@@ -472,8 +475,8 @@
           "observed_peak": 1,
           "report": "benchmark-runs/serial/sample-3/test_result.json",
           "sample": 3,
-          "scheduler_overhead_seconds": 0.08434968299999668,
-          "seconds": 0.7683496829999967,
+          "scheduler_overhead_seconds": 0.03148471700004574,
+          "seconds": 0.6694847170000457,
           "service_startup_reuse": {
             "node_uses": 2,
             "reuses": 1,
@@ -482,27 +485,27 @@
           },
           "steps": [
             {
-              "duration_ms": 51,
+              "duration_ms": 6,
               "label": "secret scan",
-              "log": "benchmark-runs/serial/sample-3/invocations/inv-1791196640-532538437-59410-1/secret_scan.json",
+              "log": "benchmark-runs/serial/sample-3/invocations/inv-1798459073-359899331-156187-1/secret_scan.json",
               "passed": true
             },
             {
-              "duration_ms": 1,
+              "duration_ms": 0,
               "label": "architecture audit",
-              "log": "benchmark-runs/serial/sample-3/invocations/inv-1791196640-532538437-59410-1/review_context.json",
+              "log": "benchmark-runs/serial/sample-3/invocations/inv-1798459073-359899331-156187-1/review_context.json",
               "passed": true
             },
             {
               "duration_ms": 316,
               "label": "benchmark diff",
-              "log": "benchmark-runs/serial/sample-3/invocations/inv-1791196640-532538437-59410-1/logs/benchmark_diff.log",
+              "log": "benchmark-runs/serial/sample-3/invocations/inv-1798459073-359899331-156187-1/logs/benchmark_diff.log",
               "passed": true
             },
             {
               "duration_ms": 316,
               "label": "benchmark status",
-              "log": "benchmark-runs/serial/sample-3/invocations/inv-1791196640-532538437-59410-1/logs/benchmark_status.log",
+              "log": "benchmark-runs/serial/sample-3/invocations/inv-1798459073-359899331-156187-1/logs/benchmark_status.log",
               "passed": true
             }
           ]
@@ -513,8 +516,8 @@
           "observed_peak": 1,
           "report": "benchmark-runs/serial/sample-4/test_result.json",
           "sample": 4,
-          "scheduler_overhead_seconds": 0.0875491299999257,
-          "seconds": 0.7715491299999258,
+          "scheduler_overhead_seconds": 0.03260422200006541,
+          "seconds": 0.6706042220000654,
           "service_startup_reuse": {
             "node_uses": 2,
             "reuses": 1,
@@ -523,27 +526,27 @@
           },
           "steps": [
             {
-              "duration_ms": 51,
+              "duration_ms": 6,
               "label": "secret scan",
-              "log": "benchmark-runs/serial/sample-4/invocations/inv-1791196641-309359155-59438-1/secret_scan.json",
+              "log": "benchmark-runs/serial/sample-4/invocations/inv-1798459074-033224742-156206-1/secret_scan.json",
               "passed": true
             },
             {
-              "duration_ms": 1,
+              "duration_ms": 0,
               "label": "architecture audit",
-              "log": "benchmark-runs/serial/sample-4/invocations/inv-1791196641-309359155-59438-1/review_context.json",
+              "log": "benchmark-runs/serial/sample-4/invocations/inv-1798459074-033224742-156206-1/review_context.json",
               "passed": true
             },
             {
               "duration_ms": 316,
               "label": "benchmark diff",
-              "log": "benchmark-runs/serial/sample-4/invocations/inv-1791196641-309359155-59438-1/logs/benchmark_diff.log",
+              "log": "benchmark-runs/serial/sample-4/invocations/inv-1798459074-033224742-156206-1/logs/benchmark_diff.log",
               "passed": true
             },
             {
               "duration_ms": 316,
               "label": "benchmark status",
-              "log": "benchmark-runs/serial/sample-4/invocations/inv-1791196641-309359155-59438-1/logs/benchmark_status.log",
+              "log": "benchmark-runs/serial/sample-4/invocations/inv-1798459074-033224742-156206-1/logs/benchmark_status.log",
               "passed": true
             }
           ]
@@ -554,8 +557,8 @@
           "observed_peak": 1,
           "report": "benchmark-runs/serial/sample-5/test_result.json",
           "sample": 5,
-          "scheduler_overhead_seconds": 0.08329430099994528,
-          "seconds": 0.7692943009999453,
+          "scheduler_overhead_seconds": 0.03300203099994359,
+          "seconds": 0.6710020309999436,
           "service_startup_reuse": {
             "node_uses": 2,
             "reuses": 1,
@@ -564,44 +567,44 @@
           },
           "steps": [
             {
-              "duration_ms": 51,
+              "duration_ms": 6,
               "label": "secret scan",
-              "log": "benchmark-runs/serial/sample-5/invocations/inv-1791196642-086140762-59465-1/secret_scan.json",
+              "log": "benchmark-runs/serial/sample-5/invocations/inv-1798459074-708137165-156225-1/secret_scan.json",
               "passed": true
             },
             {
-              "duration_ms": 1,
+              "duration_ms": 0,
               "label": "architecture audit",
-              "log": "benchmark-runs/serial/sample-5/invocations/inv-1791196642-086140762-59465-1/review_context.json",
+              "log": "benchmark-runs/serial/sample-5/invocations/inv-1798459074-708137165-156225-1/review_context.json",
               "passed": true
             },
             {
-              "duration_ms": 317,
+              "duration_ms": 316,
               "label": "benchmark diff",
-              "log": "benchmark-runs/serial/sample-5/invocations/inv-1791196642-086140762-59465-1/logs/benchmark_diff.log",
+              "log": "benchmark-runs/serial/sample-5/invocations/inv-1798459074-708137165-156225-1/logs/benchmark_diff.log",
               "passed": true
             },
             {
-              "duration_ms": 317,
+              "duration_ms": 316,
               "label": "benchmark status",
-              "log": "benchmark-runs/serial/sample-5/invocations/inv-1791196642-086140762-59465-1/logs/benchmark_status.log",
+              "log": "benchmark-runs/serial/sample-5/invocations/inv-1798459074-708137165-156225-1/logs/benchmark_status.log",
               "passed": true
             }
           ]
         }
       ],
       "samples": [
-        0.7688955300000089,
-        0.7680825290000257,
-        0.7683496829999967,
-        0.7715491299999258,
-        0.7692943009999453
+        0.6705571449999752,
+        0.6695756770000116,
+        0.6694847170000457,
+        0.6706042220000654,
+        0.6710020309999436
       ],
       "scheduler_overhead_seconds": {
         "count": 5,
-        "max": 0.0875491299999257,
-        "median": 0.08389553000000882,
-        "min": 0.08308252900002566
+        "max": 0.03300203099994359,
+        "median": 0.031575677000011626,
+        "min": 0.03148471700004574
       },
       "service_startup_reuse": {
         "node_uses": 10,
