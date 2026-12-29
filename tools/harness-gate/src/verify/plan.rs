@@ -524,8 +524,61 @@ mod tests {
         assert!(verify_plan_certificate(&[secret.clone(), audit.clone(), ext_missing]).is_err());
 
         // Duplicate node ID fails closed.
-        assert!(
-            verify_plan_certificate(&[secret.clone(), audit.clone(), ext.clone(), ext]).is_err()
-        );
+        assert!(verify_plan_certificate(&[
+            secret.clone(),
+            audit.clone(),
+            ext.clone(),
+            ext.clone()
+        ])
+        .is_err());
+
+        // Empty plan and missing built-in gate fail closed.
+        assert!(verify_plan_certificate(&[]).is_err());
+        assert!(verify_plan_certificate(&[secret.clone(), ext.clone()]).is_err());
+
+        // Built-in gate dependency violations fail closed.
+        let mut secret_with_dep = secret.clone();
+        secret_with_dep.depends_on = vec!["builtin.architecture-audit".into()];
+        assert!(verify_plan_certificate(&[secret_with_dep, audit.clone(), ext.clone()]).is_err());
+
+        let mut audit_missing_secret = audit;
+        audit_missing_secret.depends_on.clear();
+        assert!(verify_plan_certificate(&[secret, audit_missing_secret, ext]).is_err());
+    }
+
+    #[test]
+    fn plan_certificate_error_details_cover_all_verdicts() {
+        use super::plan_cert_error_detail;
+        use gatehouse_verified_kernels::plan::PlanCertVerdict;
+
+        let verdicts = [
+            (PlanCertVerdict::Valid, "valid"),
+            (
+                PlanCertVerdict::EmptyOrMissingBuiltins,
+                "mandatory built-in",
+            ),
+            (PlanCertVerdict::InvalidBuiltinPosition, "position"),
+            (
+                PlanCertVerdict::InvalidBuiltinDependencies,
+                "built-in gate dependencies",
+            ),
+            (
+                PlanCertVerdict::MissingMandatoryAuditDependency,
+                "architecture-audit",
+            ),
+            (PlanCertVerdict::MissingDependency, "missing dependency"),
+            (PlanCertVerdict::OutOfBoundsNode, "out of bounds"),
+            (PlanCertVerdict::NonAcyclicEdge, "acyclicity"),
+            (PlanCertVerdict::DuplicateNodeId, "duplicate node"),
+            (PlanCertVerdict::InvalidNodeCheck, "node certificate"),
+            (PlanCertVerdict::InvalidEdgeCheck, "edge certificate"),
+        ];
+        for (verdict, expected_fragment) in verdicts {
+            let detail = plan_cert_error_detail(&verdict);
+            assert!(
+                detail.contains(expected_fragment),
+                "unexpected detail {detail:?} for expected fragment {expected_fragment:?}"
+            );
+        }
     }
 }

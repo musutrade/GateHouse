@@ -295,9 +295,9 @@ assertions = ["assert!(verify_manifest(&invocation_project).is_err());"]
 [paths.source]
 path = "src/verify/report/evidence.rs"
 symbol = "verify_manifest_without_result_at"
-start = 819
-end = 881
-sha256 = "804e41214353716767f0990b4c69ddfe0985d09fb6442f9c27761dbf69048ba6"
+start = 837
+end = 891
+sha256 = "53684711e59d08ed8296b0506743d0fa793cf40b0c47abc72eb833faeea56e9e"
 
 [paths.test_source]
 path = "src/verify/report.rs"
@@ -307,7 +307,7 @@ end = 1204
 sha256 = "c52a461cdb57afbced9c36d25d1dfba5746e9d4eef9086e26298dad258b7f278"
 
 [[paths.probes]]
-line = 863
+line = 872
 column = 17
 text = "bail!(\"artifact digest or size changed: {}\", artifact.path);"
 

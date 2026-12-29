@@ -816,6 +816,24 @@ fn check_manifest_disk_paths(report_root: &Path, manifest: &ArtifactManifest) ->
     Ok(())
 }
 
+fn unexpected_binding_error(path: &str, verdict: BindingVerdict) -> anyhow::Error {
+    match verdict {
+        BindingVerdict::Valid => anyhow::anyhow!("unexpected valid artifact binding: {path}"),
+        BindingVerdict::IdentityMismatch => {
+            anyhow::anyhow!("artifact invocation binding differs: {path}")
+        }
+        BindingVerdict::PathOutOfBounds => {
+            anyhow::anyhow!("artifact path escapes invocation root: {path}")
+        }
+        BindingVerdict::SymlinkRejected | BindingVerdict::InvalidFileType => {
+            anyhow::anyhow!("artifact filesystem type is invalid: {path}")
+        }
+        BindingVerdict::DigestOrSizeMismatch => {
+            anyhow::anyhow!("artifact digest or size changed: {path}")
+        }
+    }
+}
+
 pub(super) fn verify_manifest_without_result_at(reports: &Path) -> Result<()> {
     let (manifest, registry) = load_and_match_manifest_and_registry(reports)?;
     let report_root = reports
@@ -850,18 +868,10 @@ pub(super) fn verify_manifest_without_result_at(reports: &Path) -> Result<()> {
             actual.sha256 == artifact.sha256,
         ) {
             BindingVerdict::Valid => {}
-            BindingVerdict::IdentityMismatch => {
-                bail!("artifact invocation binding differs: {}", artifact.path);
-            }
-            BindingVerdict::PathOutOfBounds => {
-                bail!("artifact path escapes invocation root: {}", artifact.path);
-            }
-            BindingVerdict::SymlinkRejected | BindingVerdict::InvalidFileType => {
-                bail!("artifact filesystem type is invalid: {}", artifact.path);
-            }
             BindingVerdict::DigestOrSizeMismatch => {
                 bail!("artifact digest or size changed: {}", artifact.path);
             }
+            verdict => return Err(unexpected_binding_error(&artifact.path, verdict)),
         }
     }
     let manifest_verdict = verify_manifest_consistency(
@@ -958,4 +968,84 @@ pub(crate) fn verify_manifest_at(reports: &Path) -> Result<()> {
         bail!("successful machine result cannot omit complete evidence");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        unexpected_binding_error, verify_manifest_without_result_at, ArtifactManifest,
+        ArtifactRegistry, ARTIFACT_MANIFEST_SCHEMA_VERSION, ARTIFACT_REGISTRY_FILE,
+        ARTIFACT_REGISTRY_SCHEMA_VERSION, MANIFEST_FILE,
+    };
+    use crate::test_support::TestWorkspace;
+    use gatehouse_verified_kernels::evidence::BindingVerdict;
+    use std::fs;
+
+    #[test]
+    fn unexpected_binding_error_formats_every_verdict() {
+        let cases = [
+            (BindingVerdict::Valid, "unexpected valid artifact binding"),
+            (
+                BindingVerdict::IdentityMismatch,
+                "artifact invocation binding differs",
+            ),
+            (
+                BindingVerdict::PathOutOfBounds,
+                "artifact path escapes invocation root",
+            ),
+            (
+                BindingVerdict::SymlinkRejected,
+                "artifact filesystem type is invalid",
+            ),
+            (
+                BindingVerdict::InvalidFileType,
+                "artifact filesystem type is invalid",
+            ),
+            (
+                BindingVerdict::DigestOrSizeMismatch,
+                "artifact digest or size changed",
+            ),
+        ];
+        for (verdict, expected) in cases {
+            let msg = unexpected_binding_error("logs/unit.log", verdict).to_string();
+            assert!(msg.contains(expected), "unexpected message: {msg}");
+            assert!(msg.contains("logs/unit.log"));
+        }
+    }
+
+    #[test]
+    fn verify_manifest_without_result_rejects_empty_artifact_set() {
+        let workspace = TestWorkspace::new("verify-empty-manifest");
+        let reports = workspace.root.join("reports");
+        fs::create_dir_all(&reports).expect("create reports dir");
+        let manifest = ArtifactManifest {
+            schema_version: ARTIFACT_MANIFEST_SCHEMA_VERSION.into(),
+            invocation_id: "inv-empty".into(),
+            generated_at: "2026-01-01T00:00:00Z".into(),
+            artifacts: Vec::new(),
+        };
+        let registry = ArtifactRegistry {
+            schema_version: ARTIFACT_REGISTRY_SCHEMA_VERSION.into(),
+            invocation_id: "inv-empty".into(),
+            artifacts: Vec::new(),
+        };
+        fs::write(
+            reports.join(MANIFEST_FILE),
+            serde_json::to_vec(&manifest).expect("serialize manifest"),
+        )
+        .expect("write manifest");
+        fs::write(
+            reports.join(ARTIFACT_REGISTRY_FILE),
+            serde_json::to_vec(&registry).expect("serialize registry"),
+        )
+        .expect("write registry");
+
+        let err = verify_manifest_without_result_at(&reports)
+            .expect_err("empty manifest must fail closed");
+        assert!(
+            err.to_string()
+                .contains("artifact manifest contains no invocation artifacts"),
+            "unexpected error: {err}"
+        );
+    }
 }
