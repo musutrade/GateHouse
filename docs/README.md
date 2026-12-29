@@ -26,7 +26,7 @@ Start with the [English README](../README.md) or [中文 README](../README.zh-CN
 | --- | --- |
 | [Configuration Reference (EN)](configuration.md) · [配置参考 (ZH)](configuration.zh-CN.md) | Complete `flow.toml`, `secrets.toml`, `audit.toml` (including `[[dependency_rules]]`), and schema v2 reference |
 | [Verification Plan (EN)](verification-plan.md) · [验证计划 (ZH)](verification-plan.zh-CN.md) | Scope matching, `--explain-plan`, impact analysis, and `step` execution semantics |
-| [Step Cache](step-cache.md) · [Input Snapshots](input-snapshots.md) | Deterministic `step-cache/v1` caching and staged/worktree snapshot isolation |
+| [Step Cache](step-cache.md) · [Windows Step-Cache Evaluation](step-cache-windows-evaluation.md) · [Input Snapshots](input-snapshots.md) | Deterministic `step-cache/v1` caching, Windows trusted-storage evaluation & acceptance gates, and staged/worktree snapshot isolation |
 | [Execution Boundary](execution-boundary.md) · [Result Boundary](result-boundary.md) · [Result Identities](result-identities.md) · [Saved Results](saved-results.md) | Authoritative verification boundaries, result schema identities, and report retention |
 | [Published JSON Schemas](../schema/README.md) | Versioned schemas (`machine-result/v1`, `verification-result-summary/v1`, `dependency-graph/v1`, `findings/v1`, `file-diagnostic/v1`, etc.) |
 
@@ -51,7 +51,7 @@ Start with the [English README](../README.md) or [中文 README](../README.zh-CN
 | [Findings & SARIF Integration](findings.md) | Versioned `findings/v1`, SARIF export, and explicit GitHub PR annotations |
 | [Failure Codes](failure-codes.md) · [常见修复路径](../README.zh-CN.md#常见修复路径) | Structured diagnostic codes, exit codes, and recovery actions |
 | [Operator Recovery](operator-recovery.md) · [Operator Lifecycle Migration](operator-lifecycle-migration.md) | Service lease recovery, cleanup journals, and operator lifecycle transitions |
-| [Podman Native Lifecycle](podman-native-lifecycle.md) · [Runtime Lifecycle v1](runtime-lifecycle-v1.md) · [Runtime Readiness v3](runtime-readiness-v3.md) | Signed runtime adapter lifecycle & readiness contracts |
+| [Podman Native Lifecycle](podman-native-lifecycle.md) · [Runtime Lifecycle v1](runtime-lifecycle-v1.md) · [Runtime Readiness v3](runtime-readiness-v3.md) · [Protocol Retirement Matrix](runtime-protocol-retirement-matrix.md) | Signed runtime adapter lifecycle & readiness contracts, generation evolution inventory, and retirement boundaries |
 | [Local Storage](local-storage.md) · [Repository Size Policy](repository-size-policy.md) | Inspecting/pruning local report & cache artifacts and incremental repo size limits |
 
 ---

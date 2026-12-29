@@ -680,3 +680,135 @@ fn cache_restore_revalidates_current_parser_after_digest_check_and_rejects_missi
     .expect_err("missing parser in cache::run must error");
     assert!(format!("{run_err:#}").contains("count"));
 }
+
+#[test]
+fn symlinks_in_inputs_outputs_toolchain_and_cache_host_fail_closed() {
+    use std::os::unix::fs::symlink;
+
+    // 1. Symlink in declared ignored input -> BYPASS / CACHE_INPUT_UNBOUND.
+    let mut fixture = Fixture::new();
+    let real_input = fixture._host.root.join("real-ignored-input");
+    fs::write(&real_input, "payload").unwrap();
+    symlink(&real_input, fixture.project.root.join("ignored-input")).unwrap();
+    fixture.project.config.steps[0]
+        .cache
+        .as_mut()
+        .unwrap()
+        .inputs = vec!["ignored-input".into()];
+    let res = fixture.call();
+    assert!(res.passed);
+    let cache = res.cache.unwrap();
+    assert_eq!(cache.status, "BYPASS");
+    assert_eq!(cache.reason, "CACHE_INPUT_UNBOUND");
+
+    // 2. Symlink in toolchain path -> BYPASS / CACHE_INPUT_UNBOUND.
+    let mut fixture = Fixture::new();
+    let tool_link = fixture._host.root.join("toolchain-link.txt");
+    symlink(fixture._host.root.join("toolchain.txt"), &tool_link).unwrap();
+    fixture.project.config.steps[0]
+        .cache
+        .as_mut()
+        .unwrap()
+        .toolchain[1] = tool_link.to_string_lossy().into_owned();
+    let res = fixture.call();
+    assert!(res.passed);
+    let cache = res.cache.unwrap();
+    assert_eq!(cache.status, "BYPASS");
+    assert_eq!(cache.reason, "CACHE_INPUT_UNBOUND");
+
+    // 3. Symlink as declared output after warming -> MISS / CACHE_OUTPUT_MISSING_OR_CHANGED.
+    let mut fixture = Fixture::new();
+    let step = &mut fixture.project.config.steps[0];
+    let cp = fs::canonicalize("/bin/cp").unwrap();
+    step.program = cp.file_name().unwrap().to_str().unwrap().into();
+    step.cache.as_mut().unwrap().toolchain[0] = cp.to_string_lossy().into_owned();
+    step.args = vec!["source.txt".into(), "product.txt".into()];
+    step.cache.as_mut().unwrap().outputs = vec!["product.txt".into()];
+    fixture.warm();
+    let out_path = fixture.project.root.join("product.txt");
+    let external = fixture._host.root.join("external-product.txt");
+    fs::write(&external, "source-v1\n").unwrap();
+    fs::remove_file(&out_path).unwrap();
+    symlink(&external, &out_path).unwrap();
+    let calls_before = fixture.calls.load(Ordering::Relaxed);
+    let res = fixture.call();
+    assert_eq!(
+        fixture.calls.load(Ordering::Relaxed),
+        calls_before + 1,
+        "symlinked output must miss and execute"
+    );
+    let cache = res.cache.as_ref().unwrap();
+    assert_eq!(cache.status, "MISS");
+    // Hit check rejected the symlinked output, and post-execution store also
+    // refused to cache while the output remained a symlink.
+    assert_eq!(cache.reason, "CACHE_STORE_REJECTED");
+    fs::remove_file(&out_path).unwrap();
+
+    // 4. Symlink as cache host directory (leaf & parent) -> BYPASS / CACHE_HOST_UNTRUSTED
+    //    and clear() refuses without deleting files in the symlink target.
+    let mut fixture = Fixture::new();
+    let real_target = fixture._host.root.canonicalize().unwrap().join("real-dir");
+    fs::create_dir(&real_target).unwrap();
+    let sentinel = real_target.join("keep.txt");
+    fs::write(&sentinel, "keep").unwrap();
+    let link_cache = fixture
+        ._host
+        .root
+        .canonicalize()
+        .unwrap()
+        .join("link-cache");
+    symlink(&real_target, &link_cache).unwrap();
+    fixture.project.step_cache_dir = Some(link_cache.clone());
+    let res = fixture.call();
+    assert!(res.passed);
+    let cache = res.cache.unwrap();
+    assert_eq!(cache.status, "BYPASS");
+    assert_eq!(cache.reason, "CACHE_HOST_UNTRUSTED");
+    assert!(clear(&link_cache).is_err());
+    assert_eq!(fs::read_to_string(&sentinel).unwrap(), "keep");
+
+    let nested_under_link = link_cache.join("child");
+    fixture.project.step_cache_dir = Some(nested_under_link.clone());
+    let res = fixture.call();
+    assert_eq!(res.cache.unwrap().reason, "CACHE_HOST_UNTRUSTED");
+    assert!(!nested_under_link.exists());
+}
+
+#[test]
+fn cache_host_containment_relative_and_shared_parent_bypass_fail_closed() {
+    use std::os::unix::fs::PermissionsExt;
+
+    // 1. Cache directory containing project root -> BYPASS / CACHE_HOST_UNTRUSTED.
+    let mut fixture = Fixture::new();
+    let parent_of_project = fixture.project.root.parent().unwrap().to_path_buf();
+    fixture.project.step_cache_dir = Some(parent_of_project);
+    let res = fixture.call();
+    assert!(res.passed);
+    let cache = res.cache.unwrap();
+    assert_eq!(cache.status, "BYPASS");
+    assert_eq!(cache.reason, "CACHE_HOST_UNTRUSTED");
+
+    // 2. Relative cache directory -> BYPASS / CACHE_HOST_UNTRUSTED.
+    let mut fixture = Fixture::new();
+    fixture.project.step_cache_dir = Some(std::path::PathBuf::from("relative-cache-dir"));
+    let res = fixture.call();
+    assert!(res.passed);
+    let cache = res.cache.unwrap();
+    assert_eq!(cache.status, "BYPASS");
+    assert_eq!(cache.reason, "CACHE_HOST_UNTRUSTED");
+
+    // 3. Group/world-writable parent directory -> BYPASS / CACHE_HOST_UNTRUSTED.
+    let mut fixture = Fixture::new();
+    let shared_parent = fixture._host.root.canonicalize().unwrap().join("shared");
+    fs::create_dir(&shared_parent).unwrap();
+    fs::set_permissions(&shared_parent, fs::Permissions::from_mode(0o775)).unwrap();
+    let child_cache = shared_parent.join("cache");
+    fixture.project.step_cache_dir = Some(child_cache.clone());
+    let res = fixture.call();
+    assert!(res.passed);
+    let cache = res.cache.unwrap();
+    assert_eq!(cache.status, "BYPASS");
+    assert_eq!(cache.reason, "CACHE_HOST_UNTRUSTED");
+    assert!(!child_cache.exists());
+    fs::set_permissions(&shared_parent, fs::Permissions::from_mode(0o700)).unwrap();
+}

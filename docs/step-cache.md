@@ -9,8 +9,11 @@ collection and current policy evaluation retain their existing path.
 ## Enable and disable
 
 The first implementation supports Unix hosts. Windows executes commands normally
-and reports `CACHE_PLATFORM_UNSUPPORTED`. Existing flow version 2 configurations
-without `steps.cache` keep their environment, behavior and report shape.
+and reports `CACHE_PLATFORM_UNSUPPORTED` (see the
+[Windows `step-cache/v1` trusted storage evaluation](step-cache-windows-evaluation.md)
+for the security parity gap analysis and Windows CI acceptance gates). Existing
+flow version 2 configurations without `steps.cache` keep their environment,
+behavior and report shape.
 
 Add this declaration to a reviewed external snapshot step. Replace the example
 toolchain paths with canonical files on your host. The first toolchain entry
