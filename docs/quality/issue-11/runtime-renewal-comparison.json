@@ -1,12 +1,12 @@
 {
   "schema": "core-plugin-test-handoff/v2",
   "repository": "musutrade/GateProbes",
-  "revision": "945db3ebaf9c5877da588aade5fa0b70fae99ce1",
-  "ci_run": "https://github.com/musutrade/GateProbes/actions/runs/39353443143",
+  "revision": "fa7cc480c098ad3a4e5ad9d2b8e3d4f124779d20",
+  "ci_run": "https://github.com/musutrade/GateProbes/actions/runs/52534769770",
   "acceptance": {
     "file": "docs/quality/runtime-probe-parity/legacy-compatibility.json",
-    "sha256": "aa135c76cd4e3f0890a2ec38a70370be36a8388665f4b8a13afd5e0ebc836f9b",
-    "inventory_sha256": "b3e66c20b39343e1720162e82ef874ca87ee8a5968b40f09a809156c50e5a6fa",
+    "sha256": "eb5110f813ae50d5e38eb0eecc0ac27c52f52f044529d4c37d5c238daf2f0ffd",
+    "inventory_sha256": "c7ad83121ec0e2f1db71d26c51ad21dd91b4e6c2b9765cf3fb11f5346c62cf85",
     "inventory_file": "docs/quality/runtime-probe-parity/compatibility-inventory.json"
   },
   "native_acceptance": {
@@ -854,7 +854,7 @@
   "guarded_sources": {
     "schema/collector-protocol.schema.json": "a3c23c578783dd4cbb1f4be3bb41a5c3552aee563e89116a5ff53fd4c159e545",
     "tools/harness-gate/fixtures/preset-compat/rust-api.flow.toml": "450683bc424d105454f5afa00e1cf8e05ccd1e51aac0b3096afdd70ca60d081c",
-    "tools/harness-gate/presets/default.secrets.toml": "f50ee579024104cc20818cd628d1cad42404a6d3c53e11cdb85d464afefe3345",
+    "tools/harness-gate/presets/default.secrets.toml": "55c6078086471f7d64e2da7ee16669d12442c408d4fa2be59e059428867e9879",
     "tools/harness-gate/presets/empty.audit.toml": "5f8421315aac8c39fb6ad09dba572297b5ca264f111b231ad46f04e836f30adf",
     "tools/quality/ci_quality.py": "391ded3e2680874d5787761490fab9193bd959689e691fce6a51354bfa42fe5b",
     "tools/quality/collector_runner.py": "9dc0321243e388295572c49c0848310da0ff8bf7ba29f006446ed102b8646dcb",
@@ -1121,5 +1121,5 @@
     "test_typescript_policy": "Retain generic policy/debt/history reference tests, including mixed Rust/TypeScript historical series; these exercise Core decisions."
   },
   "policy": "Engineering Policy unchanged. Rust Core retains decisions, requiredness, thresholds, measurement identity, baseline/debt/ratchet and release authority. Held bundled-runtime methods are not passing assurance or independently delivered native-plugin parity.",
-  "renewal_note": "Derived pre-narrowing comparison baseline for the executed runtime library and runtime-protocol root parity, not an historical receipt. Original baseline remains prior-test-handoff.json unchanged. Only production_coverage/rust_reference digests and executed legacy acceptance identity are renewed."
+  "renewal_note": "Derived pre-narrowing baseline for Issue #11 scope verification after renewing tools/quality/production_coverage.py, tools/quality/rust_reference.py, and tools/harness-gate/presets/default.secrets.toml (GateHouse #210) with GateProbes PR #115 (fa7cc480c098ad3a4e5ad9d2b8e3d4f124779d20, CI run 52534769770). Original historical receipts remain unchanged."
 }

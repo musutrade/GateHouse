@@ -292,6 +292,113 @@ class CoreTestSelectionTests(unittest.TestCase):
             self.assertNotIn(required, delegated)
             self.assertTrue((run_core.ROOT / run_core.TESTS / f'{required}.py').is_file())
 
+    def setup_native_fixture(self):
+        preset = self.root / 'tools/harness-gate/presets/default.secrets.toml'
+        preset.parent.mkdir(parents=True, exist_ok=True)
+        preset.write_text('version = 2\n# old\n')
+        prior_digest = hashlib.sha256(preset.read_bytes()).hexdigest()
+        native_test = self.tests / 'test_rust_native_driver.py'
+        native_test.write_text('native')
+        native_digest = hashlib.sha256(native_test.read_bytes()).hexdigest()
+        native_doc = {
+            'schema': 'core-plugin-test-handoff/v1',
+            'repository': 'musutrade/GateProbes',
+            'revision': 'b' * 40,
+            'ci_run': 'https://github.com/musutrade/GateProbes/actions/runs/456',
+            'delegated_tests': {'test_rust_native_driver': {'sha256': native_digest}},
+            'guarded_sources': {'tools/harness-gate/presets/default.secrets.toml': prior_digest},
+        }
+        native_path = self.root / 'docs/quality/issue-10/native-handoff-v1.json'
+        native_path.parent.mkdir(parents=True, exist_ok=True)
+        native_path.write_text(json.dumps(native_doc))
+        self.receipt['native_acceptance'] = {
+            'revision': 'b' * 40,
+            'ci_run': 'https://github.com/musutrade/GateProbes/actions/runs/456',
+            'file': 'docs/quality/issue-10/native-handoff-v1.json',
+            'sha256': hashlib.sha256(native_path.read_bytes()).hexdigest(),
+        }
+        self.receipt['delegated_tests']['test_rust_native_driver'] = {
+            'sha256': native_digest,
+            'path': 'plugins/rust-native-plugin/tests/test_rust_native_driver.py',
+            'command': 'python3 accept.py',
+            'acceptance': 'native',
+        }
+        self.receipt['transferred_sources']['tools/quality/tests/test_rust_native_driver.py'] = native_digest
+        preset.write_text('version = 2\n# renewed\n')
+        renewed_digest = hashlib.sha256(preset.read_bytes()).hexdigest()
+        self.receipt['guarded_sources']['tools/harness-gate/presets/default.secrets.toml'] = renewed_digest
+        self.inventory['files']['tools/harness-gate/presets/default.secrets.toml'] = {'sha256': renewed_digest}
+        self.inventory_path.write_text(json.dumps(self.inventory))
+        self.proof['inventory_sha256'] = hashlib.sha256(self.inventory_path.read_bytes()).hexdigest()
+        self.save_proof()
+        return prior_digest, renewed_digest
+
+    def test_renewed_native_preset_input_requires_executed_compatibility_and_prior_digest(self):
+        prior_digest, renewed_digest = self.setup_native_fixture()
+        # Without parity_renewal.renewed_native_inputs, drift from immutable native receipt fails.
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'native/source-risk input differs from accepted parity'):
+            run_core.select(self.root)
+
+        # With valid prior_sha256 + executed compatibility proof + reason, selection succeeds.
+        self.receipt['parity_renewal'] = {
+            'renewed_native_inputs': {
+                'tools/harness-gate/presets/default.secrets.toml': {
+                    'prior_sha256': prior_digest,
+                    'renewed_sha256': renewed_digest,
+                    'reason': 'GateProbes compatibility CI renewed preset parity after native plugin retirement.',
+                }
+            }
+        }
+        self.save()
+        self.assertEqual(run_core.select(self.root), ['test_core'])
+
+        # Forged prior_sha256 fails closed.
+        self.receipt['parity_renewal']['renewed_native_inputs'][
+            'tools/harness-gate/presets/default.secrets.toml']['prior_sha256'] = '0' * 64
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'prior digest mismatch'):
+            run_core.select(self.root)
+
+        # Missing executed compatibility proof fails closed.
+        self.receipt['parity_renewal']['renewed_native_inputs'][
+            'tools/harness-gate/presets/default.secrets.toml']['prior_sha256'] = prior_digest
+        del self.inventory['files']['tools/harness-gate/presets/default.secrets.toml']
+        self.inventory_path.write_text(json.dumps(self.inventory))
+        self.proof['inventory_sha256'] = hashlib.sha256(self.inventory_path.read_bytes()).hexdigest()
+        self.save_proof()
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'not proven in executed compatibility inventory'):
+            run_core.select(self.root)
+
+    def test_renewed_native_inputs_rejects_non_preset_paths_and_empty_reason(self):
+        prior_digest, renewed_digest = self.setup_native_fixture()
+        self.receipt['parity_renewal'] = {
+            'renewed_native_inputs': {
+                'tools/quality/tests/test_core.py': {
+                    'prior_sha256': prior_digest,
+                    'renewed_sha256': self.receipt['guarded_sources']['tools/quality/tests/test_core.py'],
+                    'reason': 'should be rejected outside presets/',
+                }
+            }
+        }
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'invalid guarded source'):
+            run_core.select(self.root)
+
+        self.receipt['parity_renewal'] = {
+            'renewed_native_inputs': {
+                'tools/harness-gate/presets/default.secrets.toml': {
+                    'prior_sha256': prior_digest,
+                    'renewed_sha256': renewed_digest,
+                    'reason': '   ',
+                }
+            }
+        }
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'invalid renewed native input record'):
+            run_core.select(self.root)
+
 
 if __name__ == '__main__':
     unittest.main()

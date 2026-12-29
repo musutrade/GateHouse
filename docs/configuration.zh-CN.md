@@ -757,6 +757,8 @@ minimum_length = 12
 
 工作树模式扫描已追踪及未忽略的未追踪文件内容，`--staged` 扫描暂存区索引（ACMR）内容，快照校验扫描清单文件集。扫描报告只包含命中文件路径，不会输出或复制匹配到的密钥内容。占位符策略只作用于捕获值；`direct` 应仅配置误报概率足够低的模式。为限制内存和单次扫描成本，working tree 与 staged snapshot 中超过 16 MiB 的单个文件会直接使扫描失败；符号链接和非普通文件会跳过。
 
+默认模板（`tools/harness-gate/presets/default.secrets.toml`）面向新初始化项目，原样保留既有 `direct` 供应商 Token、命名密钥、PostgreSQL 连接串与 Webhook 规则，并新增面向主流 AI/云 API Key 的高置信 `value` 规则（`openai-api-key` 覆盖 `sk-proj-*`/`sk-svcacct-*`/`sk-admin-*`、`openai-legacy-api-key`、`anthropic-api-key` 覆盖 `sk-ant-*`、`google-api-key` 覆盖 `AIza*`、`huggingface-token` 覆盖 `hf_*`、`stripe-live-key` 覆盖 `sk_live_*`/`rk_live_*`、`openrouter-api-key`、`groq-api-key`、`xai-api-key` 与 `perplexity-api-key`）。每条新增 AI/云规则仅捕获前缀之后的随机主体，从而受 `[placeholders]` 最小不同字符数、非字母数字上限及 `placeholder`/`example`/`redacted`/`test-key` 等占位符标记保护，在不放松旧 `direct` 规则的前提下控制误报。已有项目的 `.harness-gate/secrets.toml` 归项目自行维护，不带 `--force` 的 `init` 与日常 `verify` 绝不会静默覆盖。
+
 ## 14. 审计规则文件
 
 `[paths].audit_config` 指向独立 TOML 文件。空规则文件可写为：

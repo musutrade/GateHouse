@@ -683,6 +683,21 @@ contain affected file paths, never matched secret values. Regular files larger
 than 16 MiB, symlink escapes, and non-regular inputs are handled by the
 scanner's closed policy.
 
+The default template (`tools/harness-gate/presets/default.secrets.toml`) ships
+for newly initialized projects with the original `direct` provider-token,
+named-secret, PostgreSQL URL, and webhook rules preserved verbatim, plus
+high-confidence `value` rules for modern AI and cloud API keys (`openai-api-key`
+for `sk-proj-*`/`sk-svcacct-*`/`sk-admin-*`, `openai-legacy-api-key`,
+`anthropic-api-key` for `sk-ant-*`, `google-api-key` for `AIza*`,
+`huggingface-token` for `hf_*`, `stripe-live-key` for `sk_live_*`/`rk_live_*`,
+`openrouter-api-key`, `groq-api-key`, `xai-api-key`, and `perplexity-api-key`).
+Each AI/cloud rule captures only the variable token payload after the vendor
+prefix so `[placeholders]` filters (`minimum_unique_characters`, markers such as
+`placeholder`/`example`/`redacted`/`test-key`, and non-alphanumeric budgets)
+suppress documentation and test placeholders without weakening existing `direct`
+rules. Existing project `.harness-gate/secrets.toml` files remain operator-owned
+and are never silently overwritten by `init` (without `--force`) or `verify`.
+
 ## 14. Audit rules and v2 migration
 
 paths.audit_config points to the architecture auditor's TOML file:

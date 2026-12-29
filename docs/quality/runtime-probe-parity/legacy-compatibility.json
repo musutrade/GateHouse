@@ -1,10 +1,10 @@
 {
   "schema": "legacy-core-compatibility-result/v1",
   "status": "pass",
-  "revision": "945db3ebaf9c5877da588aade5fa0b70fae99ce1",
-  "ci_run": "https://github.com/musutrade/GateProbes/actions/runs/39353443143",
+  "revision": "fa7cc480c098ad3a4e5ad9d2b8e3d4f124779d20",
+  "ci_run": "https://github.com/musutrade/GateProbes/actions/runs/52534769770",
   "source_commit": "226b5b541a5705b2fcddc960c48ea704f621905d",
-  "inventory_sha256": "b3e66c20b39343e1720162e82ef874ca87ee8a5968b40f09a809156c50e5a6fa",
+  "inventory_sha256": "c7ad83121ec0e2f1db71d26c51ad21dd91b4e6c2b9765cf3fb11f5346c62cf85",
   "core_fixture_sha256": "fcdae780571dbe46c1c8433a74a3f9967398baf6bedc288ae6086d32711e86b3",
   "producer_parity": "pass",
   "methods": [
@@ -812,5 +812,5 @@
   "errors": 0,
   "skipped": 0,
   "held": 11,
-  "wall_seconds": 43.985
+  "wall_seconds": 43.716
 }

@@ -154,6 +154,23 @@ def select(root=ROOT):
                 'tools/quality/tests/test_typescript_policy.py', 'tools/quality/tests/test_preset_packs.py'):
             require(expected == executed[relative].get('sha256'),
                     f'source differs from executed compatibility input: {relative}; renew parity')
+    renewed_native = {}
+    renewal = receipt.get('parity_renewal')
+    if isinstance(renewal, dict) and 'renewed_native_inputs' in renewal:
+        entries = renewal['renewed_native_inputs']
+        require(isinstance(entries, dict) and entries, 'invalid renewed_native_inputs')
+        for rel, info in entries.items():
+            checked_path(rel, ('tools/harness-gate/presets/',))
+            require(isinstance(info, dict)
+                    and re.fullmatch(r'[0-9a-f]{64}', str(info.get('prior_sha256', '')))
+                    and re.fullmatch(r'[0-9a-f]{64}', str(info.get('renewed_sha256', '')))
+                    and isinstance(info.get('reason'), str) and info['reason'].strip(),
+                    f'invalid renewed native input record: {rel}')
+            require(rel in executed and executed[rel].get('sha256') == info['renewed_sha256'],
+                    f'renewed native input not proven in executed compatibility inventory: {rel}')
+            require(sources.get(rel) == info['renewed_sha256'],
+                    f'renewed native input does not match guarded_sources: {rel}')
+            renewed_native[rel] = info
     fixture_path = 'tools/quality/fixtures/core-typescript-policy.json'
     if fixture_path in sources:
         require(proof.get('core_fixture_sha256') == sources[fixture_path],
@@ -198,8 +215,14 @@ def select(root=ROOT):
                     and original.get('delegated_tests', {}).get(name, {}).get('sha256') == row['sha256'],
                     f'native delegation differs from accepted parity: {name}')
             for relative, expected in original['guarded_sources'].items():
-                require({**sources, **optional}.get(relative) == expected,
-                        f'native/source-risk input differs from accepted parity: {relative}')
+                if relative in renewed_native:
+                    require(renewed_native[relative]['prior_sha256'] == expected,
+                            f'renewed native input prior digest mismatch: {relative}')
+                    require(sources.get(relative) == renewed_native[relative]['renewed_sha256'],
+                            f'native/source-risk input differs from renewed parity: {relative}')
+                else:
+                    require({**sources, **optional}.get(relative) == expected,
+                            f'native/source-risk input differs from accepted parity: {relative}')
     modules = []
     tests = root / TESTS
     for path in sorted(tests.rglob('test_*.py')):

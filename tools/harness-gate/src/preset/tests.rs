@@ -50,6 +50,29 @@ fn init_writes_required_security_configs() {
     assert!(project.secrets_config.is_file());
 }
 
+#[test]
+fn init_without_force_never_overwrites_existing_user_secrets_toml() {
+    let root = TestWorkspace::new("preset-preserve-secrets");
+    let state = root.join(".harness-gate");
+    fs::create_dir_all(&state).expect("create state dir");
+    let secrets_path = state.join("secrets.toml");
+    let custom = "# user-owned secrets policy\nversion = 2\n";
+    fs::write(&secrets_path, custom).expect("write user secrets.toml");
+
+    let err = init(&root, "generic", false)
+        .expect_err("init without --force must refuse to overwrite existing user secrets.toml");
+    assert!(
+        err.to_string().contains("already exists"),
+        "unexpected error: {err:#}"
+    );
+    assert_eq!(
+        fs::read_to_string(&secrets_path).expect("re-read user secrets.toml"),
+        custom
+    );
+    assert!(!state.join("flow.toml").exists());
+    assert!(!state.join("audit.toml").exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn init_protects_only_the_harness_gate_state_directory() {
