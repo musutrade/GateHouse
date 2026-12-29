@@ -153,7 +153,7 @@ harness-gate --project-root /abs/canonical/repo config suggest \
 
 Before writing a single byte, `src/config/suggestions/apply.rs` enforces all of the following fail-closed checks:
 1. Canonicalized, symlink-free project root and target config path containment (`validate_path`).
-2. Approval file is a regular non-symlink file (`<= 64 KiB`), parsed as strict JSON with duplicate-key and unknown-field rejection.
+2. Approval file is a regular non-symlink file (`<= 64 KiB`) whose canonical path resides strictly **outside** the canonical project root (rejecting repo-planted approvals and symlinked parent directories pointing into the workspace), parsed as strict JSON with duplicate-key and unknown-field rejection.
 3. Exact `(root, file)` match against canonical project root and repository-relative config path.
 4. Closed allowlist check: every edit must declare `rule = "external-step-log-filename"`, `diagnostic_id` in `{"HGCFG-INVALID-LOG", "HGCFG-DUPLICATE-LOG"}`, and `field = "steps[<idx>].log"` for an external non-interpolated step. Heuristic or Levenshtein-1 edits targeting `parsers`, `steps[i].id`/`program`/`args`/`depends_on`, `policy.required_steps`, or environment variable names are **strictly forbidden**.
 5. Cooperative `RepairLock::acquire(&path)` before reading source bytes.

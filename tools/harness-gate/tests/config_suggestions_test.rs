@@ -751,3 +751,107 @@ fn non_interactive_apply_rejects_stale_hash_lock_conflict_wrong_root_and_tampere
     assert!(String::from_utf8_lossy(&human_out.stdout)
         .contains("Applied 1 allowlisted workflow repair(s)"));
 }
+
+#[cfg(unix)]
+#[test]
+fn non_interactive_apply_rejects_inside_workspace_and_symlinked_parent_approvals() {
+    use std::os::unix::fs::symlink;
+
+    let source = FLOW.replace("probe.log", "bad/path.log");
+    let (root, suggest_out) = suggest(&source);
+    let plan: Value = serde_json::from_slice(&suggest_out.stdout).unwrap();
+    let approval_bytes = serde_json::to_vec_pretty(&plan["non_interactive_approval"]).unwrap();
+
+    // 1. Repo-planted approval inside the untrusted workspace must fail closed.
+    let inside_dir = root.path().join(".harness-gate");
+    fs::create_dir_all(&inside_dir).unwrap();
+    let inside_approval = inside_dir.join("approval.json");
+    fs::write(&inside_approval, &approval_bytes).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .arg("--project-root")
+        .arg(root.path())
+        .args([
+            "--config",
+            "flow.toml",
+            "config",
+            "suggest",
+            "--apply",
+            "--non-interactive",
+            "--approval",
+        ])
+        .arg(&inside_approval)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("outside the untrusted project root"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("flow.toml")).unwrap(),
+        source
+    );
+
+    // 2. External symlinked parent pointing into the untrusted workspace must fail closed.
+    let ext_dir = TempDir::new().unwrap();
+    let linked_parent = ext_dir.path().join("alias");
+    symlink(&inside_dir, &linked_parent).unwrap();
+    let via_symlink_parent = linked_parent.join("approval.json");
+    let out = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .arg("--project-root")
+        .arg(root.path())
+        .args([
+            "--config",
+            "flow.toml",
+            "config",
+            "suggest",
+            "--apply",
+            "--non-interactive",
+            "--approval",
+        ])
+        .arg(&via_symlink_parent)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("outside the untrusted project root"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("flow.toml")).unwrap(),
+        source
+    );
+
+    // 3. Direct symlink leaf approval file must fail closed.
+    let outside_real = ext_dir.path().join("real-approval.json");
+    fs::write(&outside_real, &approval_bytes).unwrap();
+    let symlink_leaf = ext_dir.path().join("link-approval.json");
+    symlink(&outside_real, &symlink_leaf).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .arg("--project-root")
+        .arg(root.path())
+        .args([
+            "--config",
+            "flow.toml",
+            "config",
+            "suggest",
+            "--apply",
+            "--non-interactive",
+            "--approval",
+        ])
+        .arg(&symlink_leaf)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("symbolic link"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("flow.toml")).unwrap(),
+        source
+    );
+}

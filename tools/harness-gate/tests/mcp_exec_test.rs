@@ -697,3 +697,114 @@ patterns = ["forbidden_marker"]
     assert_eq!(frames[8]["result"]["isError"], true);
     assert_eq!(frames[8]["result"]["structuredContent"]["blocker_count"], 1);
 }
+
+#[test]
+fn rejects_exec_step_grant_bound_to_non_default_profile_and_checks_transitive_deps() {
+    let project = init_exec_project();
+    let host_dir = TempDir::new().unwrap();
+    let canonical_root = project.path().canonicalize().unwrap();
+    let root_str = canonical_root.to_string_lossy().into_owned();
+    let hook_plan = fetch_plan(&canonical_root, "hook");
+    let config_digest = hook_plan["plan"]["configuration_digest"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let execution_order: Vec<String> = hook_plan["plan"]["execution_order"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect();
+    let snapshot = json!({
+        "config_path": ".harness-gate/flow.toml",
+        "flow_sha256": sha256_hex(&fs::read(canonical_root.join(".harness-gate/flow.toml")).unwrap()),
+        "configuration_digest": config_digest,
+        "audit_sha256": sha256_hex(&fs::read(canonical_root.join(".harness-gate/audit.toml")).unwrap()),
+        "secrets_sha256": sha256_hex(&fs::read(canonical_root.join(".harness-gate/secrets.toml")).unwrap()),
+        "quality_sha256": Value::Null,
+    });
+    let plan_digest = compute_plan_digest(
+        &root_str,
+        &snapshot,
+        &["exec_step"],
+        "hook",
+        "all",
+        &[],
+        &execution_order,
+        &["project.ok"],
+        "working-tree",
+    );
+    let grant = json!({
+        "schema": "mcp-execution-grant/v1",
+        "grant_id": "hook-step-grant",
+        "workspace_root": root_str,
+        "config_snapshot": snapshot,
+        "allowed_tools": ["exec_step"],
+        "plan_binding": {
+            "profile": "hook",
+            "scope_mode": "all",
+            "components": [],
+            "execution_order": execution_order,
+            "allowed_steps": ["project.ok"],
+            "secrets_mode": "working-tree",
+            "plan_digest": plan_digest,
+        },
+        "expires_at": "2099-01-01T00:00:00Z",
+        "max_invocations": 2,
+    });
+    let grant_path = host_dir.path().join("hook-step-grant.json");
+    fs::write(&grant_path, serde_json::to_vec(&grant).unwrap()).unwrap();
+    let out = run_mcp_raw(
+        project.path(),
+        &[
+            "--allow-authorized-exec",
+            "--execution-grant",
+            grant_path.to_str().unwrap(),
+        ],
+        &[],
+    );
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("project.default_profile"),
+        "expected default_profile binding rejection, got: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    // Transitive depends_on using forbidden wrapper (`env`) must be rejected!
+    let flow_path = project.path().join(".harness-gate/flow.toml");
+    let orig = fs::read_to_string(&flow_path).unwrap();
+    let dep_flow = orig
+        .replace(
+            "id = \"project.ok\"\nlabel = \"ok step\"\ncomponent = \"project\"\nprofiles = [\"full\", \"hook\"]\nprogram = \"true\"",
+            "id = \"project.ok\"\nlabel = \"ok step\"\ncomponent = \"project\"\nprofiles = [\"full\", \"hook\"]\nprogram = \"env\"",
+        )
+        .replace(
+            "id = \"project.second\"",
+            "id = \"project.second\"\ndepends_on = [\"project.ok\"]",
+        );
+    fs::write(&flow_path, &dep_flow).unwrap();
+    let dep_grant = build_grant(
+        project.path(),
+        &["exec_step"],
+        &["project.second"],
+        2,
+        "2099-01-01T00:00:00Z",
+    );
+    let dep_grant_path = host_dir.path().join("dep-grant.json");
+    fs::write(&dep_grant_path, serde_json::to_vec(&dep_grant).unwrap()).unwrap();
+    let out = run_mcp_raw(
+        project.path(),
+        &[
+            "--allow-authorized-exec",
+            "--execution-grant",
+            dep_grant_path.to_str().unwrap(),
+        ],
+        &[],
+    );
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("command wrapper prohibited"),
+        "expected wrapper rejection on transitive dependency, got: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

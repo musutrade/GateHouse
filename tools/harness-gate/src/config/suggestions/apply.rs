@@ -103,7 +103,7 @@ fn load_bound_approval(
     root: &Path,
     rel_file: &str,
 ) -> Result<(NonInteractiveApproval, BTreeSet<usize>)> {
-    let approval = read_approval_file(approval_path)?;
+    let approval = read_approval_file(approval_path, root)?;
     let allowed_steps = validate_approval_allowlist(&approval)?;
     ensure!(
         normalize_prefix(Path::new(&approval.root)) == root,
@@ -171,19 +171,10 @@ fn emit_non_interactive_result(
     Ok(())
 }
 
-fn read_approval_file(approval_path: &Path) -> Result<NonInteractiveApproval> {
-    let metadata = fs::symlink_metadata(approval_path)
-        .with_context(|| format!("inspect approval file {}", approval_path.display()))?;
-    ensure!(
-        metadata.is_file() && !metadata.file_type().is_symlink(),
-        "approval file must be a regular file, not a symbolic link"
-    );
-    ensure!(
-        metadata.len() <= MAX_APPROVAL_BYTES,
-        "approval file exceeds {MAX_APPROVAL_BYTES} byte limit"
-    );
+fn read_approval_file(approval_path: &Path, root: &Path) -> Result<NonInteractiveApproval> {
+    let canonical = canonicalize_outside_root(approval_path, root)?;
     let mut raw = String::new();
-    fs::File::open(approval_path)?
+    fs::File::open(&canonical)?
         .take(MAX_APPROVAL_BYTES + 1)
         .read_to_string(&mut raw)
         .context("read UTF-8 approval file")?;
@@ -196,6 +187,29 @@ fn read_approval_file(approval_path: &Path) -> Result<NonInteractiveApproval> {
     })?;
     serde_json::from_value(parsed)
         .context("approval file failed strict config-suggest-approval/v1 schema validation")
+}
+
+fn canonicalize_outside_root(approval_path: &Path, root: &Path) -> Result<PathBuf> {
+    let metadata = fs::symlink_metadata(approval_path)
+        .with_context(|| format!("inspect approval file {}", approval_path.display()))?;
+    ensure!(
+        metadata.is_file() && !metadata.file_type().is_symlink(),
+        "approval file must be a regular file, not a symbolic link"
+    );
+    ensure!(
+        metadata.len() <= MAX_APPROVAL_BYTES,
+        "approval file exceeds {MAX_APPROVAL_BYTES} byte limit"
+    );
+    let canonical = normalize_prefix(
+        &approval_path
+            .canonicalize()
+            .context("canonicalize approval file")?,
+    );
+    ensure!(
+        !canonical.starts_with(root),
+        "approval file must reside outside the untrusted project root"
+    );
+    Ok(canonical)
 }
 
 fn is_hex_sha256(value: &str) -> bool {

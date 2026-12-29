@@ -44,6 +44,8 @@ const FORBIDDEN_ESCALATION_PROGRAMS: &[&str] = &[
     "sudo", "su", "doas", "pkexec", "runas", "chroot", "nsenter", "unshare",
 ];
 
+const FORBIDDEN_WRAPPER_PROGRAMS: &[&str] = &["env", "xargs", "nohup", "nice", "timeout", "stdbuf"];
+
 const FORBIDDEN_INSTALLER_PROGRAMS: &[&str] = &[
     "curl", "wget", "rustup", "apt", "apt-get", "yum", "dnf", "pacman", "apk", "brew", "pip",
     "pip3", "npm", "npx", "pnpm", "yarn", "winget", "choco",
@@ -657,7 +659,42 @@ fn verify_live_plan_binding(
         observed_order == binding.execution_order,
         "computed verification execution_order drifted from host-authorized plan"
     );
+    if grant.allowed_tools.iter().any(|t| t == "exec_step") {
+        ensure!(
+            binding.profile == project.config.project.default_profile,
+            "exec_step requires plan_binding.profile to match project.default_profile"
+        );
+        verify_allowed_steps_closure(project, &observed_order, &binding.allowed_steps)?;
+    }
     validate_selected_steps_safety(project, &observed_order, selected_step)?;
+    Ok(())
+}
+
+fn verify_allowed_steps_closure(
+    project: &Project,
+    execution_order: &[String],
+    allowed_steps: &[String],
+) -> Result<()> {
+    let mut visited = BTreeSet::new();
+    let mut stack: Vec<&str> = allowed_steps.iter().map(String::as_str).collect();
+    while let Some(step_id) = stack.pop() {
+        if !visited.insert(step_id) {
+            continue;
+        }
+        ensure!(
+            execution_order.iter().any(|id| id == step_id),
+            "allowed step or transitive dependency {:?} is missing from authorized execution_order",
+            step_id
+        );
+        let step = project
+            .config
+            .step(step_id)
+            .context("allowed step or transitive dependency missing from workflow config")?;
+        check_step_safety(step)?;
+        for dep in &step.depends_on {
+            stack.push(dep.as_str());
+        }
+    }
     Ok(())
 }
 
@@ -695,6 +732,13 @@ pub(super) fn check_step_safety(step: &StepConfig) -> Result<()> {
             step.program
         );
     }
+    if FORBIDDEN_WRAPPER_PROGRAMS.contains(&program.as_str()) {
+        bail!(
+            "step {:?} program {:?} is forbidden (command wrapper prohibited in MCP execution)",
+            step.id,
+            step.program
+        );
+    }
     if FORBIDDEN_INSTALLER_PROGRAMS.contains(&program.as_str()) {
         bail!(
             "step {:?} program {:?} is forbidden (implicit network/package installer prohibited in MCP execution)",
@@ -717,15 +761,15 @@ fn check_cargo_subcommand_safety(step: &StepConfig, program: &str) -> Result<()>
     if program != "cargo" {
         return Ok(());
     }
-    if let Some(sub) = step.args.iter().find(|arg| !arg.starts_with('-')) {
+    for arg in step.args.iter().take_while(|arg| arg.as_str() != "--") {
         if matches!(
-            sub.to_ascii_lowercase().as_str(),
+            arg.to_ascii_lowercase().as_str(),
             "install" | "login" | "publish" | "yank"
         ) {
             bail!(
                 "step {:?} cargo subcommand {:?} is forbidden in MCP execution",
                 step.id,
-                sub
+                arg
             );
         }
     }
@@ -949,6 +993,10 @@ fn authorize_and_prepare(
         "execution grant invocation budget exhausted"
     );
     let mut project = Project::discover(Some(auth.canonical_root.clone()), ctx.config.clone())?;
+    ensure!(
+        project.input().configuration_digest == auth.grant.config_snapshot.configuration_digest,
+        "discovered project configuration_digest drifted before execution; re-authorize"
+    );
     project.replay_state_dir = ctx.replay_state_dir.clone();
     project.plugins = ctx.plugins.clone();
     project.step_cache_dir = ctx.step_cache_dir.clone();
@@ -1371,13 +1419,23 @@ mod tests {
         assert!(check_step_safety(&builtin).is_ok());
         assert!(check_step_safety(&sample_step("git", &["diff", "--check"])).is_ok());
         assert!(check_step_safety(&sample_step("cargo", &["test", "--locked"])).is_ok());
+        assert!(check_step_safety(&sample_step("cargo", &["test", "--", "install"])).is_ok());
         for bad in [
             sample_step("sudo", &["true"]),
             sample_step("pkexec", &["true"]),
+            sample_step("env", &["sudo", "id"]),
+            sample_step("xargs", &["sh", "-c", "id"]),
             sample_step("curl", &["https://example.invalid"]),
             sample_step("pip", &["install", "pkg"]),
             sample_step("npm", &["install"]),
             sample_step("cargo", &["install", "ripgrep"]),
+            sample_step("cargo", &["+stable", "install", "evil-crate"]),
+            sample_step(
+                "cargo",
+                &["--config", "net.offline=false", "install", "evil"],
+            ),
+            sample_step("cargo", &["-C", "/tmp", "publish"]),
+            sample_step("cargo", &["-Z", "unstable-options", "install", "evil"]),
             sample_step("cargo", &["--locked", "publish"]),
             sample_step("sh", &["-c", "echo hi"]),
             sample_step("bash", &["-ec", "echo hi"]),
