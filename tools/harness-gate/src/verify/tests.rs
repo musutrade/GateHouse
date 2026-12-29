@@ -941,6 +941,44 @@ fn waiver_validation_and_application_enforce_all_kernel_decisions() {
         .as_deref()
         .unwrap_or_default()
         .contains("waived by waiver-1"));
+
+    // Built-in gates may never be waived (both plan validation and runtime apply fail closed).
+    for builtin_id in ["builtin.secret-scan", "builtin.architecture-audit"] {
+        project.config.policy.waivers =
+            vec![make_waiver(builtin_id, None, "alice", "bob", future, false)];
+        let plan = super::plan::VerificationPlan::build(&project, &scoped, "full", None)
+            .expect("plan should build");
+        let err = super::waiver::validate_plan_waivers(&project, &plan, &scoped)
+            .expect_err("built-in gate waiver must fail closed");
+        assert!(
+            err.to_string().contains("may not be waived"),
+            "unexpected error for {builtin_id}: {err}"
+        );
+        let mut builtin_fail = failed_result();
+        super::waiver::apply(&project, builtin_id, &scoped, &mut builtin_fail);
+        assert!(!builtin_fail.waived);
+        assert!(!builtin_fail.passed);
+    }
+
+    // Multiple waivers targeting the same step fail closed (ambiguous multi-waiver policy).
+    let mut second_waiver = make_waiver(&step_id, None, "alice", "bob", future, false);
+    second_waiver.id = "waiver-2".into();
+    project.config.policy.waivers = vec![
+        make_waiver(&step_id, None, "alice", "bob", future, false),
+        second_waiver,
+    ];
+    let plan = super::plan::VerificationPlan::build(&project, &scoped, "full", None)
+        .expect("plan should build");
+    let err = super::waiver::validate_plan_waivers(&project, &plan, &scoped)
+        .expect_err("multiple waivers for one step must fail closed");
+    assert!(
+        err.to_string().contains("at most one waiver per step"),
+        "unexpected multi-waiver error: {err}"
+    );
+    let mut multi_fail = failed_result();
+    super::waiver::apply(&project, &step_id, &scoped, &mut multi_fail);
+    assert!(!multi_fail.waived);
+    assert!(!multi_fail.passed);
 }
 
 #[test]

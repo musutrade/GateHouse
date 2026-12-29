@@ -309,9 +309,12 @@
         "quality-core/replay.rs",
         "quality-core/schema.rs",
         "quality-core/verified-kernels/src/comparison.rs",
+        "quality-core/verified-kernels/src/evidence.rs",
         "quality-core/verified-kernels/src/lib.rs",
+        "quality-core/verified-kernels/src/plan.rs",
         "quality-core/verified-kernels/src/policy.rs",
         "quality-core/verified-kernels/src/ratchet.rs",
+        "quality-core/verified-kernels/src/scheduler.rs",
         "quality-core/verified-kernels/src/verdict.rs"
       ]
     },
@@ -599,7 +602,7 @@
     {
       "path": "quality-core/verified-kernels/src/lib.rs",
       "reason": "Module declarations only; no executable LLVM mapping. All kernel implementation files remain production-owned and measured.",
-      "sha256": "003d53b077239b0945ca240924e671aced4eb462b03750db5ff28df64bf4247e"
+      "sha256": "c6bf5fee333fff25ab5ff5b5cb21827e375da2fa359d7c959f661c8a90594584"
     }
   ],
   "source_roots": [

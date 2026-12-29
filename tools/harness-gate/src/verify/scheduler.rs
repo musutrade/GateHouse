@@ -7,6 +7,11 @@ use crate::project::Project;
 use crate::scope::ScopeResult;
 use crate::secrets::{self, SecretMode};
 use crate::service::ServiceManager;
+use gatehouse_verified_kernels::scheduler::{
+    can_dispatch_node, evaluate_dispatch, should_block_descendant,
+    transition_descendant_on_ancestor, transition_on_cancel, transition_on_completion,
+    transition_on_dispatch, CompletionInput, DispatchVerdict, SchedulerNodeState,
+};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex};
@@ -62,6 +67,76 @@ enum WorkerResult {
     Failed(SchedulerError),
 }
 
+fn clone_node_state(state: &SchedulerNodeState) -> SchedulerNodeState {
+    match state {
+        SchedulerNodeState::Pending => SchedulerNodeState::Pending,
+        SchedulerNodeState::Running => SchedulerNodeState::Running,
+        SchedulerNodeState::Passed => SchedulerNodeState::Passed,
+        SchedulerNodeState::Failed => SchedulerNodeState::Failed,
+        SchedulerNodeState::Cancelled => SchedulerNodeState::Cancelled,
+        SchedulerNodeState::Skipped => SchedulerNodeState::Skipped,
+    }
+}
+
+fn node_status_from_state(state: &SchedulerNodeState) -> Option<NodeStatus> {
+    match state {
+        SchedulerNodeState::Passed => Some(NodeStatus::Passed),
+        SchedulerNodeState::Failed => Some(NodeStatus::Failed),
+        SchedulerNodeState::Cancelled => Some(NodeStatus::Cancelled),
+        SchedulerNodeState::Skipped => Some(NodeStatus::Skipped),
+        SchedulerNodeState::Pending | SchedulerNodeState::Running => None,
+    }
+}
+
+fn state_from_node_status(status: NodeStatus) -> SchedulerNodeState {
+    match status {
+        NodeStatus::Passed => SchedulerNodeState::Passed,
+        NodeStatus::Failed => SchedulerNodeState::Failed,
+        NodeStatus::Cancelled => SchedulerNodeState::Cancelled,
+        NodeStatus::Skipped => SchedulerNodeState::Skipped,
+    }
+}
+
+fn completion_input_from_task(task_result: &TaskResult) -> CompletionInput {
+    if task_result.cancelled {
+        CompletionInput::Cancelled
+    } else if task_result.passed && !task_result.waived {
+        CompletionInput::Passed
+    } else {
+        CompletionInput::Failed
+    }
+}
+
+fn try_kernel_dispatch(
+    node_states: &mut HashMap<String, SchedulerNodeState>,
+    node_id: &str,
+    unmet_deps: u64,
+    cancelled: bool,
+    running_count: usize,
+    limit: usize,
+) -> bool {
+    let current = node_states
+        .get(node_id)
+        .map(clone_node_state)
+        .unwrap_or(SchedulerNodeState::Skipped);
+    let verdict = evaluate_dispatch(
+        clone_node_state(&current),
+        unmet_deps,
+        cancelled,
+        running_count as u64,
+        limit as u64,
+    );
+    let next = transition_on_dispatch(
+        current,
+        unmet_deps,
+        cancelled,
+        running_count as u64,
+        limit as u64,
+    );
+    node_states.insert(node_id.to_string(), next);
+    matches!(verdict, DispatchVerdict::AllowDispatch)
+}
+
 pub(super) fn run_plan<'a>(
     project: &'a Project,
     plan: &'a VerificationPlan<'a>,
@@ -73,6 +148,10 @@ pub(super) fn run_plan<'a>(
     let limit = max_parallel.max(1);
     let nodes = &plan.nodes;
     let mut statuses = HashMap::<String, NodeStatus>::new();
+    let mut node_states = nodes
+        .iter()
+        .map(|node| (node.id.clone(), SchedulerNodeState::Pending))
+        .collect::<HashMap<_, _>>();
     let mut pending = nodes
         .iter()
         .map(|node| node.id.clone())
@@ -118,6 +197,7 @@ pub(super) fn run_plan<'a>(
                 mark_pending(
                     nodes,
                     &mut pending,
+                    &mut node_states,
                     &mut statuses,
                     &mut results,
                     NodeStatus::Cancelled,
@@ -127,8 +207,20 @@ pub(super) fn run_plan<'a>(
             if !cancellation_observed {
                 let ready = readiness.take_ready(running.len(), limit, &pending);
                 for node_id in ready {
-                    if crate::process::cancelled() {
-                        break;
+                    let cancelled_now = crate::process::cancelled();
+                    let unmet_deps = readiness.unmet_count(&node_id);
+                    if !try_kernel_dispatch(
+                        &mut node_states,
+                        &node_id,
+                        unmet_deps,
+                        cancelled_now,
+                        running.len(),
+                        limit,
+                    ) {
+                        if cancelled_now {
+                            break;
+                        }
+                        continue;
                     }
                     let node = &nodes[node_positions[&node_id]];
                     pending.remove(&node.id);
@@ -173,21 +265,32 @@ pub(super) fn run_plan<'a>(
                     task_result
                 }
             };
-            crate::verify::waiver::apply(project, &node_id, selected_scope, &mut task_result);
-            let status = if task_result.cancelled {
-                NodeStatus::Cancelled
-            } else if task_result.passed {
-                NodeStatus::Passed
-            } else {
-                NodeStatus::Failed
-            };
+            crate::verify::waiver::apply_for_node(project, node, selected_scope, &mut task_result);
+            let current_state = node_states
+                .get(&node_id)
+                .map(clone_node_state)
+                .unwrap_or(SchedulerNodeState::Running);
+            let next_state = transition_on_completion(
+                current_state,
+                completion_input_from_task(&task_result),
+                task_result.waived,
+            );
+            let status = node_status_from_state(&next_state).unwrap_or(NodeStatus::Failed);
+            node_states.insert(node_id.clone(), clone_node_state(&next_state));
             if !task_result.passed {
                 warmup_cancelled.store(true, std::sync::atomic::Ordering::Release);
             }
             statuses.insert(node_id.clone(), status);
             let blocked = readiness.complete(&node_id, status, &pending);
             for blocked_id in blocked {
-                if pending.remove(&blocked_id) {
+                let desc_state = node_states
+                    .get(&blocked_id)
+                    .map(clone_node_state)
+                    .unwrap_or(SchedulerNodeState::Skipped);
+                let next_desc =
+                    transition_descendant_on_ancestor(clone_node_state(&next_state), desc_state);
+                if matches!(next_desc, SchedulerNodeState::Skipped) && pending.remove(&blocked_id) {
+                    node_states.insert(blocked_id.clone(), next_desc);
                     let blocked_node = &nodes[node_positions[&blocked_id]];
                     statuses.insert(blocked_id, NodeStatus::Skipped);
                     results.push(skipped(blocked_node, "blocked by a failed prerequisite"));
@@ -205,6 +308,7 @@ pub(super) fn run_plan<'a>(
                 mark_pending(
                     nodes,
                     &mut pending,
+                    &mut node_states,
                     &mut statuses,
                     &mut results,
                     NodeStatus::Cancelled,
@@ -298,6 +402,10 @@ impl ReadinessIndex {
         }
     }
 
+    fn unmet_count(&self, node_id: &str) -> u64 {
+        self.remaining.get(node_id).copied().unwrap_or(0) as u64
+    }
+
     fn take_ready(
         &mut self,
         running: usize,
@@ -308,7 +416,20 @@ impl ReadinessIndex {
         let ids = self
             .ready
             .iter()
-            .filter(|(_, id)| pending.contains(id))
+            .filter(|(_, id)| {
+                let state = if pending.contains(id) {
+                    SchedulerNodeState::Pending
+                } else {
+                    SchedulerNodeState::Skipped
+                };
+                can_dispatch_node(
+                    state,
+                    self.unmet_count(id),
+                    false,
+                    running as u64,
+                    limit as u64,
+                )
+            })
             .take(count)
             .map(|(_, id)| id.clone())
             .collect::<Vec<_>>();
@@ -329,7 +450,8 @@ impl ReadinessIndex {
         let Some(children) = self.dependents.get(node_id).cloned() else {
             return Vec::new();
         };
-        if status == NodeStatus::Passed {
+        let ancestor_state = state_from_node_status(status);
+        if matches!(ancestor_state, SchedulerNodeState::Passed) {
             for child in &children {
                 if let Some(remaining) = self.remaining.get_mut(child) {
                     *remaining = remaining.saturating_sub(1);
@@ -344,7 +466,12 @@ impl ReadinessIndex {
         let mut blocked = Vec::new();
         let mut queue = children;
         while let Some(id) = queue.pop() {
-            if pending.contains(&id) {
+            let desc_state = if pending.contains(&id) {
+                SchedulerNodeState::Pending
+            } else {
+                SchedulerNodeState::Skipped
+            };
+            if should_block_descendant(clone_node_state(&ancestor_state), desc_state) {
                 blocked.push(id.clone());
                 if let Some(grandchildren) = self.dependents.get(&id) {
                     queue.extend(grandchildren.iter().cloned());
@@ -619,18 +746,31 @@ fn skipped<'a>(node: &PlanNode<'a>, reason: &str) -> ScheduledResult {
 fn mark_pending<'a>(
     nodes: &[PlanNode<'a>],
     pending: &mut HashSet<String>,
+    node_states: &mut HashMap<String, SchedulerNodeState>,
     statuses: &mut HashMap<String, NodeStatus>,
     results: &mut Vec<ScheduledResult>,
     status: NodeStatus,
     reason: &str,
 ) {
     for node in nodes {
-        if pending.remove(&node.id) {
-            statuses.insert(node.id.clone(), status);
+        let current = node_states
+            .get(&node.id)
+            .map(clone_node_state)
+            .unwrap_or(SchedulerNodeState::Skipped);
+        let was_pending = matches!(current, SchedulerNodeState::Pending);
+        let next = if status == NodeStatus::Cancelled {
+            transition_on_cancel(current)
+        } else {
+            state_from_node_status(status)
+        };
+        if was_pending && pending.remove(&node.id) {
+            let final_status = node_status_from_state(&next).unwrap_or(status);
+            node_states.insert(node.id.clone(), next);
+            statuses.insert(node.id.clone(), final_status);
             let mut result = skipped(node, reason);
-            result.node_result.status = status;
-            result.task_result.cancelled = status == NodeStatus::Cancelled;
-            result.node_result.cancelled = status == NodeStatus::Cancelled;
+            result.node_result.status = final_status;
+            result.task_result.cancelled = final_status == NodeStatus::Cancelled;
+            result.node_result.cancelled = final_status == NodeStatus::Cancelled;
             results.push(result);
         }
     }
@@ -696,11 +836,16 @@ mod tests {
     fn cancellation_marks_queued_nodes_without_satisfying_dependencies() {
         let nodes = vec![node("a", &[]), node("b", &["a"]), node("c", &[])];
         let mut pending = nodes.iter().map(|node| node.id.clone()).collect();
+        let mut node_states = nodes
+            .iter()
+            .map(|node| (node.id.clone(), SchedulerNodeState::Pending))
+            .collect();
         let mut statuses = HashMap::new();
         let mut results = Vec::new();
         mark_pending(
             &nodes,
             &mut pending,
+            &mut node_states,
             &mut statuses,
             &mut results,
             NodeStatus::Cancelled,

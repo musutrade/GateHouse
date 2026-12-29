@@ -1,99 +1,194 @@
-use super::plan::VerificationPlan;
+use super::plan::{PlanNode, PlanNodeKind, VerificationPlan};
 use crate::config::WaiverConfig;
 use crate::process::{TaskResult, WaiverEvidence};
 use crate::project::Project;
 use crate::scope::ScopeResult;
 use anyhow::{bail, Result};
 use chrono::Utc;
+use gatehouse_verified_kernels::scheduler::{
+    evaluate_node_waiver_policy, waiver_policy_allows_apply, NodeWaiverPolicy,
+};
 use gatehouse_verified_kernels::verdict::{
     can_apply_waiver, evaluate_required_step, evaluate_waiver, StepOutcome, WaiverDecision,
 };
+
+fn is_builtin_id(step_id: &str) -> bool {
+    matches!(
+        step_id,
+        "builtin.secret-scan" | "builtin.architecture-audit"
+    )
+}
+
+fn evaluate_single_waiver(
+    waiver: &WaiverConfig,
+    scope: &ScopeResult,
+    now: chrono::DateTime<Utc>,
+) -> Result<WaiverDecision> {
+    let expiry = chrono::DateTime::parse_from_rfc3339(&waiver.expires_at)?.with_timezone(&Utc);
+    Ok(evaluate_waiver(
+        waiver.revoked,
+        scope_matches(waiver, scope),
+        waiver.owner == waiver.approved_by,
+        now.timestamp(),
+        now.timestamp_subsec_nanos(),
+        expiry.timestamp(),
+        expiry.timestamp_subsec_nanos(),
+    ))
+}
+
+fn fail_for_waiver_decision(
+    step_id: &str,
+    waiver: &WaiverConfig,
+    decision: WaiverDecision,
+) -> Result<()> {
+    match decision {
+        WaiverDecision::Valid => Ok(()),
+        WaiverDecision::Revoked => {
+            bail!("waiver {:?} for step {:?} is revoked", waiver.id, step_id)
+        }
+        WaiverDecision::ScopeMismatch => bail!(
+            "waiver {:?} for step {:?} is outside the selected scope",
+            waiver.id,
+            step_id
+        ),
+        WaiverDecision::SelfApproved => bail!(
+            "waiver {:?} for step {:?} may not be self-approved",
+            waiver.id,
+            step_id
+        ),
+        WaiverDecision::Expired => {
+            bail!("waiver {:?} for step {:?} has expired", waiver.id, step_id)
+        }
+    }
+}
 
 pub(super) fn validate_plan_waivers(
     project: &Project,
     plan: &VerificationPlan<'_>,
     scope: &ScopeResult,
 ) -> Result<()> {
+    let now = Utc::now();
     for node in &plan.nodes {
-        let Some(step) = node.step else { continue };
-        let Some(waiver) = project
+        let is_builtin = !matches!(node.kind, PlanNodeKind::External) || is_builtin_id(&node.id);
+        let matching = project
             .config
             .policy
             .waivers
             .iter()
-            .find(|waiver| waiver.step == step.id)
-        else {
-            continue;
-        };
-        let expiry = chrono::DateTime::parse_from_rfc3339(&waiver.expires_at)?.with_timezone(&Utc);
-        let now = Utc::now();
-        match evaluate_waiver(
-            waiver.revoked,
-            scope_matches(waiver, scope),
-            waiver.owner == waiver.approved_by,
-            now.timestamp(),
-            now.timestamp_subsec_nanos(),
-            expiry.timestamp(),
-            expiry.timestamp_subsec_nanos(),
-        ) {
-            WaiverDecision::Valid => {}
-            WaiverDecision::Revoked => {
-                bail!("waiver {:?} for step {:?} is revoked", waiver.id, step.id);
+            .filter(|waiver| waiver.step == node.id)
+            .collect::<Vec<_>>();
+        let total = matching.len() as u64;
+        let mut valid_count = 0_u64;
+        let mut first_decision = None;
+        if !is_builtin && total == 1 {
+            let decision = evaluate_single_waiver(matching[0], scope, now)?;
+            if matches!(decision, WaiverDecision::Valid) {
+                valid_count = 1;
             }
-            WaiverDecision::ScopeMismatch => {
+            first_decision = Some(decision);
+        }
+        match evaluate_node_waiver_policy(is_builtin, total, valid_count) {
+            NodeWaiverPolicy::NoWaiver | NodeWaiverPolicy::ApplyUniqueWaiver => {}
+            NodeWaiverPolicy::BuiltinWaiverForbidden => {
                 bail!(
-                    "waiver {:?} for step {:?} is outside the selected scope",
-                    waiver.id,
-                    step.id
+                    "built-in gate {:?} may not be waived (waiver {:?})",
+                    node.id,
+                    matching[0].id
                 );
             }
-            WaiverDecision::SelfApproved => {
+            NodeWaiverPolicy::AmbiguousMultipleWaivers => {
                 bail!(
-                    "waiver {:?} for step {:?} may not be self-approved",
-                    waiver.id,
-                    step.id
+                    "step {:?} has {} policy waivers; at most one waiver per step is allowed",
+                    node.id,
+                    total
                 );
             }
-            WaiverDecision::Expired => {
-                bail!("waiver {:?} for step {:?} has expired", waiver.id, step.id);
+            NodeWaiverPolicy::InvalidWaiver => {
+                if let Some(decision) = first_decision {
+                    fail_for_waiver_decision(&node.id, matching[0], decision)?;
+                }
+                bail!(
+                    "waiver {:?} for step {:?} is invalid",
+                    matching[0].id,
+                    node.id
+                );
             }
         }
     }
     Ok(())
 }
 
+pub(super) fn apply_for_node(
+    project: &Project,
+    node: &PlanNode<'_>,
+    scope: &ScopeResult,
+    result: &mut TaskResult,
+) {
+    let is_builtin = !matches!(node.kind, PlanNodeKind::External) || is_builtin_id(&node.id);
+    apply_with_boundary(project, &node.id, is_builtin, scope, result);
+}
+
+#[cfg(test)]
 pub(super) fn apply(
     project: &Project,
     step_id: &str,
     scope: &ScopeResult,
     result: &mut TaskResult,
 ) {
-    if result.passed || result.cancelled {
-        return;
-    }
-    let Some(waiver) =
-        project.config.policy.waivers.iter().find(|waiver| {
-            waiver.step == step_id && !waiver.revoked && scope_matches(waiver, scope)
-        })
-    else {
-        return;
-    };
-    let Ok(expiry) = chrono::DateTime::parse_from_rfc3339(&waiver.expires_at) else {
-        return;
-    };
-    let expiry_utc = expiry.with_timezone(&Utc);
+    apply_with_boundary(project, step_id, is_builtin_id(step_id), scope, result);
+}
+
+fn apply_with_boundary(
+    project: &Project,
+    step_id: &str,
+    is_builtin: bool,
+    scope: &ScopeResult,
+    result: &mut TaskResult,
+) {
+    let matching = project
+        .config
+        .policy
+        .waivers
+        .iter()
+        .filter(|waiver| waiver.step == step_id)
+        .collect::<Vec<_>>();
+    let total = matching.len() as u64;
     let now = Utc::now();
-    let waiver_valid = can_apply_waiver(
+    let mut valid_count = 0_u64;
+    let mut candidate: Option<&WaiverConfig> = None;
+    for waiver in &matching {
+        let Ok(expiry) = chrono::DateTime::parse_from_rfc3339(&waiver.expires_at) else {
+            continue;
+        };
+        let expiry_utc = expiry.with_timezone(&Utc);
+        if can_apply_waiver(
+            result.passed,
+            result.cancelled,
+            waiver.revoked,
+            scope_matches(waiver, scope),
+            waiver.owner == waiver.approved_by,
+            now.timestamp(),
+            now.timestamp_subsec_nanos(),
+            expiry_utc.timestamp(),
+            expiry_utc.timestamp_subsec_nanos(),
+        ) {
+            valid_count += 1;
+            candidate = Some(*waiver);
+        }
+    }
+    let waiver_valid = waiver_policy_allows_apply(
+        is_builtin,
         result.passed,
         result.cancelled,
-        waiver.revoked,
-        scope_matches(waiver, scope),
-        waiver.owner == waiver.approved_by,
-        now.timestamp(),
-        now.timestamp_subsec_nanos(),
-        expiry_utc.timestamp(),
-        expiry_utc.timestamp_subsec_nanos(),
+        total,
+        valid_count,
     );
+    if !waiver_valid {
+        return;
+    }
+    let Some(waiver) = candidate else {
+        return;
+    };
     if !matches!(
         evaluate_required_step(
             false,
