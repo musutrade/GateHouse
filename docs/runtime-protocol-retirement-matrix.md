@@ -9,7 +9,7 @@ Machine-readable contract: [runtime-protocol-inventory.json](runtime-protocol-in
 
 ## 1. Executive Summary & Architectural Clarification
 
-GateHouse Core `0.15.2` and `gatehouse-runtime-protocol` `0.6.1` currently contain **six** distinct runtime-boundary generations (one retired legacy CLI path plus five versioned protocol surfaces). A critical finding of this audit is that the protocol version numbers do **not** form a linear replacement chain — each generation carries a distinct authority level:
+GateHouse Core `0.16.0` and `gatehouse-runtime-protocol` `0.6.2` currently contain **six** distinct runtime-boundary generations (one retired legacy CLI path plus five versioned protocol surfaces). A critical finding of this audit is that the protocol version numbers do **not** form a linear replacement chain — each generation carries a distinct authority level:
 
 1. **Legacy Docker/Podman CLI (`LeaseRecord` schema v2)** — **RETIRED** for container operations since Core `0.14.1` (`RetiredRuntimeOperations` fails closed; existing container markers are retained read-only without migration). `ResourceLease` schema v2 remains active **only** for report-directory leases.
 2. **`gate-runtime/v1`** — **Maintenance / Frozen (Tier 1 earliest retirement candidate)**. Read-only Unix probe (`adapter runtime-probe`). Zero active GateProbes plugins consume v1.

@@ -65,6 +65,18 @@ PODMAN_FIXTURES = {
         'source': 'remote-archive',
         'lock_sha256': 'f9edd033df649bec5c5beb989290d8da37bf7960bd3f4a11529a061307df3c0c',
     },
+    # Protocol 0.6.2 carries cross-generation contract matrix tests in src/contract.rs
+    # without wire changes; reuses the exact reviewed podman06 source with a prepared 0.6.2 lockfile.
+    '0.6.2': {
+        'commit': 'd69c59762bce6320f3d6e98ae1843af58d09e3b5',
+        'archive_sha256': '065fa6a2ff1fc452e4464bc7bff65149289e3c99ec7764d18fe4431df14f0e16',
+        'archive_size': 1045332,
+        'prefix': 'musutrade-GateProbes-d69c597/plugins/podman-lifecycle/native/',
+        'source_protocol': '0.6.0',
+        'protocol': '0.6.2',
+        'source': 'remote-archive',
+        'lock_sha256': '99119306b683ea396dab3807464f8656416e41bf14ec2f75f0efa84a4d6ae569',
+    },
 }
 PODMAN_FEATURE = 'harness-gate/podman-capture-joint-tests'
 LIMIT = 64 * 1024 * 1024
@@ -117,9 +129,12 @@ PODMAN_06_LOCK = Path(__file__).with_name('fixtures') / 'podman06' / 'Cargo.lock
 PODMAN_06_LOCK_SHA256 = 'e6e5ce69fc63e7a7767a02d204a6a959c8969167e94873153aa05261eb37356c'
 PODMAN_061_LOCK = Path(__file__).with_name('fixtures') / 'podman061' / 'Cargo.lock'
 PODMAN_061_LOCK_SHA256 = 'f9edd033df649bec5c5beb989290d8da37bf7960bd3f4a11529a061307df3c0c'
+PODMAN_062_LOCK = Path(__file__).with_name('fixtures') / 'podman062' / 'Cargo.lock'
+PODMAN_062_LOCK_SHA256 = '99119306b683ea396dab3807464f8656416e41bf14ec2f75f0efa84a4d6ae569'
 PODMAN_LOCAL_LOCKS = {
     '0.6.0': (PODMAN_06_LOCK, PODMAN_06_LOCK_SHA256),
     '0.6.1': (PODMAN_061_LOCK, PODMAN_061_LOCK_SHA256),
+    '0.6.2': (PODMAN_062_LOCK, PODMAN_062_LOCK_SHA256),
 }
 
 
