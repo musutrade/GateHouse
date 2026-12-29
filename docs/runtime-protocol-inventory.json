@@ -1,0 +1,387 @@
+{
+  "schema": "gatehouse-runtime-protocol-inventory/v1",
+  "issue": "musutrade/GateHouse#216",
+  "parent_issue": "musutrade/GateHouse#207",
+  "coordinated_issue": "musutrade/GateHouse#65",
+  "core_version": "0.15.2",
+  "runtime_protocol_crate_version": "0.6.1",
+  "engineering_policy_semantics": "unchanged",
+  "global_invariants": {
+    "silent_version_downgrade": "forbidden",
+    "readonly_capture_mutation_escalation": "forbidden",
+    "ambient_environment_authority_discovery": "forbidden",
+    "implicit_legacy_lease_migration": "forbidden",
+    "untrusted_value_error_echo": "forbidden"
+  },
+  "generations": [
+    {
+      "id": "legacy-cli-lease-v2",
+      "status": "retired-for-containers",
+      "authority": "none-retired",
+      "protocol": null,
+      "host_schemas": [],
+      "installation_schemas": [],
+      "config_schemas": [],
+      "storage_schemas": [
+        "lease-record/v2 (schema_version = 2)"
+      ],
+      "platforms": [
+        "unix",
+        "windows"
+      ],
+      "cli_entrypoints": [
+        "harness-gate cleanup",
+        "harness-gate verify (service startup fails closed without lifecycle_host)",
+        "harness-gate doctor (service availability fails closed without readiness_host/lifecycle_host)"
+      ],
+      "core_modules": [
+        "tools/harness-gate/src/service/lease.rs",
+        "tools/harness-gate/src/service/lease/container.rs",
+        "tools/harness-gate/src/service/lease/retired.rs",
+        "tools/harness-gate/src/service/lifecycle_public/linux.rs"
+      ],
+      "protocol_crate_modules": [],
+      "gateprobes_consumers": [],
+      "recovery_boundary": "Container leases are retained read-only without CLI execution or migration; ManagedLifecycle::start rejects startup while a legacy marker exists; ResourceLease schema_version=2 remains active only for report-directory leases.",
+      "rollback_boundary": "Quiesce older Core processes and resolve retained legacy container leases with a previously approved Core (< 0.14.1) or explicit operator procedure before configuring lifecycle_host.",
+      "retirement_tier": "tier-0-retired"
+    },
+    {
+      "id": "runtime-v1",
+      "status": "maintenance-frozen",
+      "authority": "read-only-probe",
+      "protocol": "gate-runtime/v1",
+      "host_schemas": [
+        "gate-runtime-host/v1"
+      ],
+      "installation_schemas": [],
+      "config_schemas": [],
+      "storage_schemas": [
+        "intent.json (staged internal Unix flock store, never wired to CLI or ServiceManager)"
+      ],
+      "platforms": [
+        "unix"
+      ],
+      "cli_entrypoints": [
+        "harness-gate adapter runtime-probe"
+      ],
+      "core_modules": [
+        "tools/harness-gate/src/app/mod.rs",
+        "tools/harness-gate/src/process/runtime_host.rs"
+      ],
+      "protocol_crate_modules": [
+        "gatehouse_runtime_protocol::{lib,wire,intent,store}"
+      ],
+      "gateprobes_consumers": [],
+      "allowed_public_operations": [
+        "capabilities",
+        "inspect"
+      ],
+      "forbidden_public_operations": [
+        "remove"
+      ],
+      "forbidden_public_capabilities": [
+        "remove"
+      ],
+      "recovery_boundary": "No production Core CLI or ServiceManager writes v1 intent.json files; internal staged recover_unknown is read-only Inspect and completes only on exact-ID Absent.",
+      "rollback_boundary": "Retain through 0.6.x/0.15.x semver line; removal requires a major/minor deprecation notice and confirmation that no external automation invokes adapter runtime-probe.",
+      "retirement_tier": "tier-1-earliest-candidate"
+    },
+    {
+      "id": "runtime-v2",
+      "status": "maintenance-frozen",
+      "authority": "read-only-probe",
+      "protocol": "gate-runtime/v2",
+      "host_schemas": [
+        "gate-runtime-host/v2",
+        "gate-runtime-host/installed-v1"
+      ],
+      "installation_schemas": [
+        "gate-runtime-installation/v1"
+      ],
+      "config_schemas": [
+        "gate-runtime-engine-config/v2"
+      ],
+      "storage_schemas": [],
+      "platforms": [
+        "linux"
+      ],
+      "cli_entrypoints": [
+        "harness-gate adapter runtime-probe-v2",
+        "harness-gate adapter runtime-probe-installed"
+      ],
+      "core_modules": [
+        "tools/harness-gate/src/app/mod.rs",
+        "tools/harness-gate/src/process/runtime_config.rs",
+        "tools/harness-gate/src/process/runtime_host_v2.rs",
+        "tools/harness-gate/src/process/runtime_host_files.rs"
+      ],
+      "protocol_crate_modules": [
+        "gatehouse_runtime_protocol::v2"
+      ],
+      "gateprobes_consumers": [
+        {
+          "plugin": "runtime-importer",
+          "version": "0.7.0",
+          "role": "offline-import-profile",
+          "profile": "docker-runtime-v* (historical docker-runtime-v0.1.1)"
+        }
+      ],
+      "allowed_public_operations": [
+        "capabilities",
+        "inspect"
+      ],
+      "forbidden_public_operations": [
+        "remove"
+      ],
+      "forbidden_public_capabilities": [
+        "remove"
+      ],
+      "recovery_boundary": "Stateless read-only probe; no leases or journals created. Post-response gate refuses Absent and refuses Capability::Remove.",
+      "rollback_boundary": "Cannot retire until GateProbes runtime-importer drops the docker-runtime-v* profile in a coordinated release and Core deprecates runtime-probe-v2 and runtime-probe-installed.",
+      "retirement_tier": "tier-2-after-importer-deprecation"
+    },
+    {
+      "id": "runtime-v3",
+      "status": "active-readiness",
+      "authority": "read-only-readiness",
+      "protocol": "gate-runtime/v3",
+      "host_schemas": [
+        "gate-runtime-host/installed-v2"
+      ],
+      "installation_schemas": [
+        "gate-runtime-installation/v1"
+      ],
+      "config_schemas": [
+        "gate-runtime-engine-config/v3"
+      ],
+      "storage_schemas": [],
+      "platforms": [
+        "linux"
+      ],
+      "cli_entrypoints": [
+        "harness-gate doctor (via services.<id>.readiness_host for Docker)"
+      ],
+      "core_modules": [
+        "tools/harness-gate/src/service/mod.rs",
+        "tools/harness-gate/src/process/runtime_host_v3.rs",
+        "tools/harness-gate/src/process/runtime_host_files_v3.rs",
+        "tools/harness-gate/src/process/runtime_request_v3.rs"
+      ],
+      "protocol_crate_modules": [
+        "gatehouse_runtime_protocol::v3"
+      ],
+      "gateprobes_consumers": [
+        {
+          "plugin": "runtime-importer",
+          "version": "0.7.0",
+          "role": "offline-import-profile",
+          "profile": "docker-readiness-v0.2.0"
+        }
+      ],
+      "allowed_public_operations": [
+        "readiness"
+      ],
+      "forbidden_public_operations": [
+        "capabilities",
+        "inspect",
+        "remove"
+      ],
+      "forbidden_public_capabilities": [
+        "remove"
+      ],
+      "recovery_boundary": "Stateless per-invocation getrandom-minted read-only readiness check; rejects fixed expected files and rejects Podman services.",
+      "rollback_boundary": "Active dependency of Docker doctor availability (service::check_available refuses Docker lifecycle_host without readiness_host). Cannot retire until superseded by an explicit Docker availability contract and coordinated runtime-importer update.",
+      "retirement_tier": "tier-3-active-blocked-by-docker-readiness"
+    },
+    {
+      "id": "lifecycle-v1",
+      "status": "active-primary",
+      "authority": "container-lifecycle/mutate",
+      "protocol": "gate-runtime/lifecycle-v1",
+      "host_schemas": [
+        "gate-runtime/lifecycle-host-v1"
+      ],
+      "installation_schemas": [
+        "gate-runtime/lifecycle-installation-v1"
+      ],
+      "config_schemas": [
+        "gate-runtime/lifecycle-config-v1"
+      ],
+      "storage_schemas": [
+        "gatehouse-lifecycle-service-slot/v1",
+        "gatehouse-lifecycle-reservation/v1",
+        "gatehouse-lifecycle-lease/v1",
+        "gatehouse-lifecycle-operator/v1",
+        "gatehouse-lifecycle-operator-proof/v1"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "cli_entrypoints": [
+        "harness-gate verify (via services.<id>.lifecycle_host for Docker and Podman)",
+        "harness-gate doctor (via services.<id>.lifecycle_host for Podman)",
+        "harness-gate lifecycle-cleanup --service <ID> --fence <N> --lease-invocation <HEX32>"
+      ],
+      "core_modules": [
+        "tools/harness-gate/src/app/commands.rs",
+        "tools/harness-gate/src/process/runtime_lifecycle_host.rs",
+        "tools/harness-gate/src/service/mod.rs",
+        "tools/harness-gate/src/service/lifecycle.rs",
+        "tools/harness-gate/src/service/lifecycle/recovery.rs",
+        "tools/harness-gate/src/service/lifecycle_public.rs",
+        "tools/harness-gate/src/service/lifecycle_public/linux.rs",
+        "tools/harness-gate/src/service/lifecycle_public/unsupported.rs"
+      ],
+      "protocol_crate_modules": [
+        "gatehouse_runtime_protocol::lifecycle::{canonical,installation,journal,state,wire}"
+      ],
+      "accepted_product_profiles": [
+        {
+          "product": "docker-lifecycle",
+          "version": "0.1.0",
+          "engine": "docker"
+        },
+        {
+          "product": "podman-lifecycle",
+          "version": "0.3.0",
+          "engine": "podman",
+          "api_version": "5.7.0",
+          "rootless_required": true
+        }
+      ],
+      "gateprobes_consumers": [
+        {
+          "plugin": "docker-lifecycle",
+          "version": "0.1.0",
+          "role": "active-runtime-adapter",
+          "protocol_crate_pin": "=0.3.0",
+          "core_pin": "0.10.0"
+        },
+        {
+          "plugin": "podman-lifecycle",
+          "version": "0.3.0",
+          "role": "active-runtime-adapter",
+          "protocol_crate_pin": "=0.6.0",
+          "core_pin": "0.13.0"
+        },
+        {
+          "plugin": "runtime-importer",
+          "version": "0.7.0",
+          "role": "offline-installer",
+          "core_versions": [
+            "0.13.0",
+            "0.14.1"
+          ]
+        }
+      ],
+      "recovery_boundary": "Durable per-resource ServiceSlot + Reservation + Journal under .harness-gate/lifecycle-services/<sha256>/. UnresolvedNoId blocks reacquisition without name-based discovery; known-ID Retained/ReconcilingRemove states require explicit lifecycle-cleanup with exact fence and lease_invocation (restricted to Status/Stop/Remove).",
+      "rollback_boundary": "Primary production mutation protocol. Never silently downgrade or auto-migrate in-flight slots/journals; any future lifecycle evolution must ship alongside explicit quiescence and drain procedures.",
+      "retirement_tier": "active-do-not-retire"
+    },
+    {
+      "id": "lifecycle-v2",
+      "status": "active-readonly-capture",
+      "authority": "read-only-runtime-facts",
+      "protocol": "gate-runtime/lifecycle-v2",
+      "host_schemas": [
+        "gate-runtime/podman-host-v1"
+      ],
+      "installation_schemas": [
+        "gate-runtime/podman-installation-v1"
+      ],
+      "config_schemas": [
+        "gate-runtime/podman-context-v1"
+      ],
+      "wire_schemas": [
+        "gate-runtime/podman-capture-v1",
+        "gate-runtime/podman-capture-expected-v1",
+        "gate-runtime/podman-capture-response-v1",
+        "gate-runtime/podman-plan-evidence-v1"
+      ],
+      "storage_schemas": [],
+      "platforms": [
+        "linux"
+      ],
+      "cli_entrypoints": [
+        "harness-gate --project-root <ABS> podman-capture --trust-host"
+      ],
+      "core_modules": [
+        "tools/harness-gate/src/app/mod.rs",
+        "tools/harness-gate/src/process/podman_capture_host.rs"
+      ],
+      "protocol_crate_modules": [
+        "gatehouse_runtime_protocol::lifecycle_v2"
+      ],
+      "accepted_product_profiles": [
+        {
+          "product": "podman-lifecycle",
+          "version": "0.2.0",
+          "engine": "podman"
+        }
+      ],
+      "gateprobes_consumers": [
+        {
+          "plugin": "podman-lifecycle",
+          "version": "0.3.0",
+          "role": "capture-submode-compatibility",
+          "protocol_crate_pin": "=0.6.0"
+        },
+        {
+          "plugin": "runtime-importer",
+          "version": "0.7.0",
+          "role": "offline-import-profile",
+          "profile": "podman-lifecycle-v0.2.0"
+        }
+      ],
+      "allowed_public_operations": [
+        "capture"
+      ],
+      "forbidden_public_operations": [
+        "resolve-image",
+        "create",
+        "start",
+        "stop",
+        "remove",
+        "health-exec"
+      ],
+      "recovery_boundary": "Stateless read-only evidence capture; never writes leases or journals. VerifiedInstallation (lifecycle-v1) strictly rejects podman-lifecycle 0.2.0 and gate-runtime/lifecycle-v2, preventing escalation to mutation.",
+      "rollback_boundary": "Despite the module name lifecycle_v2, this is a read-only Podman capture profile (Podman 5.7 mutation uses lifecycle-v1). Retain while podman-capture CLI, podman-capture-joint-tests, and runtime-importer podman-lifecycle-v0.2.0 remain active.",
+      "retirement_tier": "tier-3-active-readonly-capture"
+    }
+  ],
+  "non_runtime_protocol_gateprobes_plugins": [
+    {
+      "plugin": "postgres-service",
+      "version": "0.1.1",
+      "protocol": "gate-service-check/v1",
+      "uses_runtime_protocol_crate": false,
+      "core_consumer": "tools/harness-gate/src/recipes/mod.rs"
+    },
+    {
+      "plugin": "operator-lifecycle",
+      "version": "0.1.1",
+      "protocol": "standalone-host-cli",
+      "uses_runtime_protocol_crate": false,
+      "core_consumer": "invokes released harness-gate binary by SHA-256 pin"
+    },
+    {
+      "plugin": "typescript-risk",
+      "protocol": "collector-protocol.schema.json",
+      "uses_runtime_protocol_crate": false,
+      "core_consumer": "tools/harness-gate/src/process/adapter.rs"
+    },
+    {
+      "plugin": "http-json-contract",
+      "protocol": "signed-adapter-protocol",
+      "uses_runtime_protocol_crate": false,
+      "core_consumer": "tools/harness-gate/src/process/adapter.rs"
+    },
+    {
+      "plugin": "rust-source-risk",
+      "protocol": "signed-adapter-protocol",
+      "uses_runtime_protocol_crate": false,
+      "core_consumer": "tools/harness-gate/src/process/adapter.rs"
+    }
+  ]
+}

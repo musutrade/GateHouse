@@ -3,7 +3,9 @@
 use super::adapter::{HostPolicy, VerifiedExecutable};
 use super::{raw_adapter, signal};
 use anyhow::{bail, Result};
-use gatehouse_runtime_protocol::{Operation, Request, Response, MAX_MESSAGE_BYTES};
+use gatehouse_runtime_protocol::{
+    Capability, Operation, Outcome, Request, Response, MAX_MESSAGE_BYTES,
+};
 use serde::Deserialize;
 use std::fs::OpenOptions;
 use std::io::Read;
@@ -92,7 +94,13 @@ fn run(host: &TrustedHost, request: &Request, cancelled: impl Fn() -> bool) -> R
     if matches!(request.operation, Operation::Remove { .. }) {
         bail!("runtime probe does not authorize removal");
     }
-    execute(host, request, cancelled)
+    let response = execute(host, request, cancelled)?;
+    if let Outcome::Capabilities { supported } = &response.outcome {
+        if supported.contains(&Capability::Remove) {
+            bail!("runtime probe does not authorize removal capability");
+        }
+    }
+    Ok(response)
 }
 
 // Reuse exactly the probe's pinned executable, bounds, environment and strict
@@ -339,6 +347,10 @@ elif mode=='rejected':
     outcome='rejected-before-effect'
 elif mode=='unknown':
     outcome='unknown'
+elif mode=='caps_remove':
+    outcome={'capabilities':{'supported':['inspect','remove']}}
+elif mode=='caps_inspect':
+    outcome={'capabilities':{'supported':['inspect']}}
 else:
     outcome='completed'
 binding=req['binding']
@@ -671,5 +683,71 @@ if mode=='after_response':
         let host = fixture.host(&adapter, &request, 5_000);
         assert!(run_files(&request_path, &host).is_err());
         assert!(!fixture.dispatched());
+    }
+
+    #[test]
+    fn public_probe_refuses_remove_capability_and_schema_downgrade_or_upgrade() {
+        let fixture = Fixture::new();
+        let (adapter, digest) = fixture.adapter("caps_remove");
+        let request = Request {
+            binding: binding(&digest),
+            operation: Operation::Capabilities,
+        };
+        let request_path = fixture.request_file(&request);
+        let host = fixture.host(&adapter, &request, 5_000);
+        let err = run_files(&request_path, &host).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("runtime probe does not authorize removal capability"),
+            "{err:#}"
+        );
+        assert!(fixture.dispatched());
+
+        let fixture = Fixture::new();
+        let (adapter, digest) = fixture.adapter("caps_inspect");
+        let request = Request {
+            binding: binding(&digest),
+            operation: Operation::Capabilities,
+        };
+        let request_path = fixture.request_file(&request);
+        let host = fixture.host(&adapter, &request, 5_000);
+        let ok = run_files(&request_path, &host).unwrap();
+        assert_eq!(
+            ok.outcome,
+            Outcome::Capabilities {
+                supported: vec![Capability::Inspect]
+            }
+        );
+
+        for wrong_schema in [
+            "gate-runtime-host/v2",
+            "gate-runtime-host/installed-v1",
+            "gate-runtime-host/installed-v2",
+            "gate-runtime/lifecycle-host-v1",
+            "gate-runtime/podman-host-v1",
+        ] {
+            let fixture = Fixture::new();
+            let (adapter, digest) = fixture.adapter("caps_inspect");
+            let request = Request {
+                binding: binding(&digest),
+                operation: Operation::Capabilities,
+            };
+            let request_path = fixture.request_file(&request);
+            let host_path = fixture.root.join("wrong-host.json");
+            let host = json!({
+                "schema": wrong_schema,
+                "executable": adapter,
+                "cwd": fixture.root,
+                "expected": request,
+                "timeout_ms": 5_000
+            });
+            fs::write(&host_path, serde_json::to_vec(&host).unwrap()).unwrap();
+            let err = run_files(&request_path, &host_path).unwrap_err();
+            assert!(
+                err.to_string().contains("unsupported runtime host schema"),
+                "{wrong_schema}: {err:#}"
+            );
+            assert!(!fixture.dispatched(), "{wrong_schema}");
+        }
     }
 }

@@ -731,6 +731,109 @@ def python_oracle_retirement_failures(root: Path = ROOT) -> list[str]:
     return failures
 
 
+def runtime_protocol_inventory_failures(root: Path = ROOT) -> list[str]:
+    """Verify docs/runtime-protocol-inventory.json against live crate constants & files."""
+    inv_path = root / "docs" / "runtime-protocol-inventory.json"
+    doc_path = root / "docs" / "runtime-protocol-retirement-matrix.md"
+    failures: list[str] = []
+    try:
+        inv = json.loads(inv_path.read_text())
+    except (OSError, json.JSONDecodeError) as error:
+        return [f"cannot read docs/runtime-protocol-inventory.json: {error}"]
+    if not isinstance(inv, dict) or inv.get("schema") != "gatehouse-runtime-protocol-inventory/v1":
+        return ["runtime-protocol-inventory.json has invalid schema"]
+    if inv.get("engineering_policy_semantics") != "unchanged":
+        failures.append("runtime-protocol-inventory.json must declare engineering_policy_semantics='unchanged'")
+    invariants = inv.get("global_invariants")
+    if not isinstance(invariants, dict):
+        failures.append("runtime-protocol-inventory.json missing global_invariants")
+    else:
+        for key in (
+            "silent_version_downgrade",
+            "readonly_capture_mutation_escalation",
+            "ambient_environment_authority_discovery",
+            "implicit_legacy_lease_migration",
+            "untrusted_value_error_echo",
+        ):
+            if invariants.get(key) != "forbidden":
+                failures.append(f"runtime-protocol-inventory.json global_invariants.{key} must be 'forbidden'")
+    for field, manifest in (
+        ("core_version", root / "tools/harness-gate/Cargo.toml"),
+        ("runtime_protocol_crate_version", root / "tools/harness-gate/runtime-protocol/Cargo.toml"),
+    ):
+        try:
+            text = manifest.read_text(errors="replace")
+        except OSError as error:
+            failures.append(f"cannot read {manifest.relative_to(root)}: {error}")
+            continue
+        match = re.search(r'^version\s*=\s*"([^"]+)"', text, flags=re.MULTILINE)
+        if not match or inv.get(field) != match.group(1):
+            failures.append(f"runtime-protocol-inventory.json {field} mismatches {manifest.relative_to(root)}")
+    generations = inv.get("generations")
+    if not isinstance(generations, list):
+        return failures + ["runtime-protocol-inventory.json missing generations list"]
+    by_id: dict[str, dict] = {}
+    for row in generations:
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+            failures.append("runtime-protocol-inventory.json has malformed generation entry")
+            continue
+        gid = row["id"]
+        if gid in by_id:
+            failures.append(f"duplicate runtime protocol generation id: {gid}")
+        by_id[gid] = row
+    expected_ids = {
+        "legacy-cli-lease-v2",
+        "runtime-v1",
+        "runtime-v2",
+        "runtime-v3",
+        "lifecycle-v1",
+        "lifecycle-v2",
+    }
+    if set(by_id) != expected_ids:
+        failures.append(f"runtime-protocol-inventory.json generations mismatch: got={sorted(by_id)}, expected={sorted(expected_ids)}")
+        return failures
+    protocol_sources = {
+        "runtime-v1": ("gate-runtime/v1", root / "tools/harness-gate/runtime-protocol/src/lib.rs"),
+        "runtime-v2": ("gate-runtime/v2", root / "tools/harness-gate/runtime-protocol/src/v2.rs"),
+        "runtime-v3": ("gate-runtime/v3", root / "tools/harness-gate/runtime-protocol/src/v3.rs"),
+        "lifecycle-v1": ("gate-runtime/lifecycle-v1", root / "tools/harness-gate/runtime-protocol/src/lifecycle/wire.rs"),
+        "lifecycle-v2": ("gate-runtime/lifecycle-v2", root / "tools/harness-gate/runtime-protocol/src/lifecycle_v2/profile.rs"),
+    }
+    for gid, (proto, source_file) in protocol_sources.items():
+        if by_id[gid].get("protocol") != proto:
+            failures.append(f"{gid}: protocol must be {proto!r}, got {by_id[gid].get('protocol')!r}")
+        try:
+            source_text = source_file.read_text(errors="replace")
+        except OSError as error:
+            failures.append(f"{gid}: cannot read {source_file.relative_to(root)}: {error}")
+        else:
+            if f'"{proto}"' not in source_text:
+                failures.append(f"{gid}: live crate source {source_file.relative_to(root)} missing protocol constant {proto!r}")
+    if by_id["lifecycle-v1"].get("authority") != "container-lifecycle/mutate":
+        failures.append("lifecycle-v1 authority must be 'container-lifecycle/mutate'")
+    if by_id["lifecycle-v2"].get("authority") != "read-only-runtime-facts":
+        failures.append("lifecycle-v2 authority must be 'read-only-runtime-facts'")
+    for gid in ("runtime-v1", "runtime-v2", "runtime-v3", "lifecycle-v2"):
+        if by_id[gid].get("authority") == "container-lifecycle/mutate":
+            failures.append(f"{gid}: read-only generation cannot declare mutation authority")
+    for gid, row in by_id.items():
+        modules = row.get("core_modules")
+        if not isinstance(modules, list) or not modules:
+            failures.append(f"{gid}: core_modules must be a non-empty list")
+            continue
+        for rel in modules:
+            if not isinstance(rel, str) or not (root / rel).is_file():
+                failures.append(f"{gid}: missing Core module {rel!r}")
+    try:
+        doc_text = doc_path.read_text(errors="replace")
+    except OSError as error:
+        failures.append(f"missing docs/runtime-protocol-retirement-matrix.md: {error}")
+    else:
+        if "runtime-protocol-inventory.json" not in doc_text:
+            failures.append("runtime-protocol-retirement-matrix.md must reference runtime-protocol-inventory.json")
+    return failures
+
+
 def run(output: Path, pure: bool = False) -> int:
     link_failures = local_links()
     sandbox_failures = sandbox_wording_failures()
@@ -741,6 +844,7 @@ def run(output: Path, pure: bool = False) -> int:
         diagnostic_failures = [f"cannot read the diagnostic registry or documentation: {error}"]
     cert_failures = collector_certification_failures()
     retirement_failures = python_oracle_retirement_failures()
+    runtime_inventory_failures = runtime_protocol_inventory_failures()
     english_config = ROOT / "docs" / "configuration.md"
     chinese_config = ROOT / "docs" / "configuration.zh-CN.md"
     schema_catalog = ROOT / "schema" / "README.md"
@@ -798,12 +902,15 @@ def run(output: Path, pure: bool = False) -> int:
                                "status": "fail" if cert_failures else "pass"}
     python_oracle_retirement = {"failures": retirement_failures,
                                 "status": "fail" if retirement_failures else "pass"}
+    runtime_protocol_inventory = {"failures": runtime_inventory_failures,
+                                  "status": "fail" if runtime_inventory_failures else "pass"}
     status_pass = (not link_failures and language_docs_valid and executable_ok
                    and machine_schema_valid and manifest_schema_valid and registry_schema_valid
                    and sandbox_wording["status"] == "pass" and engineering_policy["status"] == "pass"
                    and diagnostic_codes["status"] == "pass"
                    and collector_certification["status"] == "pass"
-                   and python_oracle_retirement["status"] == "pass")
+                   and python_oracle_retirement["status"] == "pass"
+                   and runtime_protocol_inventory["status"] == "pass")
     result = {
         **metadata(tool="docs-consistency"), "mode": "pure" if pure else "full",
         "link_failures": link_failures, "examples": executable["examples"],
@@ -816,6 +923,7 @@ def run(output: Path, pure: bool = False) -> int:
         "engineering_policy": engineering_policy, "diagnostic_codes": diagnostic_codes,
         "collector_certification": collector_certification,
         "python_oracle_retirement": python_oracle_retirement,
+        "runtime_protocol_inventory": runtime_protocol_inventory,
         "status": "pass" if status_pass else "fail",
     }
     write_json(output, result)
@@ -831,6 +939,8 @@ def run(output: Path, pure: bool = False) -> int:
             fail("collector certification ledger check failed: " + "; ".join(cert_failures))
         if retirement_failures:
             fail("python oracle retirement ledger check failed: " + "; ".join(retirement_failures))
+        if runtime_inventory_failures:
+            fail("runtime protocol inventory check failed: " + "; ".join(runtime_inventory_failures))
         fail("documentation, examples, or schema synchronization failed")
     return 0
 

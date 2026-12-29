@@ -14,6 +14,40 @@ use crate::{
 use anyhow::Result;
 use std::{path::Path, time::Instant};
 
+pub(crate) const STEP_CACHE_SCHEMA_VERSION: &str = "step-cache/v1";
+pub(crate) const REASON_HOST_DISABLED: &str = "CACHE_HOST_DISABLED";
+pub(crate) const REASON_PLATFORM_UNSUPPORTED: &str = "CACHE_PLATFORM_UNSUPPORTED";
+
+/// Determine whether `step-cache/v1` must fail closed to `BYPASS` before
+/// touching host storage. Non-Unix platforms (including Windows) always bypass
+/// with `CACHE_PLATFORM_UNSUPPORTED` until an equivalent trusted storage
+/// backend passes Windows security and CI acceptance gates.
+pub(crate) fn platform_bypass_reason(
+    unix_host: bool,
+    host_dir_configured: bool,
+) -> Option<&'static str> {
+    if !unix_host {
+        Some(REASON_PLATFORM_UNSUPPORTED)
+    } else if !host_dir_configured {
+        Some(REASON_HOST_DISABLED)
+    } else {
+        None
+    }
+}
+
+fn bypass_evidence(reason: &'static str, lookup_ms: u128) -> CacheEvidence {
+    CacheEvidence {
+        schema_version: STEP_CACHE_SCHEMA_VERSION,
+        status: "BYPASS".into(),
+        reason: reason.into(),
+        key: None,
+        source_invocation: None,
+        lookup_ms,
+        saved_execution_ms: 0,
+        store_ms: 0,
+    }
+}
+
 pub(crate) fn clear(path: &Path) -> Result<serde_json::Value> {
     #[cfg(unix)]
     {
@@ -35,33 +69,27 @@ pub(super) fn run(
     if step.cache.is_none() {
         return execute();
     }
-    #[cfg(not(unix))]
-    let _ = project;
     let started = Instant::now();
-    let mut evidence = CacheEvidence {
-        schema_version: "step-cache/v1",
-        status: "BYPASS".into(),
-        reason: "CACHE_HOST_DISABLED".into(),
-        key: None,
-        source_invocation: None,
-        lookup_ms: 0,
-        saved_execution_ms: 0,
-        store_ms: 0,
-    };
+    let mut bypass_reason = platform_bypass_reason(cfg!(unix), project.step_cache_dir.is_some())
+        .unwrap_or(REASON_HOST_DISABLED);
     #[cfg(unix)]
     if let Some(path) = &project.step_cache_dir {
         match prepare(project, step, path) {
             Ok((store, identity)) => {
-                return cached_run(project, step, execute, store, identity, started, evidence)
+                return cached_run(
+                    project,
+                    step,
+                    execute,
+                    store,
+                    identity,
+                    started,
+                    bypass_evidence(REASON_HOST_DISABLED, 0),
+                )
             }
-            Err(reason) => evidence.reason = reason.into(),
+            Err(reason) => bypass_reason = reason,
         }
     }
-    #[cfg(not(unix))]
-    {
-        evidence.reason = "CACHE_PLATFORM_UNSUPPORTED".into();
-    }
-    evidence.lookup_ms = started.elapsed().as_millis();
+    let evidence = bypass_evidence(bypass_reason, started.elapsed().as_millis());
     let mut result = execute()?;
     result.cache = Some(evidence);
     Ok(result)
@@ -214,4 +242,49 @@ fn restore(project: &Project, step: &StepConfig, record: &store::Record) -> Resu
     };
     let parser = super::steps::resolve_step_parser(project, step)?;
     super::steps::evaluate_result(result, parser)
+}
+
+#[cfg(test)]
+mod platform_contract_tests {
+    use super::*;
+
+    #[test]
+    fn non_unix_platform_always_bypasses_with_platform_unsupported() {
+        assert_eq!(
+            platform_bypass_reason(false, false),
+            Some(REASON_PLATFORM_UNSUPPORTED)
+        );
+        assert_eq!(
+            platform_bypass_reason(false, true),
+            Some(REASON_PLATFORM_UNSUPPORTED)
+        );
+        assert_eq!(
+            platform_bypass_reason(true, false),
+            Some(REASON_HOST_DISABLED)
+        );
+        assert_eq!(platform_bypass_reason(true, true), None);
+
+        let evidence = bypass_evidence(REASON_PLATFORM_UNSUPPORTED, 7);
+        assert_eq!(evidence.schema_version, STEP_CACHE_SCHEMA_VERSION);
+        assert_eq!(evidence.status, "BYPASS");
+        assert_eq!(evidence.reason, REASON_PLATFORM_UNSUPPORTED);
+        assert_eq!(evidence.key, None);
+        assert_eq!(evidence.source_invocation, None);
+        assert_eq!(evidence.lookup_ms, 7);
+        assert_eq!(evidence.saved_execution_ms, 0);
+        assert_eq!(evidence.store_ms, 0);
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn non_unix_clear_fails_closed_without_creating_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("windows-step-cache");
+        let err = clear(&target).unwrap_err();
+        assert!(
+            err.to_string().contains("Unix hosts only"),
+            "unexpected clear error: {err:#}"
+        );
+        assert!(!target.exists());
+    }
 }
