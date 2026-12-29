@@ -400,9 +400,14 @@ end = 1848
 sha256 = "1ae537a60a24883af1c5f307d5cedf630b7293e0a2c4384383721f8ebae74b01"
 
 [[paths.probes]]
-line = 212
+line = 214
 column = 13
-text = ".retain(|_, expiry| adapter_kernel::nonce_is_retained(*expiry, now_ms));"
+text = "adapter_kernel::evaluate_nonce_claim(true, existing_expiry, now_ms, false),"
+
+[[paths.probes]]
+line = 217
+column = 13
+text = "return Err(AdapterError::Protocol("
 
 [[paths]]
 id = "adapter.atomic_durable_nonce"
