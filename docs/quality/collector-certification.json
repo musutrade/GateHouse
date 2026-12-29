@@ -1,0 +1,432 @@
+{
+  "schema": "collector-certification-ledger/v1",
+  "issue": "https://github.com/musutrade/GateHouse/issues/217",
+  "coordinated_issues": [
+    "https://github.com/musutrade/GateHouse/issues/63",
+    "https://github.com/musutrade/GateHouse/issues/65",
+    "https://github.com/musutrade/GateHouse/issues/68",
+    "https://github.com/musutrade/GateHouse/issues/208"
+  ],
+  "engineering_policy_impact": "The relevant Engineering Policy semantics are unchanged. Collectors measure and normalize facts; released Rust Core owns requiredness, thresholds, baseline/ratchet semantics, and final PASS/FAIL decisions. Uncertified ecosystems remain explicitly unsupported and cross-ecosystem metric equivalence is never fabricated.",
+  "reconciled_gateprobes": {
+    "repository": "musutrade/GateProbes",
+    "revision": "d9e25ee514a9128476758407cf77aa45f3f362fc",
+    "registry_languages": [
+      "rust",
+      "python",
+      "typescript"
+    ],
+    "pinned_core_contract": {
+      "release": "v0.7.1",
+      "version": "0.7.1",
+      "source_commit": "26734c7055870c1c9c4014bf75039d55b8c91ad8"
+    },
+    "file_sha256": {
+      "plugins/registry.json": "d0cbc3a307df28715fabc2c32234cbbed99b20abe0a843c5f239d13a9049eac4",
+      "plugins/releases.json": "4db5e48709cef99bc6e3d791b8730846f1efcdaf2bddc079aa091891095e7ce5",
+      "docs/ownership.json": "8d000b76376c85512061cb89bbff737c67d9db1b04e68690d988f3fb6231b4a5",
+      "plugins/typescript-risk/plugin.json": "21dc30bb08482964adde1b088b2a0b9c5189343f3b8d7df84453ace72b9673eb",
+      "plugins/typescript-risk/package.json": "c870ca7fe65211c98436109b167cadad5f3f7f1c733352e6b6e282502fce376e",
+      "plugins/typescript-risk/npm-shrinkwrap.json": "6441bfceead38ada381dfa1230380c966ace855c1737b0872d58301b3f46936d",
+      "plugins/typescript-risk/protocol.cjs": "7e98eaafac5ef7de70ef16bae513cc857086884f15e98a85c9652c2639dd990c",
+      "plugins/http-json-contract/plugin.json": "ce2fd7f0e4c3b74cf3e787e3c60f330c4a0856254d7e10f8db4aedac8b5a8124",
+      "plugins/rust-source-risk/plugin.json": "ad5a6dd08c3aa496fe1b74435e7d822592a82b845775390b4268b9b4fa36245a",
+      "products/onboarding/products.json": "f9b06ec6a5563b6cf34949891e7d312e8cbf9c48825ed776627d36089d2d5019",
+      "products/onboarding/presets/python/flow.toml": "f5f09914720560897b08e292e16112e98aaa31170cdd7ebe4137f5f7a58afc5c"
+    }
+  },
+  "reconciled_gatehouse": {
+    "core_version": "0.15.2",
+    "base_commit": "96c3864b625faf507e6d2a79645c8b3ae3c54332",
+    "local_replay_verification": {
+      "generic_core_authority": {
+        "command": "python3 tools/quality/fixtures/generic-core/authority.py --harness-gate tools/harness-gate/target/debug/harness-gate --output /tmp/gh217-authority",
+        "cases_total": 33,
+        "mismatches": 0,
+        "breakdown": {
+          "rust": 14,
+          "angular_vitest_istanbul": 16,
+          "openapi_contract": 3
+        },
+        "empty_path_enforced": true
+      },
+      "gateprobes_typescript_risk": {
+        "command": "PYTHONPATH=$PWD/tools/quality HARNESS_GATE_BINARY=$PWD/tools/harness-gate/target/debug/harness-gate HARNESS_GATE_EXPECTED_VERSION=0.15.2 node --test test-core.cjs",
+        "node_version": "24.18.0",
+        "unit_tests_passed": 17,
+        "unit_tests_failed": 0,
+        "core_integration_tests_passed": 4,
+        "core_integration_tests_failed": 0,
+        "note": "Executed on an isolated temporary copy of GateProbes/plugins/typescript-risk (commit d9e25ee514a9128476758407cf77aa45f3f362fc) with offline npm ci --ignore-scripts against locally built harness-gate 0.15.2."
+      }
+    }
+  },
+  "non_equivalence_invariants": [
+    "Never equate TypeScript AST decision-count complexity/CRAP (typescript-risk) with Rust MIR or Rust AST/LLVM source-risk CRAP; each collector defines an independent measurement series.",
+    "Never equate bounded Angular/Vitest line/function coverage (typescript-reference@1) with pre-transpile original-TypeScript CRAP (typescript-risk@0.1.0); their series IDs and supported capabilities are distinct.",
+    "Never equate mapped V8/Istanbul coverage reports, Go statement/block coverprofiles, or Python coverage.py line/branch measurements with LLVM region coverage or Rust MIR metrics.",
+    "Never treat an execution-only onboarding preset (such as GateProbes onboarding-presets python-minimal) or a synthetic schema fixture (such as synthetic-coverage.py in polyglot.json) as a certified quality collector.",
+    "Uncertified ecosystems and metrics must remain explicitly unsupported with no fabricated numeric defaults."
+  ],
+  "reference_ecosystems": {
+    "rust-source-risk": {
+      "gateprobes_plugin": "plugins/rust-source-risk",
+      "published_tags": [
+        "rust-source-risk-v0.3.0",
+        "rust-source-risk-v0.4.0"
+      ],
+      "series_names": [
+        "rust-source-function-risk",
+        "rust-treesitter-line-crap-v1"
+      ],
+      "note": "Included only as non-equivalent reference contrast; tracked independently under Rust collector contracts and never mixed with Python, Go, or JS/TS series."
+    }
+  },
+  "ecosystems": [
+    {
+      "id": "python-pytest-coverage",
+      "ecosystem": "python",
+      "track": "pytest + coverage.py quality collector",
+      "certification_status": "not_certified",
+      "cross_ecosystem_equivalence_claimed": false,
+      "gateprobes_plugin": null,
+      "published_tag": null,
+      "release_run": null,
+      "tool_versions": {
+        "status": "not_pinned_no_collector",
+        "pytest": null,
+        "coverage_py": null,
+        "python_runtime": "Not pinned for a collector plugin; GateProbes onboarding-presets python-minimal (v1.0.13) runs only execution-only `python3 -m unittest discover -s tests -v` with no coverage or quality collector."
+      },
+      "series_identity": null,
+      "capabilities_supported": [],
+      "capabilities_unsupported": [
+        "coverage.line",
+        "coverage.branch",
+        "coverage.function",
+        "coverage.region",
+        "complexity.cyclomatic",
+        "complexity.cognitive",
+        "risk.crap"
+      ],
+      "denominator_and_exclusion_boundaries": {
+        "status": "undefined_pending_collector_spec",
+        "existing_non_collector_assets": [
+          "GateProbes/products/onboarding/presets/python/flow.toml (onboarding-presets v1.0.13 python-minimal: execution-only unittest preset, zero quality collector)",
+          "tools/quality/fixtures/harness-evidence/polyglot.json (synthetic-coverage.py generic schema test fixture only, not real pytest/coverage.py collection)"
+        ],
+        "required_definitions_before_certification": [
+          "Exact executable statement vs. branch arc denominator rules in coverage.py (including pragma/no-cover handling, empty modules, TYPE_CHECKING blocks, decorators, and comprehensions).",
+          "Explicit test-file, vendored, and generated-file exclusion boundaries with host-owned allowlists.",
+          "Explicit Python AST function/method identity rules (distinguishing nested defs, lambdas, async defs, and class methods) and fail-closed handling for dynamic exec/eval or missing source bytes."
+        ]
+      },
+      "same_series_base_head_fixtures": {
+        "status": "absent",
+        "detail": "No real pytest + coverage.py same-series base/head fixture pair exists in GateProbes or GateHouse."
+      },
+      "real_collection_evidence": {
+        "status": "absent",
+        "detail": "No real pytest + coverage.py collection receipt or GateProbes collector plugin exists."
+      },
+      "core_replay_acceptance": {
+        "status": "not_run_no_collector",
+        "detail": "No Python quality collector evidence exists for Core `harness-gate quality evaluate` replay acceptance."
+      },
+      "promotion_criteria": [
+        "Add a dedicated GateProbes Python quality collector plugin registered in plugins/registry.json and plugins/releases.json emitting harness-collector-response/v1 and harness-evidence/v1.",
+        "Pin exact Python, pytest, and coverage.py versions, source identity rules, denominator/exclusion boundaries, and measurement series descriptor.",
+        "Commit at least two real same-series base/head fixture pairs (compatible pass + deliberate regression) plus fail-closed negative cases (stale source, tampered artifact, zero denominator, tool failure, unsupported CRAP/region).",
+        "Pass independent GateProbes CI and released Core `harness-gate quality evaluate` replay acceptance on Linux x86_64 without fabricating cross-ecosystem CRAP or region equivalence."
+      ],
+      "verification_commands": [
+        "python3 -c \"import json, pathlib; reg=json.loads(pathlib.Path('/home/gem/GateProbes/plugins/registry.json').read_text()); assert not [k for k in reg['plugins'] if 'pytest' in k or 'python-risk' in k or 'python-coverage' in k]\"",
+        "python3 tools/quality/docs_consistency.py --pure --output /tmp/docs-check.json"
+      ]
+    },
+    {
+      "id": "go-test-coverprofile",
+      "ecosystem": "go",
+      "track": "go test -coverprofile quality collector",
+      "certification_status": "not_certified",
+      "cross_ecosystem_equivalence_claimed": false,
+      "gateprobes_plugin": null,
+      "published_tag": null,
+      "release_run": null,
+      "tool_versions": {
+        "status": "not_pinned_no_collector",
+        "go_toolchain": null,
+        "covermode": null,
+        "registry_support": "GateProbes plugins/registry.json declares languages=['rust', 'python', 'typescript'] only; Go has neither a CI executor nor any plugin or onboarding preset ('go-minimal' appears only as a negative manifest-tampering test string in plugins/onboarding-presets/tests_package/test_package_contract.py)."
+      },
+      "series_identity": null,
+      "capabilities_supported": [],
+      "capabilities_unsupported": [
+        "coverage.line",
+        "coverage.branch",
+        "coverage.function",
+        "coverage.region",
+        "complexity.cyclomatic",
+        "complexity.cognitive",
+        "risk.crap"
+      ],
+      "denominator_and_exclusion_boundaries": {
+        "status": "undefined_pending_collector_spec",
+        "existing_non_collector_assets": [],
+        "required_definitions_before_certification": [
+          "Exact go test -coverprofile statement-block denominator semantics (covermode set vs. count vs. atomic, multi-line statement spans, generated `_test.go` / `// Code generated` exclusions, build tags, and cgo boundaries).",
+          "Explicit declaration that Go statement-block coverage is NOT equivalent to LLVM region coverage or Istanbul statement-start line coverage.",
+          "Explicit Go AST function/method/closure identity rules (including receiver types, generics, and `init()` functions) and fail-closed handling for build-tag drift or uncompiled packages."
+        ]
+      },
+      "same_series_base_head_fixtures": {
+        "status": "absent",
+        "detail": "No Go fixture or same-series base/head pair exists in GateProbes or GateHouse."
+      },
+      "real_collection_evidence": {
+        "status": "absent",
+        "detail": "No real `go test -coverprofile` collection receipt or GateProbes plugin exists."
+      },
+      "core_replay_acceptance": {
+        "status": "not_run_no_collector",
+        "detail": "No Go collector evidence exists for Core `harness-gate quality evaluate` replay acceptance."
+      },
+      "promotion_criteria": [
+        "Add a Go executor and registry language entry in GateProbes plugins/registry.json alongside a dedicated Go collector plugin (per GateProbes README language-opening rule).",
+        "Pin exact Go toolchain version, `-covermode`, AST function/statement-block normalization rules, build-tag/generated-file exclusion rules, and measurement series descriptor.",
+        "Commit real same-series base/head fixture pairs (compatible pass + deliberate regression) plus fail-closed negative cases (stale source, tampered coverprofile, build-tag mismatch, zero denominator, unsupported branch/region/CRAP).",
+        "Pass independent GateProbes CI and released Core `harness-gate quality evaluate` replay acceptance without equating Go statement blocks to LLVM regions or Rust CRAP."
+      ],
+      "verification_commands": [
+        "python3 -c \"import json, pathlib; reg=json.loads(pathlib.Path('/home/gem/GateProbes/plugins/registry.json').read_text()); assert 'go' not in reg['languages']\"",
+        "python3 tools/quality/docs_consistency.py --pure --output /tmp/docs-check.json"
+      ]
+    },
+    {
+      "id": "js-ts-typescript-risk",
+      "ecosystem": "js-ts",
+      "track": "GateProbes/plugins/typescript-risk (original-TypeScript pre-transpile Istanbul risk collector)",
+      "certification_status": "certified_bounded",
+      "cross_ecosystem_equivalence_claimed": false,
+      "gateprobes_plugin": "plugins/typescript-risk",
+      "published_tag": "typescript-risk-v0.1.0",
+      "release_run": "https://github.com/musutrade/GateProbes/actions/runs/39241085432",
+      "tool_versions": {
+        "plugin": "@harness-gate/typescript-collector@0.1.0",
+        "node": "24.18.0 (engines >=24 <25)",
+        "typescript": "6.0.2",
+        "instrumenter": "istanbul-lib-instrument@6.0.3",
+        "instrumentation_rule": "original-typescript-before-transpile/v1",
+        "platform": "Linux x86_64",
+        "core_verified_versions": [
+          "0.4.5 (rc.1/rc.2 local acceptance)",
+          "0.4.7 (rc.4 independent clean-room chain)",
+          "0.6.0 (v0.1.0 immutable release acceptance)",
+          "0.7.1 (GateProbes docs/ownership.json CI contract)",
+          "0.15.2 (GH-217 local Core replay verification)"
+        ]
+      },
+      "series_identity": {
+        "series_name": "typescript-original-function-risk",
+        "collector": "typescript-risk@0.1.0",
+        "source_identity": "typescript-ast-risk/v1@1",
+        "normalization": "istanbul-original-lines-innermost/v1@1",
+        "rule": "typescript-decision-count-innermost-lines (implementation-digest pinned)",
+        "note": "Exact series ID hashes toolchain, optional capture pipeline, Node runtime, target, and plugin implementation digests; never interchangeable with typescript-reference@1 or Rust series."
+      },
+      "capabilities_supported": [
+        "coverage.line",
+        "coverage.function",
+        "complexity.cyclomatic",
+        "risk.crap"
+      ],
+      "capabilities_unsupported": [
+        "coverage.branch",
+        "coverage.region",
+        "complexity.cognitive",
+        "mapped_angular_v8_reports",
+        "tsx",
+        "angular_templates",
+        "generated_runtime_functions"
+      ],
+      "denominator_and_exclusion_boundaries": {
+        "status": "bounded_defined",
+        "included": "Every `.ts` file under `source_root` (including `.spec.ts`/`.test.ts` unless explicitly host-excluded) instrumented with `istanbul-lib-instrument@6.0.3` before transpilation. Function line coverage counts statement-start lines owned by the innermost function with max hits on shared lines; optional `include_files: true` adds file-level statement-start line coverage.",
+        "excluded": [
+          "Ambient `.d.ts` files (excluded automatically).",
+          "Exact host-approved `exclude` paths inside `source_root`.",
+          "AST `declarationOnly` files may be excluded by host policy (never by zero native denominator alone).",
+          "`.tsx` files, symlinked sources, mapped Angular CLI/V8 coverage, templates, and generated runtime functions fail closed or remain explicitly unsupported."
+        ],
+        "empty_denominator_behavior": "Emits `not_applicable` without a numeric value; file subjects emit `not_applicable` for function-only metrics (`coverage.function`, `complexity.cyclomatic`, `risk.crap`) and never invent aggregate file CRAP.",
+        "crap_definition": "Exact reduced rational `CC^2 * (1 - covered/total)^3 + CC` using TypeScript AST decision count CC (distinct from Rust MIR or Rust AST complexity)."
+      },
+      "same_series_base_head_fixtures": {
+        "status": "partial_single_revision_only",
+        "detail": "In-plugin `test-core.cjs` exercises fresh single-revision synthetic original-TS fixtures (CC=10 pass, CC=11 fail, CC=10 low-coverage fail, artifact tamper, transport, signed adapter-v2 binding tamper) and `docs/quality/typescript-risk-plugin/rc2/` retains a single-snapshot CodexSymphony Angular acceptance run. No committed two-revision same-series base/head ratchet pair fixture exists yet for `typescript-risk@0.1.0`."
+      },
+      "real_collection_evidence": {
+        "status": "bounded_present",
+        "detail": "Published immutable release `typescript-risk-v0.1.0` (run 39241085432), clean-room `docs/quality/typescript-risk-plugin/independent-chain.json`, and local rc.2 Angular original-source capture (`docs/quality/typescript-risk-plugin/rc2/angular-acceptance.json`, 6 Angular tests + 5 signed negative cases). Does not certify general production deployment, multi-platform support beyond Linux x86_64/Node 24, or mapped V8/TSX/templates."
+      },
+      "core_replay_acceptance": {
+        "status": "accepted_bounded",
+        "detail": "Verified locally during GH-217 against workspace Core `harness-gate 0.15.2` (17/17 plugin unit tests + 4/4 `test-core.cjs` Core evaluation/tamper/transport/project-binding tests passed with zero skips), in addition to published Core `0.6.0` and CI-contract `0.7.1`."
+      },
+      "promotion_criteria": [
+        "To expand beyond bounded Linux x86_64 / single-snapshot status: commit at least two real same-series base/head fixture pairs (compatible + deliberate CRAP/coverage regression) with baseline/ratchet Core replay acceptance.",
+        "Any TSX, template, branch, or non-Linux platform support requires separate reviewed measurement contracts, new series identities, and fresh positive/negative fixtures."
+      ],
+      "verification_commands": [
+        "cp -r /home/gem/GateProbes/plugins/typescript-risk /tmp/ts-risk-verify && (cd /tmp/ts-risk-verify && npm ci --ignore-scripts --offline && npm test && PYTHONPATH=$PWD/tools/quality HARNESS_GATE_BINARY=$PWD/tools/harness-gate/target/debug/harness-gate HARNESS_GATE_EXPECTED_VERSION=0.15.2 node --test test-core.cjs)",
+        "python3 tools/quality/tests/run_core.py"
+      ]
+    },
+    {
+      "id": "js-ts-vitest-angular-reference",
+      "ecosystem": "js-ts",
+      "track": "Bounded TypeScript/Angular + Vitest Istanbul reference adapter (typescript-reference@1)",
+      "certification_status": "certified_bounded",
+      "cross_ecosystem_equivalence_claimed": false,
+      "gateprobes_plugin": "compatibility/legacy-core/snapshot/tools/quality/typescript_reference.py",
+      "published_tag": null,
+      "release_run": "https://github.com/musutrade/GateProbes/actions/runs/39353443143",
+      "tool_versions": {
+        "angular": "22.0.8",
+        "node": "24.18.0",
+        "npm": "11.16.0",
+        "typescript": "6.0.2",
+        "vitest": "4.0.8",
+        "coverage_provider": "@vitest/coverage-istanbul@4.0.8",
+        "dom": "jsdom@28.0.0",
+        "client_generator": "openapi-typescript-codegen@0.29.0",
+        "openapi_diff": "oasdiff 1.11.7",
+        "platform": "Linux x86_64 (native collection); ubuntu-24.04 Python 3.12 (advisory replay)"
+      },
+      "series_identity": {
+        "series_id": "measurement-series/v1:b680df6dc529cafbbadf4ebba23627d2f34c6c16d30d22dcf5210b29c727a408",
+        "collector": "typescript-reference@1",
+        "source_identity": "typescript-original-source/v1@1",
+        "normalization": "istanbul-start-line-max-innermost/v1@1",
+        "runtime": "24.18.0/jsdom@28.0.0",
+        "target": "node-jsdom"
+      },
+      "capabilities_supported": [
+        "coverage.line",
+        "coverage.function"
+      ],
+      "capabilities_unsupported": [
+        "coverage.branch",
+        "coverage.region",
+        "complexity.cyclomatic",
+        "complexity.cognitive",
+        "risk.crap",
+        "route_execution",
+        "browser_e2e",
+        "ssr",
+        "angular_templates"
+      ],
+      "denominator_and_exclusion_boundaries": {
+        "status": "bounded_defined",
+        "included": "Five original TypeScript source paths in retained fixture `tools/quality/fixtures/typescript-angular` with uniquely mapped declarations and digested transformation inputs; exact integer statement-start line and function-hit counters.",
+        "excluded": [
+          "Generated client coverage, template branch coverage, real browser E2E, SSR, complexity, CRAP, and arbitrary non-fixture Angular/Vitest projects.",
+          "Zero native denominators emit `not_applicable` with no numeric value; ambiguous/missing source maps fail closed."
+        ]
+      },
+      "same_series_base_head_fixtures": {
+        "status": "present",
+        "pairs": [
+          {
+            "name": "compatible",
+            "base_revision": "c549ccc9994d63c28fc979a1d4d34203816adbd6",
+            "head_revision": "e8c569b30461a1502eb7d35336672799157465d3",
+            "runs": [
+              "compatible-base",
+              "compatible-head"
+            ]
+          },
+          {
+            "name": "regression",
+            "base_revision": "e09b480256c2bc9ca30d4d1e5f70dea5b312eae4",
+            "head_revision": "6322986c399e84b161e947bda5c72c983b78c7bf",
+            "runs": [
+              "regression-base",
+              "regression-head"
+            ]
+          }
+        ],
+        "detail": "Retained in GH-134 window (88 native comparisons) and frozen in `tools/quality/fixtures/generic-core/` (16 Angular cases + 3 OpenAPI contract cases)."
+      },
+      "real_collection_evidence": {
+        "status": "bounded_present",
+        "detail": "Retained GH-134 native Angular 22 + Vitest 4.0.8 + `@vitest/coverage-istanbul@4.0.8` archives and GateProbes `compatibility/legacy-core` run 39353443143 (103 delegated tests passing, 0 skipped)."
+      },
+      "core_replay_acceptance": {
+        "status": "accepted_bounded",
+        "detail": "Verified locally during GH-217 via `tools/quality/fixtures/generic-core/authority.py` against workspace Core `harness-gate 0.15.2` with empty `PATH`: 16/16 Angular cases and 3/3 OpenAPI contract cases passed with 0 mismatches (part of 33/33 total corpus pass). Bounded to retained fixture only; grants no universal frontend or CRAP certification."
+      },
+      "promotion_criteria": [
+        "Retained as bounded historical reference only; new production JS/TS collector work belongs in standalone GateProbes plugins (such as `typescript-risk`) with independent series identities."
+      ],
+      "verification_commands": [
+        "python3 tools/quality/fixtures/generic-core/authority.py --harness-gate tools/harness-gate/target/debug/harness-gate --output /tmp/gh217-authority",
+        "python3 -m unittest discover -s tools/quality/tests -p test_typescript_policy.py -v"
+      ]
+    },
+    {
+      "id": "js-ts-vitest-v8-and-jest",
+      "ecosystem": "js-ts",
+      "track": "Generic Vitest (V8 provider / arbitrary projects) and Jest (all providers)",
+      "certification_status": "not_certified",
+      "cross_ecosystem_equivalence_claimed": false,
+      "gateprobes_plugin": null,
+      "published_tag": null,
+      "release_run": null,
+      "tool_versions": {
+        "status": "not_pinned_no_collector",
+        "vitest_v8": "Explicitly rejected/unsupported by both typescript-risk@0.1.0 and typescript-reference@1 (remapped V8 reports do not satisfy original-source instrumentation contracts).",
+        "jest": null
+      },
+      "series_identity": null,
+      "capabilities_supported": [],
+      "capabilities_unsupported": [
+        "coverage.line",
+        "coverage.branch",
+        "coverage.function",
+        "coverage.region",
+        "complexity.cyclomatic",
+        "complexity.cognitive",
+        "risk.crap"
+      ],
+      "denominator_and_exclusion_boundaries": {
+        "status": "undefined_pending_collector_spec",
+        "existing_non_collector_assets": [],
+        "required_definitions_before_certification": [
+          "Separate collector contracts for Jest (Istanbul vs. V8) and Vitest V8, including exact source-map / original-source byte-range ownership rules and explicit handling of transpiler-generated helpers.",
+          "Explicit proof that mapped V8 byte ranges are not silently equated to Istanbul statement-start lines or LLVM regions."
+        ]
+      },
+      "same_series_base_head_fixtures": {
+        "status": "absent",
+        "detail": "No Jest or generic Vitest-V8 same-series base/head fixture pair exists in GateProbes or GateHouse."
+      },
+      "real_collection_evidence": {
+        "status": "absent",
+        "detail": "No real Jest or Vitest-V8 collection receipts exist."
+      },
+      "core_replay_acceptance": {
+        "status": "not_run_no_collector",
+        "detail": "No Jest or Vitest-V8 collector evidence exists for Core replay acceptance."
+      },
+      "promotion_criteria": [
+        "Create dedicated GateProbes plugin(s) or explicit versioned capture pipelines for Jest and/or Vitest V8 with pinned versions and distinct measurement series IDs.",
+        "Provide real same-series base/head fixtures, source-map/ownership negative matrices, and released Core `harness-gate quality evaluate` replay acceptance."
+      ],
+      "verification_commands": [
+        "python3 -c \"import json, pathlib; p=json.loads(pathlib.Path('/home/gem/GateProbes/plugins/typescript-risk/plugin.json').read_text()); assert 'mapped Angular/V8 reports' in p['unsupported']\"",
+        "python3 tools/quality/docs_consistency.py --pure --output /tmp/docs-check.json"
+      ]
+    }
+  ]
+}

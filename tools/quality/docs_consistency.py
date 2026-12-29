@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -496,6 +497,225 @@ def diagnostic_code_failures() -> list[str]:
     )
 
 
+REQUIRED_CERTIFICATION_ECOSYSTEMS = (
+    "python-pytest-coverage",
+    "go-test-coverprofile",
+    "js-ts-typescript-risk",
+    "js-ts-vitest-angular-reference",
+    "js-ts-vitest-v8-and-jest",
+)
+ALLOWED_CERTIFICATION_STATUSES = {"certified_bounded", "certified_full", "experimental", "not_certified"}
+ALLOWED_ORACLE_DISPOSITIONS = {"RETAIN", "TRANSFERRED_ABSENT_IN_CORE", "RETIRED_ARCHIVED"}
+
+
+def collector_certification_failures(root: Path = ROOT) -> list[str]:
+    """Validate the multi-language collector certification ledger and fail closed on fabricated claims."""
+    ledger_path = root / "docs" / "quality" / "collector-certification.json"
+    doc_path = root / "docs" / "quality" / "collector-certification.md"
+    failures: list[str] = []
+    try:
+        ledger = json.loads(ledger_path.read_text())
+    except (OSError, json.JSONDecodeError) as error:
+        return [f"cannot read collector certification ledger: {error}"]
+    if not isinstance(ledger, dict) or ledger.get("schema") != "collector-certification-ledger/v1":
+        return ["collector-certification.json must use schema collector-certification-ledger/v1"]
+    gp = ledger.get("reconciled_gateprobes")
+    if not isinstance(gp, dict) or not re.fullmatch(r"[0-9a-f]{40}", str(gp.get("revision", ""))):
+        failures.append("collector-certification.json requires an exact 40-hex GateProbes revision")
+    gp_hashes = gp.get("file_sha256") if isinstance(gp, dict) else None
+    if not isinstance(gp_hashes, dict) or not gp_hashes:
+        failures.append("collector-certification.json requires reconciled_gateprobes.file_sha256")
+    else:
+        for rel, digest in gp_hashes.items():
+            if not re.fullmatch(r"[0-9a-f]{64}", str(digest)):
+                failures.append(f"invalid GateProbes sha256 for {rel}")
+    invariants = ledger.get("non_equivalence_invariants")
+    if not isinstance(invariants, list) or not invariants:
+        failures.append("collector-certification.json requires non_equivalence_invariants")
+    ecosystems = ledger.get("ecosystems")
+    if not isinstance(ecosystems, list) or not ecosystems:
+        return failures + ["collector-certification.json requires a non-empty ecosystems list"]
+    ids: list[str] = []
+    for row in ecosystems:
+        if not isinstance(row, dict):
+            failures.append("collector-certification.json ecosystem entry must be an object")
+            continue
+        eco_id = str(row.get("id", ""))
+        ids.append(eco_id)
+        status = row.get("certification_status")
+        if status not in ALLOWED_CERTIFICATION_STATUSES:
+            failures.append(f"{eco_id}: invalid certification_status {status!r}")
+        if row.get("cross_ecosystem_equivalence_claimed") is not False:
+            failures.append(f"{eco_id}: cross_ecosystem_equivalence_claimed must be false")
+        supported = row.get("capabilities_supported")
+        unsupported = row.get("capabilities_unsupported")
+        if not isinstance(supported, list) or not isinstance(unsupported, list):
+            failures.append(f"{eco_id}: capabilities_supported and capabilities_unsupported must be lists")
+            continue
+        overlap = sorted(set(supported) & set(unsupported))
+        if overlap:
+            failures.append(f"{eco_id}: overlapping supported and unsupported capabilities {overlap}")
+        if not unsupported:
+            failures.append(f"{eco_id}: capabilities_unsupported must explicitly list unsupported boundaries")
+        for required_obj in (
+            "tool_versions",
+            "denominator_and_exclusion_boundaries",
+            "same_series_base_head_fixtures",
+            "real_collection_evidence",
+            "core_replay_acceptance",
+        ):
+            if not isinstance(row.get(required_obj), dict) or not row[required_obj]:
+                failures.append(f"{eco_id}: missing or empty {required_obj}")
+        for required_list in ("promotion_criteria", "verification_commands"):
+            if not isinstance(row.get(required_list), list) or not row[required_list]:
+                failures.append(f"{eco_id}: missing or empty {required_list}")
+        if status == "not_certified":
+            if supported:
+                failures.append(f"{eco_id}: not_certified ecosystem must not claim supported capabilities")
+            fixtures = row.get("same_series_base_head_fixtures") or {}
+            if fixtures.get("status") == "present":
+                failures.append(f"{eco_id}: not_certified ecosystem cannot claim present base/head fixtures")
+            replay = row.get("core_replay_acceptance") or {}
+            if str(replay.get("status", "")).startswith("accepted"):
+                failures.append(f"{eco_id}: not_certified ecosystem cannot claim accepted Core replay")
+            if row.get("gateprobes_plugin") is not None:
+                failures.append(f"{eco_id}: not_certified ecosystem should not claim a certified gateprobes_plugin")
+        elif status == "certified_bounded":
+            if not supported:
+                failures.append(f"{eco_id}: certified_bounded ecosystem must list supported capabilities")
+            if not row.get("gateprobes_plugin"):
+                failures.append(f"{eco_id}: certified_bounded ecosystem must name its gateprobes_plugin")
+            if not isinstance(row.get("series_identity"), dict) or not row["series_identity"]:
+                failures.append(f"{eco_id}: certified_bounded ecosystem must record series_identity")
+    if len(ids) != len(set(ids)):
+        failures.append("collector-certification.json contains duplicate ecosystem IDs")
+    missing_ids = [eco_id for eco_id in REQUIRED_CERTIFICATION_ECOSYSTEMS if eco_id not in ids]
+    if missing_ids:
+        failures.append(f"collector-certification.json missing required ecosystem tracks: {missing_ids}")
+    try:
+        doc_text = doc_path.read_text(errors="replace")
+    except OSError as error:
+        failures.append(f"missing docs/quality/collector-certification.md: {error}")
+    else:
+        if "collector-certification.json" not in doc_text:
+            failures.append("collector-certification.md must reference collector-certification.json")
+        for eco_id in REQUIRED_CERTIFICATION_ECOSYSTEMS:
+            if eco_id not in doc_text:
+                failures.append(f"collector-certification.md missing required ecosystem track {eco_id}")
+    return failures
+
+
+def python_oracle_retirement_failures(root: Path = ROOT) -> list[str]:
+    """Validate C/D-class Python oracle retirement ledger against boundary, handoff pins, and filesystem."""
+    ledger_path = root / "docs" / "quality" / "python-oracle-retirement.json"
+    boundary_path = root / "docs" / "quality" / "python-boundary.json"
+    handoff_path = root / "docs" / "quality" / "ci-plugin-test-handoff.json"
+    doc_path = root / "docs" / "quality" / "python-retention.md"
+    failures: list[str] = []
+    try:
+        ledger = json.loads(ledger_path.read_text())
+        boundary = json.loads(boundary_path.read_text())
+        handoff = json.loads(handoff_path.read_text())
+    except (OSError, json.JSONDecodeError) as error:
+        return [f"cannot read python oracle retirement inputs: {error}"]
+    if not isinstance(ledger, dict) or ledger.get("schema") != "python-oracle-retirement-review/v1":
+        return ["python-oracle-retirement.json must use schema python-oracle-retirement-review/v1"]
+    expected_cd = {
+        row["module"]: row["category"]
+        for row in boundary.get("modules", [])
+        if row.get("category") in ("C", "D")
+    }
+    guarded = handoff.get("guarded_sources", {})
+    transferred = handoff.get("transferred_sources", {})
+    rows = ledger.get("modules")
+    if not isinstance(rows, list) or not rows:
+        return ["python-oracle-retirement.json requires a non-empty modules list"]
+    seen: dict[str, dict] = {}
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("module"), str):
+            failures.append("python-oracle-retirement.json module entry must be an object with module path")
+            continue
+        mod = row["module"]
+        if mod in seen:
+            failures.append(f"duplicate python oracle retirement row: {mod}")
+        seen[mod] = row
+    if set(seen) != set(expected_cd):
+        missing = sorted(set(expected_cd) - set(seen))
+        extra = sorted(set(seen) - set(expected_cd))
+        failures.append(f"C/D module inventory mismatch: missing={missing}, extra={extra}")
+    for mod, row in sorted(seen.items()):
+        cat = row.get("category")
+        if mod in expected_cd and cat != expected_cd[mod]:
+            failures.append(f"{mod}: category {cat!r} does not match python-boundary.json {expected_cd[mod]!r}")
+        disp = row.get("disposition")
+        if disp not in ALLOWED_ORACLE_DISPOSITIONS:
+            failures.append(f"{mod}: invalid disposition {disp!r}")
+        path = root / mod
+        exists = path.is_file()
+        if row.get("present_in_repo") is not exists:
+            failures.append(f"{mod}: present_in_repo={row.get('present_in_repo')!r} disagrees with filesystem ({exists})")
+        in_guarded = mod in guarded
+        in_transferred = mod in transferred
+        if row.get("pinned_in_handoff_guarded_sources") is not in_guarded:
+            failures.append(f"{mod}: pinned_in_handoff_guarded_sources disagrees with ci-plugin-test-handoff.json")
+        if row.get("pinned_in_handoff_transferred_sources") is not in_transferred:
+            failures.append(f"{mod}: pinned_in_handoff_transferred_sources disagrees with ci-plugin-test-handoff.json")
+        sha = row.get("sha256")
+        if not re.fullmatch(r"[0-9a-f]{64}", str(sha)):
+            failures.append(f"{mod}: invalid sha256 {sha!r}")
+        if exists:
+            actual_sha = hashlib.sha256(path.read_bytes()).hexdigest()
+            if sha != actual_sha:
+                failures.append(f"{mod}: sha256 mismatch (ledger={sha}, actual={actual_sha})")
+            if disp != "RETAIN":
+                failures.append(f"{mod}: present module must have disposition RETAIN, got {disp!r}")
+        else:
+            if disp == "RETAIN":
+                failures.append(f"{mod}: absent module cannot have disposition RETAIN")
+            if disp == "TRANSFERRED_ABSENT_IN_CORE":
+                if not in_transferred or sha != transferred.get(mod):
+                    failures.append(f"{mod}: TRANSFERRED_ABSENT_IN_CORE sha256 must match transferred_sources pin")
+        if in_guarded:
+            if disp != "RETAIN":
+                failures.append(f"{mod}: guarded_sources pinned module cannot be retired without handoff renewal")
+            if sha != guarded.get(mod):
+                failures.append(f"{mod}: sha256 disagrees with ci-plugin-test-handoff.json guarded_sources")
+        if disp == "RETAIN":
+            preconds = row.get("retirement_preconditions")
+            if not isinstance(preconds, list) or not preconds:
+                failures.append(f"{mod}: RETAIN module requires non-empty retirement_preconditions")
+        for list_field in ("active_repo_callers", "text_or_contract_callers", "retired_snapshot_callers", "workflow_callers"):
+            callers = row.get(list_field)
+            if not isinstance(callers, list):
+                failures.append(f"{mod}: {list_field} must be a list")
+                continue
+            for caller in callers:
+                if not isinstance(caller, str) or not (root / caller).is_file():
+                    failures.append(f"{mod}: nonexistent caller path {caller!r} in {list_field}")
+    drivers = ledger.get("supporting_corpus_drivers")
+    if not isinstance(drivers, list) or not drivers:
+        failures.append("python-oracle-retirement.json requires supporting_corpus_drivers")
+    else:
+        for drv in drivers:
+            rel = drv.get("path", "")
+            drv_path = root / rel
+            if not drv_path.is_file():
+                failures.append(f"supporting corpus driver missing: {rel}")
+            elif hashlib.sha256(drv_path.read_bytes()).hexdigest() != drv.get("sha256"):
+                failures.append(f"supporting corpus driver sha256 mismatch: {rel}")
+    try:
+        doc_text = doc_path.read_text(errors="replace")
+    except OSError as error:
+        failures.append(f"missing docs/quality/python-retention.md: {error}")
+    else:
+        if "python-oracle-retirement.json" not in doc_text:
+            failures.append("python-retention.md must reference python-oracle-retirement.json")
+        for mod in sorted(expected_cd):
+            if Path(mod).name not in doc_text:
+                failures.append(f"python-retention.md missing C/D module {Path(mod).name}")
+    return failures
+
+
 def run(output: Path, pure: bool = False) -> int:
     link_failures = local_links()
     sandbox_failures = sandbox_wording_failures()
@@ -504,6 +724,8 @@ def run(output: Path, pure: bool = False) -> int:
         diagnostic_failures = diagnostic_code_failures()
     except OSError as error:
         diagnostic_failures = [f"cannot read the diagnostic registry or documentation: {error}"]
+    cert_failures = collector_certification_failures()
+    retirement_failures = python_oracle_retirement_failures()
     english_config = ROOT / "docs" / "configuration.md"
     chinese_config = ROOT / "docs" / "configuration.zh-CN.md"
     schema_catalog = ROOT / "schema" / "README.md"
@@ -557,10 +779,16 @@ def run(output: Path, pure: bool = False) -> int:
     engineering_policy = {"failures": policy_failures, "status": "fail" if policy_failures else "pass"}
     diagnostic_codes = {"failures": diagnostic_failures,
                         "status": "fail" if diagnostic_failures else "pass"}
+    collector_certification = {"failures": cert_failures,
+                               "status": "fail" if cert_failures else "pass"}
+    python_oracle_retirement = {"failures": retirement_failures,
+                                "status": "fail" if retirement_failures else "pass"}
     status_pass = (not link_failures and language_docs_valid and executable_ok
                    and machine_schema_valid and manifest_schema_valid and registry_schema_valid
                    and sandbox_wording["status"] == "pass" and engineering_policy["status"] == "pass"
-                   and diagnostic_codes["status"] == "pass")
+                   and diagnostic_codes["status"] == "pass"
+                   and collector_certification["status"] == "pass"
+                   and python_oracle_retirement["status"] == "pass")
     result = {
         **metadata(tool="docs-consistency"), "mode": "pure" if pure else "full",
         "link_failures": link_failures, "examples": executable["examples"],
@@ -571,6 +799,8 @@ def run(output: Path, pure: bool = False) -> int:
         "machine_schema_valid": machine_schema_valid, "manifest_schema_valid": manifest_schema_valid,
         "registry_schema_valid": registry_schema_valid, "sandbox_wording": sandbox_wording,
         "engineering_policy": engineering_policy, "diagnostic_codes": diagnostic_codes,
+        "collector_certification": collector_certification,
+        "python_oracle_retirement": python_oracle_retirement,
         "status": "pass" if status_pass else "fail",
     }
     write_json(output, result)
@@ -582,6 +812,10 @@ def run(output: Path, pure: bool = False) -> int:
         if diagnostic_failures:
             fail("configuration diagnostic registry/documentation check failed: "
                  + "; ".join(diagnostic_failures))
+        if cert_failures:
+            fail("collector certification ledger check failed: " + "; ".join(cert_failures))
+        if retirement_failures:
+            fail("python oracle retirement ledger check failed: " + "; ".join(retirement_failures))
         fail("documentation, examples, or schema synchronization failed")
     return 0
 

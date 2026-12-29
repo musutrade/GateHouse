@@ -88,7 +88,8 @@ class DocsExecutionTests(unittest.TestCase):
                       "manifest_schema_valid", "registry_schema_valid"):
             self.assertTrue(report[field])
         self.assertEqual(report["link_failures"], [])
-        for field in ("migration", "sandbox_wording", "engineering_policy"):
+        for field in ("migration", "sandbox_wording", "engineering_policy",
+                      "collector_certification", "python_oracle_retirement"):
             self.assertEqual(report[field]["status"], "pass")
 
     def test_each_cli_failure_and_migration_schema_drift_still_blocks(self):
@@ -122,6 +123,8 @@ class DocsExecutionTests(unittest.TestCase):
         self.assertEqual(report["link_failures"], [])
         self.assertEqual(report["sandbox_wording"]["status"], "pass")
         self.assertEqual(report["engineering_policy"]["status"], "pass")
+        self.assertEqual(report["collector_certification"]["status"], "pass")
+        self.assertEqual(report["python_oracle_retirement"]["status"], "pass")
 
 
 class DocsConsistencySandboxWordingTests(unittest.TestCase):

@@ -1,0 +1,578 @@
+{
+  "schema": "python-oracle-retirement-review/v1",
+  "issue": "https://github.com/musutrade/GateHouse/issues/217",
+  "engineering_policy_impact": "The relevant Engineering Policy semantics are unchanged. Zero SHA-256 pinned guarded_sources were modified and zero compatibility tests were deleted. Every active C-class and D-class module is retained with exact blocking callers, handoff pins, rollback dependencies, and concrete retirement preconditions.",
+  "source_inventories": {
+    "current_tracked_boundary": "docs/quality/python-boundary.json",
+    "gh152_frozen_boundary": "docs/quality/gh-152/python-boundary.json",
+    "plugin_handoff": "docs/quality/ci-plugin-test-handoff.json",
+    "plugin_dependency_audit": "docs/quality/issue-11/plugin-dependencies.json"
+  },
+  "summary": {
+    "c_class_total": 8,
+    "c_class_retain": 8,
+    "d_class_total": 5,
+    "d_class_retain": 3,
+    "d_class_transferred_absent_in_core": 2,
+    "retired_in_this_review": 0
+  },
+  "modules": [
+    {
+      "module": "tools/quality/collector_runner.py",
+      "category": "C",
+      "present_in_repo": true,
+      "sha256": "9dc0321243e388295572c49c0848310da0ff8bf7ba29f006446ed102b8646dcb",
+      "disposition": "RETAIN",
+      "pinned_in_handoff_guarded_sources": true,
+      "pinned_in_handoff_transferred_sources": false,
+      "in_plugin_dependency_audit": true,
+      "plugin_dependency_importers": [
+        "rust_collector_contract",
+        "rust_collector_entry",
+        "test_rust_collector_contract",
+        "test_typescript_reference",
+        "typescript_acceptance"
+      ],
+      "external_gateprobes_consumers": [
+        "GateProbes/tools/release/pinned_core.py",
+        "GateProbes/plugins/typescript-risk/test-core.cjs"
+      ],
+      "active_repo_callers": [
+        "tools/quality/tests/test_collector_runner.py"
+      ],
+      "text_or_contract_callers": [
+        "tools/quality/tests/test_core_test_selection.py"
+      ],
+      "retired_snapshot_callers": [
+        "retired/legacy-collector/snapshot/tools/quality/rust_collector_contract.py",
+        "retired/legacy-collector/snapshot/tools/quality/tests/test_rust_collector_contract.py"
+      ],
+      "workflow_callers": [],
+      "rollback_dependencies": [
+        "GH-151 generic authority rollback window",
+        "core-plugin-test-handoff/v2 guarded_sources pin",
+        "GateProbes pinned_core.py transport verification"
+      ],
+      "retirement_preconditions": [
+        "Migrate GateProbes pinned_core.py, plugins/typescript-risk/test-core.cjs, and delegated legacy compatibility suites off Python collector_runner.py onto Rust Core transport acceptance.",
+        "Renew docs/quality/ci-plugin-test-handoff.json and docs/quality/issue-11/plugin-dependencies.json with genuine GateProbes CI evidence removing collector_runner.py from guarded_sources.",
+        "Preserve equivalent positive/negative subprocess transport coverage from test_collector_runner.py and retired/legacy-collector in Rust Core tests.",
+        "Close the GH-151 rollback window and archive source, hash, corpus, and decision evidence per Engineering Policy §8."
+      ]
+    },
+    {
+      "module": "tools/quality/cross_component.py",
+      "category": "C",
+      "present_in_repo": true,
+      "sha256": "a861c3e3f3ab9a79a036c6ac41a1a0883fef553a3723878d721d2032f3833111",
+      "disposition": "RETAIN",
+      "pinned_in_handoff_guarded_sources": true,
+      "pinned_in_handoff_transferred_sources": false,
+      "in_plugin_dependency_audit": true,
+      "plugin_dependency_importers": [
+        "policy_engine"
+      ],
+      "external_gateprobes_consumers": [],
+      "active_repo_callers": [
+        "tools/quality/policy_engine.py"
+      ],
+      "text_or_contract_callers": [],
+      "retired_snapshot_callers": [],
+      "workflow_callers": [],
+      "rollback_dependencies": [
+        "GH-151 generic authority rollback window",
+        "core-plugin-test-handoff/v2 guarded_sources pin",
+        "tools/harness-gate/quality-core/policy_tests.rs differential oracle via policy_engine.py"
+      ],
+      "retirement_preconditions": [
+        "Replace live Python policy-oracle differential execution in quality-core/policy_tests.rs and tools/quality/fixtures/generic-core/replay.py with frozen golden assertions.",
+        "Retire jointly with tools/quality/policy_engine.py after renewing docs/quality/ci-plugin-test-handoff.json with GateProbes CI evidence.",
+        "Verify equivalent cross-component provenance/contract negative coverage remains in Rust Core tests, close GH-151 rollback window, and archive per Engineering Policy §8."
+      ]
+    },
+    {
+      "module": "tools/quality/harness_evidence.py",
+      "category": "C",
+      "present_in_repo": true,
+      "sha256": "fcb07569d8fa386fb11324003ba939a9bf2522a7baf60a7ef9194ac703414368",
+      "disposition": "RETAIN",
+      "pinned_in_handoff_guarded_sources": true,
+      "pinned_in_handoff_transferred_sources": false,
+      "in_plugin_dependency_audit": true,
+      "plugin_dependency_importers": [
+        "collector_runner",
+        "cross_component",
+        "policy_engine",
+        "policy_ratchet",
+        "project_report",
+        "rust_collector_contract",
+        "rust_collector_delivery",
+        "rust_collector_project",
+        "rust_native_policy",
+        "test_rust_collector_contract",
+        "test_rust_collector_project",
+        "test_typescript_acceptance",
+        "test_typescript_contracts",
+        "test_typescript_reference",
+        "test_typescript_semantics",
+        "typescript_acceptance",
+        "typescript_advisory",
+        "typescript_contracts",
+        "typescript_reference",
+        "typescript_semantics"
+      ],
+      "external_gateprobes_consumers": [
+        "GateProbes/tools/release/pinned_core.py",
+        "GateProbes/plugins/http-json-contract/contract.py",
+        "GateProbes/plugins/rust-source-risk/contract.py"
+      ],
+      "active_repo_callers": [
+        "tools/harness-gate/fixtures/workflow/compiler/acceptance.py",
+        "tools/harness-gate/quality-core/tests/policy_reference.py",
+        "tools/harness-gate/quality-core/tests/reference.py",
+        "tools/quality/collector_runner.py",
+        "tools/quality/cross_component.py",
+        "tools/quality/fixtures/generic-core/replay.py",
+        "tools/quality/policy_engine.py",
+        "tools/quality/policy_ratchet.py",
+        "tools/quality/project_report.py",
+        "tools/quality/rust_reference.py",
+        "tools/quality/rust_reference_cached.py",
+        "tools/quality/tests/test_collector_runner.py",
+        "tools/quality/tests/test_harness_evidence.py",
+        "tools/quality/tests/test_policy_engine.py",
+        "tools/quality/tests/test_policy_ratchet.py",
+        "tools/quality/tests/test_project_report.py",
+        "tools/quality/tests/test_rust_reference.py",
+        "tools/quality/tests/test_typescript_policy.py"
+      ],
+      "text_or_contract_callers": [
+        "tools/quality/tests/test_core_test_selection.py"
+      ],
+      "retired_snapshot_callers": [
+        "retired/legacy-collector/snapshot/tools/quality/rust_collector_contract.py",
+        "retired/legacy-collector/snapshot/tools/quality/rust_collector_delivery.py",
+        "retired/legacy-collector/snapshot/tools/quality/tests/test_rust_collector_contract.py"
+      ],
+      "workflow_callers": [],
+      "rollback_dependencies": [
+        "GH-151 generic authority rollback window",
+        "core-plugin-test-handoff/v2 guarded_sources pin",
+        "Active ci.yml quality-generic-shadow job (via rust_reference_cached.py)",
+        "GateProbes pinned_core.py / http-json-contract / rust-source-risk contract checks"
+      ],
+      "retirement_preconditions": [
+        "Migrate GateProbes pinned_core.py, plugins/http-json-contract/contract.py, and plugins/rust-source-risk/contract.py to released Rust Core binary validation.",
+        "Replace live Python evidence oracle imports in tools/harness-gate/quality-core/tests/{reference,policy_reference}.py, tools/harness-gate/fixtures/workflow/compiler/acceptance.py, and rust_reference_cached.py.",
+        "Renew docs/quality/ci-plugin-test-handoff.json with fresh GateProbes CI evidence removing harness_evidence.py from guarded_sources.",
+        "Retain equivalent positive/negative evidence validation tests in Rust, close GH-151 rollback window, and archive per Engineering Policy §8."
+      ]
+    },
+    {
+      "module": "tools/quality/policy_engine.py",
+      "category": "C",
+      "present_in_repo": true,
+      "sha256": "a3ac2948eec2a27b3968e531c2e6f9e7f797afd832f819190734aa545388e619",
+      "disposition": "RETAIN",
+      "pinned_in_handoff_guarded_sources": true,
+      "pinned_in_handoff_transferred_sources": false,
+      "in_plugin_dependency_audit": true,
+      "plugin_dependency_importers": [
+        "project_report",
+        "test_typescript_contracts",
+        "typescript_acceptance",
+        "typescript_contracts"
+      ],
+      "external_gateprobes_consumers": [],
+      "active_repo_callers": [
+        "tools/harness-gate/quality-core/tests/policy_reference.py",
+        "tools/quality/fixtures/generic-core/replay.py",
+        "tools/quality/project_report.py",
+        "tools/quality/rust_reference.py",
+        "tools/quality/tests/test_policy_engine.py",
+        "tools/quality/tests/test_policy_ratchet.py",
+        "tools/quality/tests/test_project_report.py",
+        "tools/quality/tests/test_rust_reference.py",
+        "tools/quality/tests/test_typescript_policy.py"
+      ],
+      "text_or_contract_callers": [
+        "tools/quality/tests/test_python_retention.py"
+      ],
+      "retired_snapshot_callers": [],
+      "workflow_callers": [],
+      "rollback_dependencies": [
+        "GH-151 generic authority rollback window",
+        "core-plugin-test-handoff/v2 guarded_sources pin",
+        "Active ci.yml quality-generic-shadow job (via rust_reference.py)",
+        "rust-generic-shadow.yml differential corpus replay"
+      ],
+      "retirement_preconditions": [
+        "Replace live Python policy oracle execution in quality-core/policy_tests.rs, generic-core/replay.py, and ci.yml quality-generic-shadow with frozen golden corpus checks and Rust-only tests.",
+        "Renew docs/quality/ci-plugin-test-handoff.json with GateProbes CI evidence removing policy_engine.py from guarded_sources.",
+        "Preserve all positive/negative policy evaluation cases in Rust Core tests, close GH-151 rollback window, and archive source/hash/corpus per Engineering Policy §8."
+      ]
+    },
+    {
+      "module": "tools/quality/policy_ratchet.py",
+      "category": "C",
+      "present_in_repo": true,
+      "sha256": "90eeb951393bed7393d5ed1a223c533e18c986ecb63ad06c7fbceeecef640620",
+      "disposition": "RETAIN",
+      "pinned_in_handoff_guarded_sources": true,
+      "pinned_in_handoff_transferred_sources": false,
+      "in_plugin_dependency_audit": true,
+      "plugin_dependency_importers": [
+        "policy_engine"
+      ],
+      "external_gateprobes_consumers": [],
+      "active_repo_callers": [
+        "tools/harness-gate/quality-core/tests/policy_reference.py",
+        "tools/quality/policy_engine.py"
+      ],
+      "text_or_contract_callers": [],
+      "retired_snapshot_callers": [],
+      "workflow_callers": [],
+      "rollback_dependencies": [
+        "GH-151 generic authority rollback window",
+        "core-plugin-test-handoff/v2 guarded_sources pin",
+        "quality-core/policy_tests.rs differential ratchet oracle"
+      ],
+      "retirement_preconditions": [
+        "Retire jointly with tools/quality/policy_engine.py once live Python differential oracle calls in quality-core/policy_tests.rs and generic-core/replay.py are replaced by frozen goldens.",
+        "Renew docs/quality/ci-plugin-test-handoff.json with GateProbes CI evidence removing policy_ratchet.py from guarded_sources.",
+        "Ensure equivalent debt/lineage/exception negative coverage remains in Rust Core and Lean 4 verified kernels, close GH-151 rollback window, and archive per Engineering Policy §8."
+      ]
+    },
+    {
+      "module": "tools/quality/project_model.py",
+      "category": "C",
+      "present_in_repo": true,
+      "sha256": "d1d493bbd4566b8aaf469d0f28fdee89a3c3a3e3ebfe3e1068b9d93e90d1b196",
+      "disposition": "RETAIN",
+      "pinned_in_handoff_guarded_sources": true,
+      "pinned_in_handoff_transferred_sources": false,
+      "in_plugin_dependency_audit": true,
+      "plugin_dependency_importers": [
+        "collector_runner",
+        "harness_evidence",
+        "policy_engine",
+        "policy_ratchet",
+        "project_report",
+        "rust_collector_project",
+        "rust_native_config",
+        "rust_native_policy",
+        "test_rust_collector_project",
+        "test_typescript_reference",
+        "typescript_contracts",
+        "typescript_reference",
+        "typescript_semantics"
+      ],
+      "external_gateprobes_consumers": [
+        "GateProbes/tools/release/pinned_core.py"
+      ],
+      "active_repo_callers": [
+        "tools/harness-gate/fixtures/workflow/compiler/acceptance.py",
+        "tools/harness-gate/quality-core/tests/policy_reference.py",
+        "tools/harness-gate/quality-core/tests/reference.py",
+        "tools/quality/collector_runner.py",
+        "tools/quality/fixtures/generic-core/replay.py",
+        "tools/quality/harness_evidence.py",
+        "tools/quality/policy_engine.py",
+        "tools/quality/policy_ratchet.py",
+        "tools/quality/project_report.py",
+        "tools/quality/rust_reference.py",
+        "tools/quality/tests/rust_collector_clean_host.py",
+        "tools/quality/tests/test_policy_ratchet.py",
+        "tools/quality/tests/test_project_model.py",
+        "tools/quality/tests/test_typescript_policy.py"
+      ],
+      "text_or_contract_callers": [
+        "tools/quality/tests/test_core_test_selection.py"
+      ],
+      "retired_snapshot_callers": [],
+      "workflow_callers": [],
+      "rollback_dependencies": [
+        "GH-151 generic authority rollback window",
+        "core-plugin-test-handoff/v2 guarded_sources pin",
+        "GateProbes pinned_core.py and quality-core Rust differential tests"
+      ],
+      "retirement_preconditions": [
+        "Migrate GateProbes pinned_core.py and Core Python harnesses (compiler/acceptance.py, quality-core/tests/*.py, rust_collector_clean_host.py) off Python project_model.py.",
+        "Renew docs/quality/ci-plugin-test-handoff.json with fresh GateProbes CI evidence removing project_model.py from guarded_sources.",
+        "Retain equivalent subject/project identity validation tests in Rust Core, close GH-151 rollback window, and archive per Engineering Policy §8."
+      ]
+    },
+    {
+      "module": "tools/quality/project_report.py",
+      "category": "C",
+      "present_in_repo": true,
+      "sha256": "ff1a83d66fa63f988faad8a586e2f8ce9ad7c2f37d4e39c83841da6662c2acd5",
+      "disposition": "RETAIN",
+      "pinned_in_handoff_guarded_sources": true,
+      "pinned_in_handoff_transferred_sources": false,
+      "in_plugin_dependency_audit": true,
+      "plugin_dependency_importers": [
+        "test_typescript_contracts",
+        "typescript_contracts"
+      ],
+      "external_gateprobes_consumers": [],
+      "active_repo_callers": [
+        "tools/harness-gate/quality-core/tests/policy_reference.py",
+        "tools/quality/fixtures/generic-core/replay.py",
+        "tools/quality/tests/test_project_report.py"
+      ],
+      "text_or_contract_callers": [
+        "tools/quality/tests/test_python_retention.py"
+      ],
+      "retired_snapshot_callers": [],
+      "workflow_callers": [],
+      "rollback_dependencies": [
+        "GH-151 generic authority rollback window",
+        "core-plugin-test-handoff/v2 guarded_sources pin",
+        "quality-core/policy_tests.rs differential project report oracle"
+      ],
+      "retirement_preconditions": [
+        "Replace live Python project_report.py oracle calls in quality-core/policy_tests.rs and generic-core/replay.py with frozen golden report assertions.",
+        "Migrate remaining test_project_report.py assertions to Rust Core and renew docs/quality/ci-plugin-test-handoff.json with GateProbes CI evidence.",
+        "Close GH-151 rollback window and archive source/hash/corpus per Engineering Policy §8."
+      ]
+    },
+    {
+      "module": "tools/quality/quality_evidence.py",
+      "category": "C",
+      "present_in_repo": true,
+      "sha256": "8938ce2fc2d49caf2e3f3dac284fe3d07a13a3da9cbd8e1e729f011e2d5d145e",
+      "disposition": "RETAIN",
+      "pinned_in_handoff_guarded_sources": true,
+      "pinned_in_handoff_transferred_sources": false,
+      "in_plugin_dependency_audit": true,
+      "plugin_dependency_importers": [
+        "harness_evidence",
+        "project_model"
+      ],
+      "external_gateprobes_consumers": [
+        "GateProbes/tools/release/pinned_core.py"
+      ],
+      "active_repo_callers": [
+        "tools/quality/complexity_analyzer.py",
+        "tools/quality/function_risk.py",
+        "tools/quality/harness_evidence.py",
+        "tools/quality/project_model.py",
+        "tools/quality/tests/test_complexity_analyzer.py",
+        "tools/quality/tests/test_quality_evidence.py"
+      ],
+      "text_or_contract_callers": [
+        "tools/quality/tests/test_core_test_selection.py",
+        "tools/quality/tests/test_python_retention.py"
+      ],
+      "retired_snapshot_callers": [],
+      "workflow_callers": [],
+      "rollback_dependencies": [
+        "Active required CI quality-coverage risk stage (complexity_analyzer.py & function_risk.py legacy complexity-evidence integrity)",
+        "GH-151 generic authority rollback window",
+        "core-plugin-test-handoff/v2 guarded_sources pin",
+        "GateProbes pinned_core.py"
+      ],
+      "retirement_preconditions": [
+        "Decouple or migrate active required CI legacy complexity-evidence validation in complexity_analyzer.py and function_risk.py (explicit mixed-role exception in python-retention.md and test_python_retention.py).",
+        "Remove remaining C-class imports (harness_evidence.py, project_model.py) and GateProbes pinned_core.py dependency, then renew docs/quality/ci-plugin-test-handoff.json.",
+        "Preserve equivalent schema/integrity validation coverage, close rollback dependency, and archive per Engineering Policy §8."
+      ]
+    },
+    {
+      "module": "tools/quality/rust_equivalence.py",
+      "category": "D",
+      "present_in_repo": true,
+      "sha256": "bb3ac19e54f6b44949f492e2d9b0a127f06bddc9be9052f0768c492ec4726498",
+      "disposition": "RETAIN",
+      "pinned_in_handoff_guarded_sources": false,
+      "pinned_in_handoff_transferred_sources": false,
+      "in_plugin_dependency_audit": false,
+      "plugin_dependency_importers": [],
+      "external_gateprobes_consumers": [],
+      "active_repo_callers": [
+        "tools/quality/tests/test_rust_equivalence.py"
+      ],
+      "text_or_contract_callers": [
+        "tools/quality/tests/test_fixture_ownership.py"
+      ],
+      "retired_snapshot_callers": [],
+      "workflow_callers": [],
+      "rollback_dependencies": [
+        "GH-118 retrospective Rust equivalence acceptance replay (GH-96 / GH-97 window)",
+        "Required Core test suite test_rust_equivalence.py and test_fixture_ownership.py"
+      ],
+      "retirement_preconditions": [
+        "Port or formally archive the GH-96/GH-97 retrospective equivalence replay window and its fail-closed negative tests (missing run, duplicate head/run, tampered archive) in test_rust_equivalence.py.",
+        "Update test_fixture_ownership.py D11 assertion in the same reviewed retirement PR after rust_reference.py retirement preconditions are met.",
+        "Archive source, SHA-256 hash, corpus, and decision records per Engineering Policy §8."
+      ]
+    },
+    {
+      "module": "tools/quality/rust_reference.py",
+      "category": "D",
+      "present_in_repo": true,
+      "sha256": "815013865e6b90662b9bfd81a33ede6999fc1dd5d3e37727f58be2b162fbf260",
+      "disposition": "RETAIN",
+      "pinned_in_handoff_guarded_sources": true,
+      "pinned_in_handoff_transferred_sources": false,
+      "in_plugin_dependency_audit": false,
+      "plugin_dependency_importers": [],
+      "external_gateprobes_consumers": [],
+      "active_repo_callers": [
+        "tools/quality/rust_equivalence.py",
+        "tools/quality/rust_reference_cached.py",
+        "tools/quality/tests/test_rust_reference.py",
+        "tools/quality/tests/test_rust_reference_sources.py",
+        "tools/quality/tests/test_typescript_policy.py"
+      ],
+      "text_or_contract_callers": [
+        "tools/quality/tests/test_fixture_ownership.py"
+      ],
+      "retired_snapshot_callers": [],
+      "workflow_callers": [],
+      "rollback_dependencies": [
+        "Active .github/workflows/ci.yml quality-generic-shadow job (invoked via rust_reference_cached.py)",
+        "core-plugin-test-handoff/v2 guarded_sources pin",
+        "GH-118 Rust equivalence acceptance window and GH-151 rollback window"
+      ],
+      "retirement_preconditions": [
+        "Replace or formally retire the .github/workflows/ci.yml quality-generic-shadow job (and its test_rust_equivalence.py workflow assertions).",
+        "Renew docs/quality/ci-plugin-test-handoff.json with GateProbes CI evidence removing rust_reference.py from guarded_sources.",
+        "Migrate or preserve equivalent projection/archive/negative coverage from test_rust_reference.py, test_rust_reference_sources.py, and test_typescript_policy.py.",
+        "Close GH-118/GH-151 rollback dependency and archive source/hash/corpus per Engineering Policy §8."
+      ]
+    },
+    {
+      "module": "tools/quality/rust_reference_cached.py",
+      "category": "D",
+      "present_in_repo": true,
+      "sha256": "4cd2d4a5140c00d1dfe767b90a39fc8d942d7a9ffc99181fb1296e250c31a4bc",
+      "disposition": "RETAIN",
+      "pinned_in_handoff_guarded_sources": false,
+      "pinned_in_handoff_transferred_sources": false,
+      "in_plugin_dependency_audit": false,
+      "plugin_dependency_importers": [],
+      "external_gateprobes_consumers": [],
+      "active_repo_callers": [
+        "tools/quality/tests/test_rust_reference.py"
+      ],
+      "text_or_contract_callers": [
+        "tools/quality/tests/test_ci_state.py",
+        "tools/quality/tests/test_rust_equivalence.py"
+      ],
+      "retired_snapshot_callers": [],
+      "workflow_callers": [
+        ".github/workflows/ci.yml"
+      ],
+      "rollback_dependencies": [
+        "Active .github/workflows/ci.yml quality-generic-shadow job directly invokes python3 tools/quality/rust_reference_cached.py"
+      ],
+      "retirement_preconditions": [
+        "Retire jointly with tools/quality/rust_reference.py once .github/workflows/ci.yml quality-generic-shadow no longer invokes rust_reference_cached.py.",
+        "Update test_rust_equivalence.py, test_rust_reference.py, and test_ci_state.py in the same reviewed workflow-retirement change and archive source/hash evidence per Engineering Policy §8."
+      ]
+    },
+    {
+      "module": "tools/quality/typescript_acceptance.py",
+      "category": "D",
+      "present_in_repo": false,
+      "sha256": "73d3f5a6cfb65b162863074c23815a6044fde64bd578423316e68503bb180342",
+      "disposition": "TRANSFERRED_ABSENT_IN_CORE",
+      "pinned_in_handoff_guarded_sources": false,
+      "pinned_in_handoff_transferred_sources": true,
+      "in_plugin_dependency_audit": true,
+      "plugin_dependency_importers": [
+        "test_typescript_acceptance",
+        "typescript_advisory"
+      ],
+      "external_gateprobes_consumers": [
+        "GateProbes/compatibility/legacy-core/snapshot/tools/quality/typescript_acceptance.py"
+      ],
+      "active_repo_callers": [],
+      "text_or_contract_callers": [
+        "tools/quality/core_isolation_check.py"
+      ],
+      "retired_snapshot_callers": [],
+      "workflow_callers": [],
+      "rollback_dependencies": [
+        "Removed from GateHouse in Issue #13 cleanup; absence enforced by core_isolation_check.py and test_plugin_source_cleanup.py; frozen copy retained in GateProbes compatibility/legacy-core/snapshot."
+      ],
+      "retirement_preconditions": [
+        "Already absent in GateHouse Core. Final archival/removal from GateProbes compatibility/legacy-core requires closing the legacy Angular/Vitest compatibility handoff and renewing docs/quality/ci-plugin-test-handoff.json."
+      ]
+    },
+    {
+      "module": "tools/quality/typescript_advisory.py",
+      "category": "D",
+      "present_in_repo": false,
+      "sha256": "2f1bb5b82b5b83717db499240c84028d6c9a9a77bdcd1ae5b4d6d0033c9ab3d5",
+      "disposition": "TRANSFERRED_ABSENT_IN_CORE",
+      "pinned_in_handoff_guarded_sources": false,
+      "pinned_in_handoff_transferred_sources": true,
+      "in_plugin_dependency_audit": true,
+      "plugin_dependency_importers": [
+        "test_typescript_advisory"
+      ],
+      "external_gateprobes_consumers": [
+        "GateProbes/compatibility/legacy-core/snapshot/tools/quality/typescript_advisory.py"
+      ],
+      "active_repo_callers": [],
+      "text_or_contract_callers": [
+        "tools/quality/core_isolation_check.py"
+      ],
+      "retired_snapshot_callers": [],
+      "workflow_callers": [
+        ".github/workflows/frontend-advisory.yml"
+      ],
+      "rollback_dependencies": [
+        "Removed from GateHouse in Issue #13 cleanup; absence enforced by core_isolation_check.py and test_plugin_source_cleanup.py; frozen copy retained in GateProbes compatibility/legacy-core/snapshot."
+      ],
+      "drift_notes": "Manual workflow_dispatch-only .github/workflows/frontend-advisory.yml (line 27) and docs/quality/typescript-certification.md still reference `python3 tools/quality/typescript_advisory.py`, even though that file was removed from GateHouse in Issue #13. Retire or redirect frontend-advisory.yml in a dedicated workflow-ownership update synchronized with docs/quality/release-ownership.json.",
+      "retirement_preconditions": [
+        "Already absent in GateHouse Core. Retire or redirect manual .github/workflows/frontend-advisory.yml (updating docs/quality/release-ownership.json and test_release_ownership.py), and close GateProbes compatibility/legacy-core handoff when legacy Angular replay is archived."
+      ]
+    }
+  ],
+  "supporting_corpus_drivers": [
+    {
+      "path": "tools/quality/fixtures/generic-core/authority.py",
+      "sha256": "d0b4a2cc1ae0edc2ce4271d116f9d20586c0ff2d5f1612233a7ceb812274e671",
+      "pinned_in_handoff_guarded_sources": true,
+      "disposition": "RETAIN",
+      "callers": [
+        ".github/workflows/rust-generic-shadow.yml"
+      ]
+    },
+    {
+      "path": "tools/quality/fixtures/generic-core/differential.py",
+      "sha256": "2449feadd88a7cd3267a74abda8c967e5bd539ca352e3952897e48e324d897c9",
+      "pinned_in_handoff_guarded_sources": true,
+      "disposition": "RETAIN",
+      "callers": [
+        "tools/quality/fixtures/generic-core/authority.py"
+      ]
+    },
+    {
+      "path": "tools/quality/fixtures/generic-core/profile_oracles.py",
+      "sha256": "af416eb7d9eb6aaa1c731b6b6aca487d9a3b55b77034f8a00426e54147e0777b",
+      "pinned_in_handoff_guarded_sources": true,
+      "disposition": "RETAIN",
+      "callers": [
+        "tools/quality/fixtures/generic-core/replay.py"
+      ]
+    },
+    {
+      "path": "tools/quality/fixtures/generic-core/replay.py",
+      "sha256": "2368be42324e77233c7ea34d52685025ccc6e8cb19e153aeefabc668efe2deed",
+      "pinned_in_handoff_guarded_sources": true,
+      "disposition": "RETAIN",
+      "callers": [
+        "tools/quality/tests/test_generic_core_corpus.py",
+        "tools/harness-gate/quality-core/tests/reference.py",
+        "tools/harness-gate/quality-core/tests/policy_reference.py",
+        "tools/quality/fixtures/generic-core/differential.py"
+      ]
+    }
+  ]
+}
