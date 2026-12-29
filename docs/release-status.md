@@ -1,11 +1,18 @@
 # Published releases and acceptance
 
-## Core 0.15.2 candidate (unreleased)
+## Core 0.15.2 published and accepted
 
-Prepared on branch `release/v0.15.2` to supersede failed Core publication `v0.15.1`.
-Fixes test-only single-process `SIGTERM` isolation in `src/verify/tests.rs` (for `cargo test --locked`) and test-only `max_eval_ms` flake in `src/audit/graph.rs`, reuses crates.io-published `gatehouse-runtime-protocol 0.6.1` and `gatehouse-verified-kernels 0.1.0`, and pins published [onboarding-presets 1.0.13](releases/onboarding-presets-1.0.13-acceptance.md) (29-step downloaded acceptance passed against both published Core `0.14.1` and the isolated Core `0.15.2` candidate).
-Local rehearsal passed full `cargo test --locked` (0 failures) and `cargo publish --package harness-gate --locked --dry-run`.
-See [0.15.2 candidate scope and repair notes](releases/0.15.2.zh-CN.md). Downloaded Core `0.15.2` and crates.io acceptance remain pending until `v0.15.2` is tagged and published.
+[Core v0.15.2](https://github.com/musutrade/GateHouse/releases/tag/v0.15.2) and
+crates.io (`harness-gate 0.15.2`, `gatehouse-runtime-protocol 0.6.1`,
+`gatehouse-verified-kernels 0.1.0`) are published from
+`af61667398ba11b9eb4a15d19eea57cd8655bd46` (PR #222).
+Exact-main CI `52452827185` and release `52453857109` passed on attempt 1 (9/9 jobs).
+Downloaded Linux binary verification (`29957030...`), `SHA256SUMS`, GitHub build
+provenance attestation, and downloaded [onboarding-presets 1.0.13](releases/onboarding-presets-1.0.13-acceptance.md)
+(29 real steps) passed. See the
+[0.15.2 release notes](releases/0.15.2.zh-CN.md) and
+[public verification receipt](releases/0.15.2-public-verification.md) for
+identities and limits.
 
 ## Core 0.15.1 historical candidate (Core publication failed)
 
