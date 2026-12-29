@@ -73,6 +73,12 @@ recollection under the same selection. Built-in gates (`builtin.secret-scan`
 and `builtin.architecture-audit`) may never be waived, and at most one waiver
 per verification step is permitted (multi-waiver ambiguity fails closed).
 
+GH-202 Phase 3 extends the selection to `gh202-phase3/1`, adding
+`quality-core/verified-kernels/src/{lease,adapter}.rs` under the blocking
+`quality-core` boundary while keeping all prior sources, thresholds,
+requiredness, debt, and ratchet rules unchanged and requiring fresh paired
+base/head recollection under the same selection.
+
 ### Normative policy deltas (GH-202 Phase 1 & GH-208 Track B)
 
 1. **Required-rule violation combination tightening (`GH-202 Phase 1`)**:

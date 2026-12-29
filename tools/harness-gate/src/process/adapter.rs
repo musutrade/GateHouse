@@ -12,6 +12,7 @@ use super::reader::{DEFAULT_CAPTURE_BYTES, DEFAULT_READER_DEADLINE};
 use super::signal::cancelled;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use gatehouse_verified_kernels::adapter as adapter_kernel;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -205,8 +206,14 @@ impl ReplayGuard {
         let mut state = self.state.lock().map_err(|_| {
             AdapterError::Protocol("replay guard state is poisoned; refusing request".into())
         })?;
-        state.seen.retain(|_, expiry| *expiry >= now_ms);
-        if state.seen.contains_key(nonce) {
+        let existing_expiry = state.seen.get(nonce).copied();
+        state
+            .seen
+            .retain(|_, expiry| adapter_kernel::nonce_is_retained(*expiry, now_ms));
+        if matches!(
+            adapter_kernel::evaluate_nonce_claim(true, existing_expiry, now_ms, false),
+            adapter_kernel::NonceClaimDecision::AlreadyUsed
+        ) {
             return Err(AdapterError::Protocol(
                 "adapter request nonce has already been used".into(),
             ));
@@ -217,7 +224,11 @@ impl ReplayGuard {
                 state.ledger = Some(super::replay::Ledger::open(state_dir)?);
             }
             let ledger = state.ledger.as_ref().expect("bound ledger");
-            if !ledger.matches_path(state_dir)? {
+            let scope_matches = ledger.matches_path(state_dir)?;
+            if matches!(
+                adapter_kernel::evaluate_nonce_claim(scope_matches, None, now_ms, false),
+                adapter_kernel::NonceClaimDecision::ScopeMismatch
+            ) {
                 return Err(AdapterError::Protocol("replay ledger scope changed".into()));
             }
             ledger.claim(nonce, issued_at_ms, expires_at_ms, now_ms)?;
@@ -525,23 +536,32 @@ fn validate_request_envelope_at(
             "adapter request nonce is required, path-safe, and must be at most 256 bytes".into(),
         ));
     }
-    if request.expires_at_ms <= request.issued_at_ms {
-        return Err(AdapterError::Protocol(
-            "adapter request validity window is invalid".into(),
-        ));
-    }
     let skew_ms = policy.clock_skew.as_millis().min(u64::MAX as u128) as u64;
-    if request.issued_at_ms > now_ms.saturating_add(skew_ms) {
-        return Err(AdapterError::Protocol(
-            "adapter request is issued in the future".into(),
-        ));
-    }
-    if request.expires_at_ms < now_ms.saturating_sub(skew_ms) {
-        return Err(AdapterError::Protocol("adapter request has expired".into()));
-    }
-    if let Some(max_age) = policy.max_request_age {
-        let max_age_ms = max_age.as_millis().min(u64::MAX as u128) as u64;
-        if request.expires_at_ms.saturating_sub(request.issued_at_ms) > max_age_ms {
+    let max_age_ms = policy
+        .max_request_age
+        .map(|max_age| max_age.as_millis().min(u64::MAX as u128) as u64);
+    match adapter_kernel::evaluate_time_window(
+        request.issued_at_ms,
+        request.expires_at_ms,
+        now_ms,
+        skew_ms,
+        max_age_ms,
+    ) {
+        adapter_kernel::TimeWindowDecision::Valid => {}
+        adapter_kernel::TimeWindowDecision::InvalidWindow => {
+            return Err(AdapterError::Protocol(
+                "adapter request validity window is invalid".into(),
+            ));
+        }
+        adapter_kernel::TimeWindowDecision::IssuedInFuture => {
+            return Err(AdapterError::Protocol(
+                "adapter request is issued in the future".into(),
+            ));
+        }
+        adapter_kernel::TimeWindowDecision::Expired => {
+            return Err(AdapterError::Protocol("adapter request has expired".into()));
+        }
+        adapter_kernel::TimeWindowDecision::ExceedsMaxAge => {
             return Err(AdapterError::Protocol(
                 "adapter request validity window exceeds host policy".into(),
             ));
@@ -578,7 +598,9 @@ fn validate_request_envelope_at(
         ));
     }
     let executable = VerifiedExecutable::open(&declaration.executable, &declaration.source_digest)?;
-    Ok((request.expires_at_ms.saturating_add(skew_ms), executable))
+    let accepted_until_ms =
+        adapter_kernel::accepted_until_u128(request.expires_at_ms, skew_ms) as u64;
+    Ok((accepted_until_ms, executable))
 }
 
 /// Executable whose digest was computed from one held file handle.

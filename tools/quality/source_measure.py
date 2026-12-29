@@ -22,7 +22,7 @@ from production_coverage import counts, require
 
 SERIES = {"analyzer": "harness-gate-rust-measure/0.4.0", "rule": "mccabe-rust-3/1",
           "instrumentation": "closure-black-box/1", "mapping": "insertions-utf8/1",
-          "selection": "gh202-phase2/1", "configuration": "compiler-target-production/4"}
+          "selection": "gh202-phase3/1", "configuration": "compiler-target-production/4"}
 MEASURER_IDENTITY = {"analyzer": "harness-gate-rust-measure", "version": "0.4.0",
                      "rule": "mccabe-rust-3"}
 PREFIX = "{ ::std::hint::black_box(()); "
@@ -146,7 +146,12 @@ SOURCE_FILES = sorted({"report_history/dashboard.rs", "report_history/dashboard/
     {"../quality-core/verified-kernels/src/evidence.rs",
      "../quality-core/verified-kernels/src/plan.rs",
      "../quality-core/verified-kernels/src/scheduler.rs",
-     "verify/plan.rs"})
+     "verify/plan.rs"} |
+    # GH-202 Phase 3: measure the new Lean 4 lease and adapter time-window/nonce
+    # kernels on BOTH commits under a distinct selection; prior series cannot be
+    # mixed and thresholds/hotspots are unchanged.
+    {"../quality-core/verified-kernels/src/adapter.rs",
+     "../quality-core/verified-kernels/src/lease.rs"})
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()

@@ -468,6 +468,190 @@ end SchedWaiverWitnessReplay
         "expected_unmutated": "BuiltinWaiverForbidden",
         "expected_mutated": "ApplyUniqueWaiver",
     },
+    {
+        "id": "lease_expiry_equality_bug",
+        "rust_rel": "src/lease.rs",
+        "target": "pub fn lease_is_expired(now: u64, expires_at: u64) -> bool {\n    now > expires_at\n}",
+        "replacement": "pub fn lease_is_expired(now: u64, expires_at: u64) -> bool {\n    now >= expires_at\n}",
+        "extracted_def": "lease.lease_is_expired",
+        "spec_rel": "proofs/LeaseSpec.lean",
+        "target_theorem": "lease_not_expired_at_equality",
+        "witness_input": {"now": 100, "expires_at": 100},
+        "witness_snippet": """
+section LeaseExpiryWitnessReplay
+open gatehouse_verified_kernels
+
+def leaseExpiryWitnessLabel : RustM Bool → String
+  | .ok true => "true"
+  | .ok false => "false"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ leaseExpiryWitnessLabel
+  (lease.lease_is_expired 100#u64 100#u64))
+
+end LeaseExpiryWitnessReplay
+""",
+        "expected_unmutated": "false",
+        "expected_mutated": "true",
+    },
+    {
+        "id": "lease_unknown_identity_stale",
+        "rust_rel": "src/lease.rs",
+        "target": "ProcessObservation::AliveIdentityUnknown => LeaseState::AliveIdentityUnknown,",
+        "replacement": "ProcessObservation::AliveIdentityUnknown => LeaseState::Stale,",
+        "extracted_def": "lease.classify_lease_state",
+        "spec_rel": "proofs/LeaseSpec.lean",
+        "target_theorem": "classify_live_and_unknown_identity_preserved",
+        "witness_input": {
+            "now": 200,
+            "expires_at": 100,
+            "observation": "AliveIdentityUnknown",
+        },
+        "witness_snippet": """
+section LeaseUnknownWitnessReplay
+open gatehouse_verified_kernels
+
+def leaseUnknownWitnessLabel : RustM lease.LeaseState → String
+  | .ok lease.LeaseState.Active => "Active"
+  | .ok lease.LeaseState.Stale => "Stale"
+  | .ok lease.LeaseState.AliveIdentityUnknown => "AliveIdentityUnknown"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ leaseUnknownWitnessLabel
+  (lease.classify_lease_state 200#u64 100#u64 lease.ProcessObservation.AliveIdentityUnknown))
+
+end LeaseUnknownWitnessReplay
+""",
+        "expected_unmutated": "AliveIdentityUnknown",
+        "expected_mutated": "Stale",
+    },
+    {
+        "id": "lease_report_acquire_bypass",
+        "rust_rel": "src/lease.rs",
+        "target": "return AcquireExistingDecision::RejectRetainedReport;",
+        "replacement": "return AcquireExistingDecision::ReclaimStale;",
+        "extracted_def": "lease.decide_acquire_existing",
+        "spec_rel": "proofs/LeaseSpec.lean",
+        "target_theorem": "acquire_existing_reclaim_iff",
+        "witness_input": {
+            "is_report_directory": True,
+            "now": 999,
+            "expires_at": 0,
+            "observation": "Dead",
+            "identity_proven": True,
+        },
+        "witness_snippet": """
+section LeaseReportAcquireWitnessReplay
+open gatehouse_verified_kernels
+
+def leaseReportAcquireWitnessLabel : RustM lease.AcquireExistingDecision → String
+  | .ok lease.AcquireExistingDecision.RejectRetainedReport => "RejectRetainedReport"
+  | .ok lease.AcquireExistingDecision.RejectConflict => "RejectConflict"
+  | .ok lease.AcquireExistingDecision.RejectOwnershipUncertain => "RejectOwnershipUncertain"
+  | .ok lease.AcquireExistingDecision.ReclaimStale => "ReclaimStale"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ leaseReportAcquireWitnessLabel
+  (lease.decide_acquire_existing true 999#u64 0#u64 lease.ProcessObservation.Dead true))
+
+end LeaseReportAcquireWitnessReplay
+""",
+        "expected_unmutated": "RejectRetainedReport",
+        "expected_mutated": "ReclaimStale",
+    },
+    {
+        "id": "adapter_expired_strict_boundary",
+        "rust_rel": "src/adapter.rs",
+        "target": "if u64_add_u128(expires_at_ms, skew_ms) < (now_ms as u128) {",
+        "replacement": "if u64_add_u128(expires_at_ms, skew_ms) <= (now_ms as u128) {",
+        "extracted_def": "adapter.evaluate_time_window",
+        "spec_rel": "proofs/AdapterSpec.lean",
+        "target_theorem": "time_window_accepts_inclusive_boundaries",
+        "witness_input": {
+            "issued_at_ms": 50,
+            "expires_at_ms": 70,
+            "now_ms": 100,
+            "skew_ms": 30,
+            "max_age_ms": 20,
+        },
+        "witness_snippet": """
+section AdapterWindowWitnessReplay
+open gatehouse_verified_kernels
+
+def adapterWindowWitnessLabel : RustM adapter.TimeWindowDecision → String
+  | .ok adapter.TimeWindowDecision.Valid => "Valid"
+  | .ok adapter.TimeWindowDecision.InvalidWindow => "InvalidWindow"
+  | .ok adapter.TimeWindowDecision.IssuedInFuture => "IssuedInFuture"
+  | .ok adapter.TimeWindowDecision.Expired => "Expired"
+  | .ok adapter.TimeWindowDecision.ExceedsMaxAge => "ExceedsMaxAge"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ adapterWindowWitnessLabel
+  (adapter.evaluate_time_window 50#u64 70#u64 100#u64 30#u64 (core.option.Option.Some 20#u64)))
+
+end AdapterWindowWitnessReplay
+""",
+        "expected_unmutated": "Valid",
+        "expected_mutated": "Expired",
+    },
+    {
+        "id": "adapter_nonce_retention_strict_boundary",
+        "rust_rel": "src/adapter.rs",
+        "target": "pub fn nonce_is_retained(accepted_until_ms: u64, now_ms: u64) -> bool {\n    accepted_until_ms >= now_ms\n}",
+        "replacement": "pub fn nonce_is_retained(accepted_until_ms: u64, now_ms: u64) -> bool {\n    accepted_until_ms > now_ms\n}",
+        "extracted_def": "adapter.nonce_is_retained",
+        "spec_rel": "proofs/AdapterSpec.lean",
+        "target_theorem": "nonce_is_retained_exact",
+        "witness_input": {"accepted_until_ms": 131000, "now_ms": 131000},
+        "witness_snippet": """
+section AdapterRetainWitnessReplay
+open gatehouse_verified_kernels
+
+def adapterRetainWitnessLabel : RustM Bool → String
+  | .ok true => "true"
+  | .ok false => "false"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ adapterRetainWitnessLabel
+  (adapter.nonce_is_retained 131000#u64 131000#u64))
+
+end AdapterRetainWitnessReplay
+""",
+        "expected_unmutated": "true",
+        "expected_mutated": "false",
+    },
+    {
+        "id": "adapter_duplicate_nonce_accepted",
+        "rust_rel": "src/adapter.rs",
+        "target": "if ledger_duplicate {\n        NonceClaimDecision::AlreadyUsed",
+        "replacement": "if ledger_duplicate {\n        NonceClaimDecision::Accept",
+        "extracted_def": "adapter.evaluate_nonce_claim",
+        "spec_rel": "proofs/AdapterSpec.lean",
+        "target_theorem": "nonce_claim_accept_iff",
+        "witness_input": {
+            "scope_matches": True,
+            "existing_accepted_until_ms": None,
+            "now_ms": 100,
+            "ledger_duplicate": True,
+        },
+        "witness_snippet": """
+section AdapterDuplicateWitnessReplay
+open gatehouse_verified_kernels
+
+def adapterDuplicateWitnessLabel : RustM adapter.NonceClaimDecision → String
+  | .ok adapter.NonceClaimDecision.Accept => "Accept"
+  | .ok adapter.NonceClaimDecision.ScopeMismatch => "ScopeMismatch"
+  | .ok adapter.NonceClaimDecision.AlreadyUsed => "AlreadyUsed"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ adapterDuplicateWitnessLabel
+  (adapter.evaluate_nonce_claim true core.option.Option.None 100#u64 true))
+
+end AdapterDuplicateWitnessReplay
+""",
+        "expected_unmutated": "AlreadyUsed",
+        "expected_mutated": "Accept",
+    },
 )
 
 EXPECTED_MUTANT_IDS_BY_SPEC: dict[str, tuple[str, ...]] = {
@@ -493,6 +677,16 @@ EXPECTED_MUTANT_IDS_BY_SPEC: dict[str, tuple[str, ...]] = {
     "proofs/SchedulerSpec.lean": (
         "scheduler_concurrency_off_by_one",
         "scheduler_builtin_waiver_bypass",
+    ),
+    "proofs/LeaseSpec.lean": (
+        "lease_expiry_equality_bug",
+        "lease_unknown_identity_stale",
+        "lease_report_acquire_bypass",
+    ),
+    "proofs/AdapterSpec.lean": (
+        "adapter_expired_strict_boundary",
+        "adapter_nonce_retention_strict_boundary",
+        "adapter_duplicate_nonce_accepted",
     ),
 }
 
@@ -1898,6 +2092,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     policy_spec_sha = effective_lean["spec_hashes"].get("proofs/PolicySpec.lean")
     ratchet_spec_sha = effective_lean["spec_hashes"].get("proofs/RatchetSpec.lean")
+    lease_spec_sha = effective_lean["spec_hashes"].get("proofs/LeaseSpec.lean")
+    adapter_spec_sha = effective_lean["spec_hashes"].get("proofs/AdapterSpec.lean")
     rust_sources = {
         p.relative_to(crate_dir).as_posix(): sha256_file(p)
         for p in sorted((crate_dir / "src").glob("*.rs"))
@@ -1917,6 +2113,8 @@ def main(argv: list[str] | None = None) -> int:
             "verdict_rs_sha256": sha256_file(crate_dir / "src" / "verdict.rs"),
             "policy_rs_sha256": rust_sources.get("src/policy.rs"),
             "ratchet_rs_sha256": rust_sources.get("src/ratchet.rs"),
+            "lease_rs_sha256": rust_sources.get("src/lease.rs"),
+            "adapter_rs_sha256": rust_sources.get("src/adapter.rs"),
             "rust_sources": rust_sources,
             "prelude_lean_sha256": effective_lean["prelude_sha256"],
             "spec_helpers_lean_sha256": spec_helpers_sha,
@@ -1926,6 +2124,8 @@ def main(argv: list[str] | None = None) -> int:
             ],
             "policy_spec_lean_sha256": policy_spec_sha,
             "ratchet_spec_lean_sha256": ratchet_spec_sha,
+            "lease_spec_lean_sha256": lease_spec_sha,
+            "adapter_spec_lean_sha256": adapter_spec_sha,
             "effective_lean_inputs": effective_lean["manifest"],
         },
         "baseline_provenance": baseline_provenance,
