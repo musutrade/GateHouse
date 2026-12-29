@@ -8,6 +8,7 @@ use super::report_directory::ReportDirectoryGuard;
 use crate::config::ContainerRuntimeKind;
 use crate::project::Project;
 use anyhow::{bail, Context, Result};
+use gatehouse_verified_kernels::lease as lease_kernel;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -177,31 +178,50 @@ impl ResourceLease {
                         format!("inspect existing lease for resource {resource_id:?}")
                     })?;
                     validate_record(&existing, &resource_id, &path, &directory, project)?;
-                    if resource_kind_is_report(&record) {
-                        // Retained report markers must not be converted into
-                        // fresh ownership through the generic expiry fallback.
-                        bail!("report-directory marker is retained; explicit proven cleanup is required");
+                    let is_report = resource_kind_is_report(&record);
+                    let observation = if is_report {
+                        lease_kernel::ProcessObservation::Unknown
+                    } else {
+                        observe_process(&existing)
+                    };
+                    let alive_identity_unknown = matches!(
+                        observation,
+                        lease_kernel::ProcessObservation::AliveIdentityUnknown
+                    );
+                    match lease_kernel::decide_acquire_existing(
+                        is_report,
+                        epoch_seconds(),
+                        existing.expires_at,
+                        observation,
+                        identity_is_proven(&existing),
+                    ) {
+                        lease_kernel::AcquireExistingDecision::RejectRetainedReport => {
+                            // Retained report markers must not be converted into
+                            // fresh ownership through the generic expiry fallback.
+                            bail!("report-directory marker is retained; explicit proven cleanup is required");
+                        }
+                        lease_kernel::AcquireExistingDecision::RejectOwnershipUncertain => {
+                            if alive_identity_unknown {
+                                bail!(
+                                    "LEASE_OWNERSHIP_UNCERTAIN: lease holder pid {} for {resource_id:?} is alive but its process identity cannot be read; resource retained",
+                                    existing.pid
+                                );
+                            }
+                            bail!(
+                                "LEASE_OWNERSHIP_UNCERTAIN: stale lease identity cannot be proven; resource retained"
+                            );
+                        }
+                        lease_kernel::AcquireExistingDecision::RejectConflict => {
+                            bail!(
+                                "resource lease conflict for {resource_id:?}: invocation {} (pid {}) owns it",
+                                existing.invocation_id,
+                                existing.pid
+                            );
+                        }
+                        lease_kernel::AcquireExistingDecision::ReclaimStale => {
+                            reclaim_resource(project, &path, &existing)?;
+                        }
                     }
-                    let state = lease_state(&existing, epoch_seconds());
-                    if state == LeaseState::AliveIdentityUnknown {
-                        bail!(
-                            "LEASE_OWNERSHIP_UNCERTAIN: lease holder pid {} for {resource_id:?} is alive but its process identity cannot be read; resource retained",
-                            existing.pid
-                        );
-                    }
-                    if state != LeaseState::Stale {
-                        bail!(
-                            "resource lease conflict for {resource_id:?}: invocation {} (pid {}) owns it",
-                            existing.invocation_id,
-                            existing.pid
-                        );
-                    }
-                    if !identity_is_proven(&existing) {
-                        bail!(
-                            "LEASE_OWNERSHIP_UNCERTAIN: stale lease identity cannot be proven; resource retained"
-                        );
-                    }
-                    reclaim_resource(project, &path, &existing)?;
                 }
                 Err(error) => {
                     return Err(error)
@@ -424,7 +444,7 @@ fn cleanup_with_runtime<O: RuntimeOperations + ?Sized>(
         }
         // Report retention, allocation, release and operator cleanup share this
         // guard. A heartbeat's JSON replacement cannot look like a released lease.
-        let report_guard = if resource_kind_is_report(&record) {
+        let (_report_guard, guard_state) = if resource_kind_is_report(&record) {
             match ReportDirectoryGuard::try_acquire(project, &record.invocation_id) {
                 Ok(Some(guard)) => {
                     let checked = read_record(&path).and_then(|current| {
@@ -437,20 +457,9 @@ fn cleanup_with_runtime<O: RuntimeOperations + ?Sized>(
                             .push(format!("{}: {error:#}", path.display()));
                         continue;
                     }
-                    Some(guard)
+                    (Some(guard), lease_kernel::ReportGuardState::GuardAcquired)
                 }
-                Ok(None) => {
-                    report.active += 1;
-                    report.resources.push(CleanupResource {
-                        resource_id: record.resource_id,
-                        resource_kind: record.resource_kind,
-                        invocation_id: record.invocation_id,
-                        state: "active".into(),
-                        action: "retained".into(),
-                        lease_file: path.display().to_string(),
-                    });
-                    continue;
-                }
+                Ok(None) => (None, lease_kernel::ReportGuardState::GuardHeldByOther),
                 Err(error) => {
                     report
                         .failures
@@ -459,73 +468,88 @@ fn cleanup_with_runtime<O: RuntimeOperations + ?Sized>(
                 }
             }
         } else {
-            None
+            (None, lease_kernel::ReportGuardState::NotReport)
         };
-        let stale = if report_guard.is_some() {
-            // Expiry is not proof of death when process observation is unknown.
-            match report_owner_has_ended(&record) {
-                Some(ended) => ended,
-                None => {
-                    report.failures.push(format!(
-                        "{}: LEASE_OWNERSHIP_UNCERTAIN: report owner state is unknown; retained",
-                        path.display()
-                    ));
-                    continue;
-                }
+        let guard_held_by_other = matches!(
+            guard_state,
+            lease_kernel::ReportGuardState::GuardHeldByOther
+        );
+        let observation = match guard_state {
+            lease_kernel::ReportGuardState::GuardHeldByOther => {
+                lease_kernel::ProcessObservation::Unknown
             }
-        } else {
-            match lease_state(&record, epoch_seconds()) {
-                LeaseState::AliveIdentityUnknown => {
-                    report.active += 1;
-                    report.failures.push(format!(
-                        "{}: LEASE_OWNERSHIP_UNCERTAIN: holder pid {} is alive but its process identity cannot be read; resource retained",
-                        record.resource_id, record.pid
-                    ));
-                    report.resources.push(CleanupResource {
-                        resource_id: record.resource_id,
-                        resource_kind: record.resource_kind,
-                        invocation_id: record.invocation_id,
-                        state: "ownership-uncertain".into(),
-                        action: "retained".into(),
-                        lease_file: path.display().to_string(),
-                    });
-                    continue;
-                }
-                state => state == LeaseState::Stale,
-            }
+            lease_kernel::ReportGuardState::GuardAcquired => observe_report_owner(&record),
+            lease_kernel::ReportGuardState::NotReport => observe_process(&record),
         };
         let lease_file = path.display().to_string();
-        if !identity_is_proven(&record) {
-            if stale {
-                report.stale += 1;
-            } else {
+        match lease_kernel::decide_cleanup(
+            guard_state,
+            epoch_seconds(),
+            record.expires_at,
+            observation,
+            identity_is_proven(&record),
+        ) {
+            lease_kernel::CleanupDecision::RetainActive => {
                 report.active += 1;
+                let action = if guard_held_by_other {
+                    "retained"
+                } else {
+                    "保留"
+                };
+                report.resources.push(CleanupResource {
+                    resource_id: record.resource_id,
+                    resource_kind: record.resource_kind,
+                    invocation_id: record.invocation_id,
+                    state: "active".into(),
+                    action: action.into(),
+                    lease_file,
+                });
+                continue;
             }
-            report.failures.push(format!(
-                "{}: LEASE_OWNERSHIP_UNCERTAIN: platform process identity is unavailable; resource retained",
-                record.resource_id
-            ));
-            report.resources.push(CleanupResource {
-                resource_id: record.resource_id,
-                resource_kind: record.resource_kind,
-                invocation_id: record.invocation_id,
-                state: "ownership-uncertain".into(),
-                action: "retained".into(),
-                lease_file,
-            });
-            continue;
-        }
-        if !stale {
-            report.active += 1;
-            report.resources.push(CleanupResource {
-                resource_id: record.resource_id,
-                resource_kind: record.resource_kind,
-                invocation_id: record.invocation_id,
-                state: "active".into(),
-                action: "保留".into(),
-                lease_file,
-            });
-            continue;
+            lease_kernel::CleanupDecision::RetainReportOwnerUncertain => {
+                report.failures.push(format!(
+                    "{}: LEASE_OWNERSHIP_UNCERTAIN: report owner state is unknown; retained",
+                    path.display()
+                ));
+                continue;
+            }
+            lease_kernel::CleanupDecision::RetainAliveIdentityUnknown => {
+                report.active += 1;
+                report.failures.push(format!(
+                    "{}: LEASE_OWNERSHIP_UNCERTAIN: holder pid {} is alive but its process identity cannot be read; resource retained",
+                    record.resource_id, record.pid
+                ));
+                report.resources.push(CleanupResource {
+                    resource_id: record.resource_id,
+                    resource_kind: record.resource_kind,
+                    invocation_id: record.invocation_id,
+                    state: "ownership-uncertain".into(),
+                    action: "retained".into(),
+                    lease_file,
+                });
+                continue;
+            }
+            lease_kernel::CleanupDecision::RetainUnprovenIdentity { stale } => {
+                if stale {
+                    report.stale += 1;
+                } else {
+                    report.active += 1;
+                }
+                report.failures.push(format!(
+                    "{}: LEASE_OWNERSHIP_UNCERTAIN: platform process identity is unavailable; resource retained",
+                    record.resource_id
+                ));
+                report.resources.push(CleanupResource {
+                    resource_id: record.resource_id,
+                    resource_kind: record.resource_kind,
+                    invocation_id: record.invocation_id,
+                    state: "ownership-uncertain".into(),
+                    action: "retained".into(),
+                    lease_file,
+                });
+                continue;
+            }
+            lease_kernel::CleanupDecision::ReclaimStale => {}
         }
         report.stale += 1;
         let mut action = if dry_run {
@@ -720,24 +744,25 @@ fn validate_record(
 }
 
 fn ensure_owner(current: &LeaseRecord, expected: &LeaseRecord) -> Result<()> {
-    if current.owner_marker != OWNER_MARKER
-        || current.schema_version != LEASE_SCHEMA_VERSION
-        || current.resource_id != expected.resource_id
-        || current.project_identity != expected.project_identity
-        || current.resource_kind != expected.resource_kind
-    {
-        bail!("lease ownership changed while operating on the resource");
-    }
-    if current.invocation_id != expected.invocation_id
-        || current.pid != expected.pid
-        || current.process_start_identity != expected.process_start_identity
-    {
+    let fields = lease_kernel::OwnerFields {
+        owner_marker_matches: current.owner_marker == OWNER_MARKER,
+        schema_version_matches: current.schema_version == LEASE_SCHEMA_VERSION,
+        resource_id_matches: current.resource_id == expected.resource_id,
+        project_identity_matches: current.project_identity == expected.project_identity,
+        resource_kind_matches: current.resource_kind == expected.resource_kind,
+        invocation_id_matches: current.invocation_id == expected.invocation_id,
+        pid_matches: current.pid == expected.pid,
+        process_start_identity_matches: current.process_start_identity
+            == expected.process_start_identity,
+    };
+    if !lease_kernel::owner_fields_match(fields) {
         bail!("lease ownership changed while operating on the resource");
     }
     Ok(())
 }
 
 /// Ownership state of an existing lease as observed by this host.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LeaseState {
     Active,
@@ -754,46 +779,79 @@ fn is_stale(record: &LeaseRecord, now: u64) -> bool {
 }
 
 #[cfg(not(test))]
-fn lease_state(record: &LeaseRecord, now: u64) -> LeaseState {
-    classify_lease(record, now, process_alive(record.pid), || {
+fn observe_process(record: &LeaseRecord) -> lease_kernel::ProcessObservation {
+    observe_process_from(record, process_alive(record.pid), || {
         process_start_identity_checked(record.pid)
     })
 }
 
 /// Test builds may replace host process observation for one thread.
 #[cfg(test)]
-fn lease_state(record: &LeaseRecord, now: u64) -> LeaseState {
+fn observe_process(record: &LeaseRecord) -> lease_kernel::ProcessObservation {
     let observe = tests::observation_for(std::thread::current().id());
     match observe {
         Some(observe) => {
             let (alive, identity) = observe(record.pid);
-            classify_lease(record, now, alive, || identity)
+            observe_process_from(record, alive, || identity)
         }
-        None => classify_lease(record, now, process_alive(record.pid), || {
+        None => observe_process_from(record, process_alive(record.pid), || {
             process_start_identity_checked(record.pid)
         }),
     }
 }
 
+fn observe_process_from(
+    record: &LeaseRecord,
+    alive: Option<bool>,
+    identity: impl FnOnce() -> Option<String>,
+) -> lease_kernel::ProcessObservation {
+    match alive {
+        Some(true) => match identity() {
+            Some(identity) if identity != record.process_start_identity => {
+                lease_kernel::ProcessObservation::AliveDifferentIdentity
+            }
+            Some(_) => lease_kernel::ProcessObservation::AliveSameIdentity,
+            None => lease_kernel::ProcessObservation::AliveIdentityUnknown,
+        },
+        Some(false) => lease_kernel::ProcessObservation::Dead,
+        None => lease_kernel::ProcessObservation::Unknown,
+    }
+}
+
+#[cfg(test)]
+fn lease_state(record: &LeaseRecord, now: u64) -> LeaseState {
+    match lease_kernel::classify_lease_state(now, record.expires_at, observe_process(record)) {
+        lease_kernel::LeaseState::Active => LeaseState::Active,
+        lease_kernel::LeaseState::Stale => LeaseState::Stale,
+        lease_kernel::LeaseState::AliveIdentityUnknown => LeaseState::AliveIdentityUnknown,
+    }
+}
+
+#[cfg(test)]
 fn classify_lease(
     record: &LeaseRecord,
     now: u64,
     alive: Option<bool>,
     identity: impl FnOnce() -> Option<String>,
 ) -> LeaseState {
-    let expired = if now > record.expires_at {
-        LeaseState::Stale
-    } else {
-        LeaseState::Active
-    };
-    match alive {
-        Some(true) => match identity() {
-            Some(identity) if identity != record.process_start_identity => LeaseState::Stale,
-            Some(_) => LeaseState::Active,
-            None => LeaseState::AliveIdentityUnknown,
-        },
-        Some(false) => LeaseState::Stale,
-        None => expired,
+    let observation = observe_process_from(record, alive, identity);
+    match lease_kernel::classify_lease_state(now, record.expires_at, observation) {
+        lease_kernel::LeaseState::Active => LeaseState::Active,
+        lease_kernel::LeaseState::Stale => LeaseState::Stale,
+        lease_kernel::LeaseState::AliveIdentityUnknown => LeaseState::AliveIdentityUnknown,
+    }
+}
+
+fn observe_report_owner(record: &LeaseRecord) -> lease_kernel::ProcessObservation {
+    if process_alive(record.pid) == Some(false) {
+        return lease_kernel::ProcessObservation::Dead;
+    }
+    match process_start_identity_checked(record.pid) {
+        Some(identity) if identity != record.process_start_identity => {
+            lease_kernel::ProcessObservation::AliveDifferentIdentity
+        }
+        Some(_) => lease_kernel::ProcessObservation::AliveSameIdentity,
+        None => lease_kernel::ProcessObservation::Unknown,
     }
 }
 
@@ -834,17 +892,6 @@ fn identity_is_proven(record: &LeaseRecord) -> bool {
 
 fn resource_kind_is_report(record: &LeaseRecord) -> bool {
     record.resource_kind == "report-directory"
-}
-
-fn report_owner_has_ended(record: &LeaseRecord) -> Option<bool> {
-    if !identity_is_proven(record) {
-        return None;
-    }
-    if process_alive(record.pid) == Some(false) {
-        return Some(true);
-    }
-    process_start_identity_checked(record.pid)
-        .map(|identity| identity != record.process_start_identity)
 }
 
 pub(super) fn resource_key(resource_id: &str) -> String {

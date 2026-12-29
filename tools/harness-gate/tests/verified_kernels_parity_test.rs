@@ -1,6 +1,10 @@
 //! Behavioral parity tests between `gatehouse-verified-kernels` and
 //! GateHouse's quality comparison, waiver, and verification verdict semantics.
 
+use gatehouse_verified_kernels::adapter::{
+    accepted_until_u128, evaluate_nonce_claim, evaluate_time_window, nonce_is_retained,
+    u64_add_u128, NonceClaimDecision, TimeWindowDecision,
+};
 use gatehouse_verified_kernels::comparison::{
     check_fraction_threshold, compare_fraction_u64, eval_cmp_op, order_from_len_and_lex,
     ratio_within_total, CmpOp, CmpOrder,
@@ -9,6 +13,11 @@ use gatehouse_verified_kernels::evidence::{
     classify_declaration_merge, classify_path_membership, combine_evidence_verdict,
     decide_evidence_complete, evidence_is_complete, path_membership_ok, verify_artifact_binding,
     verify_manifest_consistency, BindingVerdict, DeclarationMerge, EvidenceVerdict, PathMembership,
+};
+use gatehouse_verified_kernels::lease::{
+    classify_lease_state, decide_acquire_existing, decide_cleanup, lease_is_expired,
+    owner_fields_match, AcquireExistingDecision, CleanupDecision, LeaseState, OwnerFields,
+    ProcessObservation, ReportGuardState,
 };
 use gatehouse_verified_kernels::plan::{
     check_plan_certificate, check_plan_edge, check_plan_node, combine_plan_check,
@@ -1181,4 +1190,170 @@ fn phase2_evidence_plan_and_scheduler_kernels_enforce_fail_closed_invariants() {
     assert!(!waiver_policy_allows_apply(true, false, false, 1, 1));
     assert!(!waiver_policy_allows_apply(false, false, false, 2, 1));
     assert!(waiver_policy_allows_apply(false, false, false, 1, 1));
+}
+
+#[test]
+fn lease_kernel_enforces_owner_fields_strict_expiry_and_report_guard() {
+    let base_fields = || OwnerFields {
+        owner_marker_matches: true,
+        schema_version_matches: true,
+        resource_id_matches: true,
+        project_identity_matches: true,
+        resource_kind_matches: true,
+        invocation_id_matches: true,
+        pid_matches: true,
+        process_start_identity_matches: true,
+    };
+    assert!(owner_fields_match(base_fields()));
+    for idx in 0..8 {
+        let mut f = base_fields();
+        match idx {
+            0 => f.owner_marker_matches = false,
+            1 => f.schema_version_matches = false,
+            2 => f.resource_id_matches = false,
+            3 => f.project_identity_matches = false,
+            4 => f.resource_kind_matches = false,
+            5 => f.invocation_id_matches = false,
+            6 => f.pid_matches = false,
+            _ => f.process_start_identity_matches = false,
+        }
+        assert!(!owner_fields_match(f), "field {idx} mismatch must fail");
+    }
+
+    // Strict inequality: now == expires_at is NOT expired (distinct from waiver).
+    assert!(!lease_is_expired(1_700_000_000, 1_700_000_000));
+    assert!(lease_is_expired(1_700_000_001, 1_700_000_000));
+    assert!(!lease_is_expired(u64::MAX, u64::MAX));
+
+    // Live holder and unreadable start identity (#311) survive expiry.
+    assert!(matches!(
+        classify_lease_state(u64::MAX, 0, ProcessObservation::AliveSameIdentity),
+        LeaseState::Active
+    ));
+    assert!(matches!(
+        classify_lease_state(u64::MAX, 0, ProcessObservation::AliveIdentityUnknown),
+        LeaseState::AliveIdentityUnknown
+    ));
+    assert!(matches!(
+        classify_lease_state(100, 100, ProcessObservation::Unknown),
+        LeaseState::Active
+    ));
+    assert!(matches!(
+        classify_lease_state(101, 100, ProcessObservation::Unknown),
+        LeaseState::Stale
+    ));
+
+    // Report-directory acquire never falls back to expiry reclaim.
+    assert!(matches!(
+        decide_acquire_existing(true, u64::MAX, 0, ProcessObservation::Dead, true),
+        AcquireExistingDecision::RejectRetainedReport
+    ));
+    assert!(matches!(
+        decide_acquire_existing(false, 101, 100, ProcessObservation::Unknown, true),
+        AcquireExistingDecision::ReclaimStale
+    ));
+    assert!(matches!(
+        decide_acquire_existing(false, 101, 100, ProcessObservation::Unknown, false),
+        AcquireExistingDecision::RejectOwnershipUncertain
+    ));
+
+    // Report-directory cleanup ignores clock expiry and requires acquired guard + proven death.
+    assert!(matches!(
+        decide_cleanup(
+            ReportGuardState::GuardHeldByOther,
+            u64::MAX,
+            0,
+            ProcessObservation::Dead,
+            true
+        ),
+        CleanupDecision::RetainActive
+    ));
+    assert!(matches!(
+        decide_cleanup(
+            ReportGuardState::GuardAcquired,
+            u64::MAX,
+            0,
+            ProcessObservation::Unknown,
+            true
+        ),
+        CleanupDecision::RetainReportOwnerUncertain
+    ));
+    assert!(matches!(
+        decide_cleanup(
+            ReportGuardState::GuardAcquired,
+            0,
+            u64::MAX,
+            ProcessObservation::Dead,
+            true
+        ),
+        CleanupDecision::ReclaimStale
+    ));
+}
+
+#[test]
+fn adapter_kernel_enforces_saturating_inclusive_window_and_nonce_retention() {
+    // Exact u64 addition and saturating accepted_until at u64::MAX boundaries.
+    assert_eq!(
+        u64_add_u128(u64::MAX, u64::MAX),
+        (u64::MAX as u128) + (u64::MAX as u128)
+    );
+    assert_eq!(accepted_until_u128(u64::MAX - 1, 30_000), u64::MAX as u128);
+    assert_eq!(accepted_until_u128(101_000, 30_000), 131_000u128);
+
+    // Inclusive == boundaries are Valid (distinct from waiver's strict <).
+    assert!(matches!(
+        evaluate_time_window(100_000, 101_000, 131_000, 30_000, Some(1_000)),
+        TimeWindowDecision::Valid
+    ));
+    assert!(matches!(
+        evaluate_time_window(100_000, 101_000, 131_001, 30_000, Some(1_000)),
+        TimeWindowDecision::Expired
+    ));
+    assert!(matches!(
+        evaluate_time_window(130_000, 131_000, 100_000, 30_000, Some(1_000)),
+        TimeWindowDecision::Valid
+    ));
+    assert!(matches!(
+        evaluate_time_window(130_001, 131_000, 100_000, 30_000, Some(1_000)),
+        TimeWindowDecision::IssuedInFuture
+    ));
+    assert!(matches!(
+        evaluate_time_window(100_000, 101_001, 100_500, 30_000, Some(1_000)),
+        TimeWindowDecision::ExceedsMaxAge
+    ));
+    assert!(matches!(
+        evaluate_time_window(100_000, 100_000, 100_000, 30_000, Some(1_000)),
+        TimeWindowDecision::InvalidWindow
+    ));
+
+    // Saturating bounds at u64::MAX and 0 never wrap.
+    assert!(matches!(
+        evaluate_time_window(u64::MAX - 1000, u64::MAX - 1, u64::MAX, 30_000, Some(1_000)),
+        TimeWindowDecision::Valid
+    ));
+    assert!(matches!(
+        evaluate_time_window(0, 1, 5, 30_000, Some(1_000)),
+        TimeWindowDecision::Valid
+    ));
+
+    // Retention covers the entire accepted window including exact equality and u64::MAX saturation.
+    let accepted_until = accepted_until_u128(101_000, 30_000) as u64;
+    assert!(nonce_is_retained(accepted_until, 131_000));
+    assert!(!nonce_is_retained(accepted_until, 131_001));
+    assert!(matches!(
+        evaluate_nonce_claim(true, Some(accepted_until), 131_000, false),
+        NonceClaimDecision::AlreadyUsed
+    ));
+    assert!(matches!(
+        evaluate_nonce_claim(false, None, 100_000, false),
+        NonceClaimDecision::ScopeMismatch
+    ));
+    assert!(matches!(
+        evaluate_nonce_claim(true, None, 100_000, true),
+        NonceClaimDecision::AlreadyUsed
+    ));
+    assert!(matches!(
+        evaluate_nonce_claim(true, Some(131_000), 131_001, false),
+        NonceClaimDecision::Accept
+    ));
 }

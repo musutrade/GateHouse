@@ -302,7 +302,7 @@ pub fn plain() {}
     def test_audit_filter_inventory_and_instrumentation_across_targets(self):
         path = 'audit/scanner/filter.rs'
         self.assertIn(path, SOURCE_FILES)
-        self.assertEqual(SERIES['selection'], 'gh202-phase2/1')
+        self.assertEqual(SERIES['selection'], 'gh202-phase3/1')
         source = (ROOT / 'tools/harness-gate/src' / path).read_text(encoding='utf-8')
         for target in ('x86_64-unknown-linux-gnu', 'aarch64-apple-darwin', 'x86_64-pc-windows-msvc'):
             with self.subTest(target=target):
@@ -325,7 +325,7 @@ pub fn plain() {}
                                          byte_span(source, original[field]))
 
     def test_waiver_and_verified_kernels_inventory_and_instrumentation_across_targets(self):
-        self.assertEqual(SERIES['selection'], 'gh202-phase2/1')
+        self.assertEqual(SERIES['selection'], 'gh202-phase3/1')
         cases = (
             ('verify/waiver.rs', {
                 'is_builtin_id', 'evaluate_single_waiver', 'fail_for_waiver_decision',
@@ -351,6 +351,12 @@ pub fn plain() {}
               'transition_on_completion', 'should_block_descendant',
               'transition_descendant_on_ancestor', 'transition_on_cancel',
               'evaluate_node_waiver_policy', 'waiver_policy_allows_apply'}, True),
+            ('../quality-core/verified-kernels/src/lease.rs',
+             {'owner_fields_match', 'lease_is_expired', 'classify_lease_state',
+              'decide_acquire_existing', 'decide_cleanup'}, True),
+            ('../quality-core/verified-kernels/src/adapter.rs',
+             {'u64_add_u128', 'accepted_until_u128', 'evaluate_time_window',
+              'nonce_is_retained', 'evaluate_nonce_claim'}, True),
         )
         for path, expected_names, has_tests in cases:
             self.assertIn(path, SOURCE_FILES)
@@ -650,7 +656,7 @@ pub fn plain() {}
         self.assertEqual(SERIES, {
             'analyzer': 'harness-gate-rust-measure/0.4.0', 'rule': 'mccabe-rust-3/1',
             'instrumentation': 'closure-black-box/1', 'mapping': 'insertions-utf8/1',
-            'selection': 'gh202-phase2/1', 'configuration': 'compiler-target-production/4',
+            'selection': 'gh202-phase3/1', 'configuration': 'compiler-target-production/4',
         })
         path = 'utils/redaction.rs'
         self.assertIn(path, SOURCE_FILES)
@@ -897,7 +903,7 @@ fn main() {
         self.assertEqual(SERIES, {
             'analyzer': 'harness-gate-rust-measure/0.4.0', 'rule': 'mccabe-rust-3/1',
             'instrumentation': 'closure-black-box/1', 'mapping': 'insertions-utf8/1',
-            'selection': 'gh202-phase2/1', 'configuration': 'compiler-target-production/4',
+            'selection': 'gh202-phase3/1', 'configuration': 'compiler-target-production/4',
         })
         for label, source in self.process_command_sources().items():
             for target in ('x86_64-unknown-linux-gnu', 'aarch64-apple-darwin', 'x86_64-pc-windows-msvc'):
@@ -2148,7 +2154,7 @@ class StepCacheRiskSelectionTests(unittest.TestCase):
         required = {"verify/cache/mod.rs", "verify/cache/identity.rs", "verify/cache/store.rs",
                     "process/task.rs", "verify/scheduler.rs"}
         self.assertTrue(required <= set(SOURCE_FILES))
-        self.assertEqual(SERIES['selection'], 'gh202-phase2/1')
+        self.assertEqual(SERIES['selection'], 'gh202-phase3/1')
         self.assertTrue(set(HOTSPOTS) <= set(SOURCE_FILES))
         self.assertTrue({f"findings/{name}.rs" for name in ("mod", "model", "history", "sarif")} <= set(SOURCE_FILES))
 
@@ -2177,7 +2183,7 @@ class RetiredSourceLinksSelectionTests(unittest.TestCase):
         self.assertFalse((ROOT / 'tools/harness-gate/src/source_links.rs').exists())
         self.assertNotIn('mod source_links;', (ROOT / 'tools/harness-gate/src/main.rs').read_text(encoding='utf-8'))
         self.assertEqual(inventory['threshold'], 80)
-        self.assertEqual(SERIES['selection'], 'gh202-phase2/1')
+        self.assertEqual(SERIES['selection'], 'gh202-phase3/1')
 
 
 if __name__ == "__main__":

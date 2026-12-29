@@ -759,6 +759,36 @@ class FormalGatesUnitTests(unittest.TestCase):
         self.assertEqual(missing_ok, [])
         self.assertEqual(errors_ok, [])
 
+        # Including Phase 3 LeaseSpec + AdapterSpec resolves all 19 targeted mutants.
+        phase3_specs = (
+            *specs,
+            "proofs/LeaseSpec.lean",
+            "proofs/AdapterSpec.lean",
+        )
+        expected_p3 = verify_k.expected_mutant_ids_for_specs(phase3_specs)
+        self.assertEqual(
+            expected_p3,
+            [
+                *expected,
+                "lease_expiry_equality_bug",
+                "lease_unknown_identity_stale",
+                "lease_report_acquire_bypass",
+                "adapter_expired_strict_boundary",
+                "adapter_nonce_retention_strict_boundary",
+                "adapter_duplicate_nonce_accepted",
+            ],
+        )
+        _, missing_p3, errors_p3 = verify_k.reconcile_mutant_coverage(phase3_specs, all_ok)
+        self.assertEqual(len(missing_p3), 6)
+        self.assertIn("lease_expiry_equality_bug", missing_p3)
+        self.assertIn("adapter_expired_strict_boundary", missing_p3)
+        self.assertTrue(any("missing required targeted mutant check" in e for e in errors_p3))
+
+        all_p3_ok = [{"id": mid, "passed": True, "errors": []} for mid in expected_p3]
+        _, missing_p3_ok, errors_p3_ok = verify_k.reconcile_mutant_coverage(phase3_specs, all_p3_ok)
+        self.assertEqual(missing_p3_ok, [])
+        self.assertEqual(errors_p3_ok, [])
+
 
 if __name__ == "__main__":
     unittest.main()

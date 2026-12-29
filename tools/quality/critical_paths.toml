@@ -364,9 +364,9 @@ sha256 = "5c8b1d17906bfd13a960419a6d5c9ffe5609a7007de9f8a9e0cb7130864e7002"
 [paths.test_source]
 path = "src/service/lease.rs"
 symbol = "fake_docker_and_podman_cleanup_requires_fresh_complete_ownership"
-start = 1827
-end = 1914
-sha256 = "31c351c078abe71e88f001a37cf34e4a3459a39e4d493dfb452e102ff6feabf4"
+start = 1874
+end = 1961
+sha256 = "42b3ed639d07af7df63fca235adcd3c44ca9ea870a26a098392d967076a56c99"
 
 [[paths.probes]]
 line = 97
@@ -388,21 +388,26 @@ assertions = ["assert_eq!(", "now <= 131_000"]
 [paths.source]
 path = "src/process/adapter.rs"
 symbol = "claim"
-start = 196
-end = 226
-sha256 = "f41cb351e2a3216822f2f60dd647f1940499735c8c8b85cce00ced73a46472eb"
+start = 197
+end = 237
+sha256 = "1ae537a60a24883af1c5f307d5cedf630b7293e0a2c4384383721f8ebae74b01"
 
 [paths.test_source]
 path = "src/process/adapter.rs"
 symbol = "replay_retention_covers_the_entire_accepted_window"
-start = 1792
-end = 1826
-sha256 = "f41cb351e2a3216822f2f60dd647f1940499735c8c8b85cce00ced73a46472eb"
+start = 1814
+end = 1848
+sha256 = "1ae537a60a24883af1c5f307d5cedf630b7293e0a2c4384383721f8ebae74b01"
 
 [[paths.probes]]
-line = 208
-column = 9
-text = "state.seen.retain(|_, expiry| *expiry >= now_ms);"
+line = 214
+column = 13
+text = "adapter_kernel::evaluate_nonce_claim(true, existing_expiry, now_ms, false),"
+
+[[paths.probes]]
+line = 217
+column = 13
+text = "return Err(AdapterError::Protocol("
 
 [[paths]]
 id = "adapter.atomic_durable_nonce"
@@ -426,9 +431,9 @@ sha256 = "fbcc49ec16603a0c43ff92f069b7579cf7821cae16d4e77fa4f480da5b068a47"
 [paths.test_source]
 path = "src/process/adapter.rs"
 symbol = "durable_nonce_claims_are_atomic_between_independent_hosts"
-start = 1850
-end = 1875
-sha256 = "f41cb351e2a3216822f2f60dd647f1940499735c8c8b85cce00ced73a46472eb"
+start = 1872
+end = 1897
+sha256 = "1ae537a60a24883af1c5f307d5cedf630b7293e0a2c4384383721f8ebae74b01"
 
 [[paths.probes]]
 line = 127

@@ -133,6 +133,16 @@ analyzer and expanded selection; prior series reports (including
 `gh202-gh208-wave4/1`) cannot be mixed with these results. Thresholds,
 selected hotspots and debt/ratchet rules remain unchanged.
 
+GH-202 Phase 3 extends risk selection to `gh202-phase3/1`, adding the new Lean 4
+verified lease and adapter time-window/nonce kernels
+(`quality-core/verified-kernels/src/{lease,adapter}.rs`) to the prior inventory
+and registering them under the blocking `quality-core` boundary in
+`production-source-2` (updating the declaration-only `lib.rs` hash pin in
+`unmapped_sources`). Both commits are recollected with the same pinned analyzer
+and expanded selection; prior series reports (including `gh202-phase2/1`)
+cannot be mixed with these results. Thresholds, selected hotspots and
+debt/ratchet rules remain unchanged.
+
 Individual diagnostic commands use the same report formats:
 
 ```bash
