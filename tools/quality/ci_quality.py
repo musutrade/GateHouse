@@ -1330,6 +1330,7 @@ class Collector:
                     'tools/harness-gate/src/findings/tests.rs',
                     'tools/harness-gate/src/preset/tests.rs',
                     'tools/harness-gate/src/scope/tests.rs',
+                    'tools/harness-gate/src/secrets/tests.rs',
                     'tools/harness-gate/src/process/tests.rs',
                     'tools/harness-gate/src/process/runtime_lifecycle_host/tests.rs',
                     'tools/harness-gate/src/process/podman_capture_host/tests.rs',

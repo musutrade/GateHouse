@@ -23,7 +23,26 @@ The same run accepted all five current plugins against released GateHouse Core
 external preset loader. Linux-only classification remains Linux-only. The
 original native four-module parity run
 [38342999155](https://github.com/musutrade/GateProbes/actions/runs/38342999155)
-is retained in the receipt; its scopes and source digests are unchanged.
+is retained immutably in `docs/quality/issue-10/native-handoff-v1.json`.
+
+### Parity renewal for `default.secrets.toml` (GateHouse #210)
+
+GateProbes [PR #113](https://github.com/musutrade/GateProbes/pull/113) (`06bf2d3`)
+retired the archived `plugins/rust-native-plugin`, so `docs/quality/issue-10/native-handoff-v1.json`
+remains immutable and is never rewritten. When GateHouse #210 expanded
+`tools/harness-gate/presets/default.secrets.toml` with high-confidence AI/cloud
+API key `value` rules (preserving all existing `direct` rules verbatim),
+GateProbes [PR #115](https://github.com/musutrade/GateProbes/pull/115)
+(`fa7cc480c098ad3a4e5ad9d2b8e3d4f124779d20`,
+[CI run 52534769770](https://github.com/musutrade/GateProbes/actions/runs/52534769770))
+renewed executed compatibility parity (`103` tests run, `0` failures/errors/skips,
+`11` held; `producer_parity = pass`) against the exact new `default.secrets.toml`
+bytes (`sha256: 55c6078086471f7d64e2da7ee16669d12442c408d4fa2be59e059428867e9879`).
+`tools/quality/tests/run_core.py` enforces this transition via
+`parity_renewal.renewed_native_inputs`, restricted strictly to
+`tools/harness-gate/presets/` and requiring both exact `prior_sha256` continuity
+against immutable `native-handoff-v1.json` and exact `renewed_sha256` proof in
+the executed GateProbes `compatibility-inventory.json`.
 
 ## Ownership and scope
 

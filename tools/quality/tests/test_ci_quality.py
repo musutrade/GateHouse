@@ -1242,5 +1242,24 @@ class RetiredRuntimeRemovalTests(ReviewedRemovalTests):
     PATH = 'tools/harness-gate/src/service/runtime.rs'
 
 
+class CfgTestScopeTests(unittest.TestCase):
+    def test_declared_cfg_test_secrets_module_passes_risk_scope_and_unknown_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            collector = gate.Collector(Path(tmp) / 'out', 'a' * 40, 'b' * 40, 'cfg-test')
+            with patch.object(
+                gate.subprocess,
+                'check_output',
+                return_value='tools/harness-gate/src/secrets/tests.rs\n',
+            ):
+                collector._validate_risk_scope('a' * 40, 'b' * 40)
+            with patch.object(
+                gate.subprocess,
+                'check_output',
+                return_value='tools/harness-gate/src/secrets/untracked_prod.rs\n',
+            ), patch.object(gate, 'only_terminal_test_module_changed', return_value=False):
+                with self.assertRaisesRegex(ValueError, 'outside supported risk series'):
+                    collector._validate_risk_scope('a' * 40, 'b' * 40)
+
+
 if __name__ == '__main__':
     unittest.main()

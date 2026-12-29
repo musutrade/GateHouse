@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Default secret-scan rules & cross-repo handoff renewal (#210, #203 Track C):**
+  - Expand `tools/harness-gate/presets/default.secrets.toml` for newly initialized projects with 10 high-confidence `value` rules for modern AI and cloud API keys (`openai-api-key` for `sk-proj-*`/`sk-svcacct-*`/`sk-admin-*`, `openai-legacy-api-key`, `anthropic-api-key` for `sk-ant-*`, `google-api-key` for `AIza*`, `huggingface-token` for `hf_*`, `stripe-live-key` for `sk_live_*`/`rk_live_*`, `openrouter-api-key`, `groq-api-key`, `xai-api-key`, and `perplexity-api-key`), capturing only the variable payload after each vendor prefix so `[placeholders]` filtering (including new unambiguous markers `redacted`, `fake-key`/`fake_key`, `test-key`/`test_key`, `api-key-here`/`api_key_here`, plus unique-character and non-alphanumeric budgets) suppresses documentation/test placeholders without weakening existing `direct` rules.
+  - Preserve all 6 original rules verbatim and verify existing user `.harness-gate/secrets.toml` files are never silently overwritten by `init` (without `--force`) or `verify`/`secrets`.
+  - Add synthetic positive/negative tests (zero real secrets) and complete a full-repo false-positive review (0 findings across 1,299 GateHouse and 599 GateProbes tracked files).
+  - Renew GateProbes cross-repo compatibility parity via [GateProbes PR #115](https://github.com/musutrade/GateProbes/pull/115) (`fa7cc480c098ad3a4e5ad9d2b8e3d4f124779d20`, [CI run 52534769770](https://github.com/musutrade/GateProbes/actions/runs/52534769770), 103/103 compatibility tests passed, 0 failures/errors/skips, 11 held) while keeping immutable historical `docs/quality/issue-10/native-handoff-v1.json` untouched and enforcing bounded `parity_renewal.renewed_native_inputs` verification in `tools/quality/tests/run_core.py`.
+
 ## 0.15.2 (published 2026-12-29)
 
 - Isolate `verify::tests::production_verify_run_reads_late_global_cancellation_after_passing_steps` in a child process so `cargo test --locked` never leaks process-global `SIGTERM` cancellation to concurrent unit tests; relax test-only `max_eval_ms` in `audit::graph::exercise_cycle_and_deadline_bounds_for_test` from `1` ms to `500` ms to eliminate macOS CI scheduling flakes (zero production code changes).
