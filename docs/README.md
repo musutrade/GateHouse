@@ -40,6 +40,7 @@ Start with the [English README](../README.md) or [中文 README](../README.zh-CN
 | [Quality Configuration](quality-configuration.md) · [Quality Profiles](quality-profiles.md) · [Quality Verification](quality-verification.md) | `quality.toml`, partial vs. full profiles, rule evaluation, and evidence verification |
 | [Quality Baselines](quality-baselines.md) · [Quality Compilation](quality-compilation.md) | Baseline resolution, debt ratchet (no-regression), and waiver semantics |
 | [Trusted Collectors](quality-collectors.md) · [Plugin Lock (EN)](plugin-lock.md) · [Plugin Lock (ZH)](plugin-lock.zh-CN.md) · [Standalone Rust Plugin](quality/standalone-installation.md) | Signed collector installation, digest pinning, and trust boundaries |
+| [Multi-Language Collector Certification](quality/collector-certification.md) · [TypeScript/Angular Certification](quality/typescript-certification.md) | Machine-checked GateProbes certification reconciliation across Python, Go, and JS/TS (no fabricated cross-ecosystem equivalence) |
 
 ---
 
@@ -59,7 +60,7 @@ Start with the [English README](../README.md) or [中文 README](../README.zh-CN
 
 | Guide / 文档 | What it covers / 适用场景 |
 | --- | --- |
-| [Engineering Policy](engineering-policy.md) | Normative red lines: fail-closed authority, CRAP `<= 30`, coverage `>= 80%`, no gate weakening |
+| [Engineering Policy](engineering-policy.md) · [Python Retention & Oracle Review](quality/python-retention.md) | Normative red lines (fail-closed authority, CRAP `<= 30`, coverage `>= 80%`) and frozen C/D-class Python oracle retirement ledger |
 | [Core API Contracts](core-api-contracts.md) | Internal Rust Core module contracts and security invariants |
 | [Lean 4 Verified Kernels](../tools/harness-gate/quality-core/verified-kernels/Cargo.toml) · [Formal Contract](../tools/harness-gate/quality-core/verified-kernels/proofs/formal-contract.toml) | Formally verified comparison, verdict, policy aggregation, and debt-ratchet kernels (`gatehouse-verified-kernels`) |
 | [Contributing](../CONTRIBUTING.md) · [Pinned Regression Data](../test-data/README.md) | Building from source, running `nextest`/`clippy`/`run_core.py`, and managing offline test-data |
