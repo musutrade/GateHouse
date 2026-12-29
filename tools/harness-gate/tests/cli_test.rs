@@ -780,6 +780,18 @@ fn grouped_report_and_cache_commands_match_top_level_counterparts_without_projec
             .output()
             .unwrap()
     };
+    let normalize_output = |text: &str, dir: &std::path::Path| {
+        let mut normalized = text.to_string();
+        for candidate in [fs::canonicalize(dir).ok(), Some(dir.to_path_buf())]
+            .into_iter()
+            .flatten()
+        {
+            let raw = candidate.display().to_string();
+            let escaped = raw.escape_debug().to_string();
+            normalized = normalized.replace(&escaped, "<OUT>").replace(&raw, "<OUT>");
+        }
+        normalized
+    };
     let index_str = index.to_str().unwrap();
 
     // 1. report verify vs report-verify
@@ -823,8 +835,8 @@ fn grouped_report_and_cache_commands_match_top_level_counterparts_without_projec
     assert_success(&flat_hist);
     assert_success(&grouped_hist);
     assert_eq!(
-        stdout_str(&flat_hist).replace(hist_flat_dir.to_str().unwrap(), "<OUT>"),
-        stdout_str(&grouped_hist).replace(hist_grouped_dir.to_str().unwrap(), "<OUT>")
+        normalize_output(&stdout_str(&flat_hist), &hist_flat_dir),
+        normalize_output(&stdout_str(&grouped_hist), &hist_grouped_dir)
     );
     assert_eq!(
         fs::read(hist_flat_dir.join("history.html")).unwrap(),
@@ -889,8 +901,8 @@ fn grouped_report_and_cache_commands_match_top_level_counterparts_without_projec
     assert_success(&flat_exp);
     assert_success(&grouped_exp);
     assert_eq!(
-        stdout_str(&flat_exp).replace(exp_flat_dir.to_str().unwrap(), "<OUT>"),
-        stdout_str(&grouped_exp).replace(exp_grouped_dir.to_str().unwrap(), "<OUT>")
+        normalize_output(&stdout_str(&flat_exp), &exp_flat_dir),
+        normalize_output(&stdout_str(&grouped_exp), &exp_grouped_dir)
     );
     assert_eq!(
         fs::read(exp_flat_dir.join("test_result.html")).unwrap(),
