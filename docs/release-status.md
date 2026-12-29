@@ -1,10 +1,16 @@
 # Published releases and acceptance
 
-## Core 0.15.1 candidate (unreleased)
+## Core 0.15.2 candidate (unreleased)
 
-Prepared on branch `release/v0.15.1` to supersede failed immutable tag `v0.15.0`.
-Bumps `gatehouse-runtime-protocol` to `0.6.1` (reflecting the `55e9d79` manifest and RustSec lockfile updates without wire changes), retains `gatehouse-verified-kernels 0.1.0` publication via `tools/release/publish_verified_kernels.py`, and pins published [onboarding-presets 1.0.12](releases/onboarding-presets-1.0.12-acceptance.md) (29-step downloaded acceptance passed against both published Core `0.14.1` and the isolated Core `0.15.1` candidate).
-See [0.15.1 candidate scope and repair notes](releases/0.15.1.zh-CN.md). Downloaded Core `0.15.1` and crates.io acceptance remain pending until `v0.15.1` is tagged and published.
+Prepared on branch `release/v0.15.2` to supersede failed Core publication `v0.15.1`.
+Fixes test-only single-process `SIGTERM` isolation in `src/verify/tests.rs` (for `cargo test --locked`) and test-only `max_eval_ms` flake in `src/audit/graph.rs`, reuses crates.io-published `gatehouse-runtime-protocol 0.6.1` and `gatehouse-verified-kernels 0.1.0`, and pins published [onboarding-presets 1.0.13](releases/onboarding-presets-1.0.13-acceptance.md) (29-step downloaded acceptance passed against both published Core `0.14.1` and the isolated Core `0.15.2` candidate).
+Local rehearsal passed full `cargo test --locked` (0 failures) and `cargo publish --package harness-gate --locked --dry-run`.
+See [0.15.2 candidate scope and repair notes](releases/0.15.2.zh-CN.md). Downloaded Core `0.15.2` and crates.io acceptance remain pending until `v0.15.2` is tagged and published.
+
+## Core 0.15.1 historical candidate (Core publication failed)
+
+Never published `harness-gate` or GitHub Release. Tagged at `b9dc9746f4869cc9cb53dec929ae918dc1f2f460` (PR #221) after exact-main CI `52444441420` passed.
+Release run `52445508217` passed policy, all four platform builds, and published `gatehouse-runtime-protocol 0.6.1` and `gatehouse-verified-kernels 0.1.0` to crates.io, then stopped in `Release quality gates` (`cargo test --locked`) because an in-process `SIGTERM` unit test cancelled sibling tests. The tag and failed run remain immutable; see [0.15.1 notes](releases/0.15.1.zh-CN.md) and [onboarding-presets 1.0.12 receipt](releases/onboarding-presets-1.0.12-acceptance.md).
 
 ## Core 0.15.0 historical candidate (publication failed)
 

@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-## 0.15.1 (candidate)
+## 0.15.2 (candidate)
+
+- Isolate `verify::tests::production_verify_run_reads_late_global_cancellation_after_passing_steps` in a child process so `cargo test --locked` never leaks process-global `SIGTERM` cancellation to concurrent unit tests; relax test-only `max_eval_ms` in `audit::graph::exercise_cycle_and_deadline_bounds_for_test` from `1` ms to `500` ms to eliminate macOS CI scheduling flakes (zero production code changes).
+- Reuse crates.io-published `gatehouse-runtime-protocol 0.6.1` and `gatehouse-verified-kernels 0.1.0`; retain immutable tags `v0.15.0` and `v0.15.1` unchanged.
+- Pin published `onboarding-presets` `1.0.13` for exact Core `0.15.2` compatibility. See [0.15.2 release notes](docs/releases/0.15.2.zh-CN.md).
+
+## 0.15.1 (tagged; Core publication failed after crate dependencies published)
 
 - Bump `gatehouse-runtime-protocol` to `0.6.1` to publish the Rust 1.101 / RustSec manifest and lockfile updates from `55e9d79` cleanly (zero wire-protocol semantic changes), and add the corresponding prepared `0.6.1` lifecycle fixture lock while retaining `0.6.0` unchanged.
 - Retain failed immutable tag `v0.15.0` (`ac626570`, release run `52437406048` stopped fail-closed before any upload).
