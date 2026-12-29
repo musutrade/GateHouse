@@ -387,7 +387,7 @@ dependencies = [
 
 [[package]]
 name = "gatehouse-runtime-protocol"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "base64",
  "libc",
@@ -399,7 +399,7 @@ dependencies = [
 
 [[package]]
 name = "gatehouse-verified-kernels"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "generic-array"
@@ -448,7 +448,7 @@ dependencies = [
 
 [[package]]
 name = "harness-gate"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "base64",

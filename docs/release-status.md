@@ -15,6 +15,13 @@ This page tracks the **currently published** GateHouse Core releases, ecosystem 
 
 ---
 
+## Core 0.16.0 candidate (unreleased)
+
+Prepared on branch `release/core-0.16.0` on top of Core `0.15.2` (`v0.15.2` + PRs #223–#232).
+Bumps `harness-gate` to `0.16.0`, `gatehouse-verified-kernels` to `0.2.0` (Phase 2–3 Lean 4 verified `evidence`, `plan`, `scheduler`, `lease`, and `adapter` kernels; 103 theorems / 50 obligations / 18 targeted mutants), and `gatehouse-runtime-protocol` to `0.6.2` (cross-generation contract matrix tests in `src/contract.rs` with zero wire-protocol semantic changes and prepared `podman062` fixture lock), and pins published [onboarding-presets 1.0.14](releases/onboarding-presets-1.0.14-acceptance.md) (29-step downloaded acceptance passed against both published Core `0.15.2` and the isolated Core `0.16.0` candidate).
+Delivers opt-in host-authorized MCP execution and whitelisted non-interactive `config suggest --apply` (#214), structured `--help` sections and grouped `report`/`cache` subcommands (#213), expanded AI/cloud default secret-scan rules with GateProbes parity renewal (#210), 6-generation runtime protocol retirement matrix and Windows step-cache evaluation (#216), multi-language collector certification and frozen Python oracle retirement review (#217), and documentation overhaul (#225).
+See [0.16.0 candidate release notes](releases/0.16.0.zh-CN.md). Downloaded Core `0.16.0` and crates.io acceptance remain pending until `v0.16.0` is tagged and published.
+
 ## Core 0.15.2 published and accepted
 
 [Core v0.15.2](https://github.com/musutrade/GateHouse/releases/tag/v0.15.2) and
