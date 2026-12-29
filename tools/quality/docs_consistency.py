@@ -580,13 +580,28 @@ def collector_certification_failures(root: Path = ROOT) -> list[str]:
                 failures.append(f"{eco_id}: not_certified ecosystem cannot claim accepted Core replay")
             if row.get("gateprobes_plugin") is not None:
                 failures.append(f"{eco_id}: not_certified ecosystem should not claim a certified gateprobes_plugin")
-        elif status == "certified_bounded":
+        elif status in ("certified_bounded", "certified_full"):
             if not supported:
-                failures.append(f"{eco_id}: certified_bounded ecosystem must list supported capabilities")
-            if not row.get("gateprobes_plugin"):
-                failures.append(f"{eco_id}: certified_bounded ecosystem must name its gateprobes_plugin")
+                failures.append(f"{eco_id}: {status} ecosystem must list supported capabilities")
+            if not isinstance(row.get("gateprobes_plugin"), str) or not row["gateprobes_plugin"].strip():
+                failures.append(f"{eco_id}: {status} ecosystem must name its gateprobes_plugin")
             if not isinstance(row.get("series_identity"), dict) or not row["series_identity"]:
-                failures.append(f"{eco_id}: certified_bounded ecosystem must record series_identity")
+                failures.append(f"{eco_id}: {status} ecosystem must record series_identity")
+            replay = row.get("core_replay_acceptance") or {}
+            if not str(replay.get("status", "")).startswith("accepted"):
+                failures.append(f"{eco_id}: {status} ecosystem must record accepted Core replay")
+            collection = row.get("real_collection_evidence") or {}
+            if collection.get("status") in (None, "", "absent"):
+                failures.append(f"{eco_id}: {status} ecosystem must record real collection evidence")
+            if status == "certified_full":
+                fixtures = row.get("same_series_base_head_fixtures") or {}
+                if fixtures.get("status") != "present":
+                    failures.append(f"{eco_id}: certified_full ecosystem requires same_series_base_head_fixtures.status == 'present'")
+        elif status == "experimental":
+            if not isinstance(row.get("gateprobes_plugin"), str) or not row["gateprobes_plugin"].strip():
+                failures.append(f"{eco_id}: experimental ecosystem must name its gateprobes_plugin")
+            if not isinstance(row.get("series_identity"), dict) or not row["series_identity"]:
+                failures.append(f"{eco_id}: experimental ecosystem must record series_identity")
     if len(ids) != len(set(ids)):
         failures.append("collector-certification.json contains duplicate ecosystem IDs")
     missing_ids = [eco_id for eco_id in REQUIRED_CERTIFICATION_ECOSYSTEMS if eco_id not in ids]

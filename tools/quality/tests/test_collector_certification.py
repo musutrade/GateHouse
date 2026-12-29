@@ -103,6 +103,28 @@ class CollectorCertificationTests(unittest.TestCase):
         # 6. Doc omitting an ecosystem ID must fail.
         self.assertTrue(self._sandbox(self.ledger, DOC.read_text().replace("go-test-coverprofile", "removed")))
 
+        # 7. Flipping an uncertified ecosystem to certified_full or experimental must fail closed.
+        for promoted in ("certified_full", "experimental"):
+            with self.subTest(promoted=promoted):
+                mutated = copy.deepcopy(self.ledger)
+                go_row = next(r for r in mutated["ecosystems"] if r["id"] == "go-test-coverprofile")
+                go_row["certification_status"] = promoted
+                self.assertTrue(self._sandbox(mutated))
+
+        # 8. Promoting a single-revision certified_bounded ecosystem to certified_full must fail closed.
+        mutated = copy.deepcopy(self.ledger)
+        ts_risk = next(r for r in mutated["ecosystems"] if r["id"] == "js-ts-typescript-risk")
+        ts_risk["certification_status"] = "certified_full"
+        failures = self._sandbox(mutated)
+        self.assertTrue(any("same_series_base_head_fixtures.status == 'present'" in f for f in failures), failures)
+
+        # 9. Certified ecosystem without accepted Core replay must fail closed.
+        mutated = copy.deepcopy(self.ledger)
+        ts_ref = next(r for r in mutated["ecosystems"] if r["id"] == "js-ts-vitest-angular-reference")
+        ts_ref["core_replay_acceptance"]["status"] = "not_run_no_collector"
+        failures = self._sandbox(mutated)
+        self.assertTrue(any("accepted Core replay" in f for f in failures), failures)
+
 
 if __name__ == "__main__":
     unittest.main()
