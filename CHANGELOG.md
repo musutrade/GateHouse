@@ -2,11 +2,12 @@
 
 ## Unreleased
 
-## 0.15.2 (candidate)
+## 0.15.2 (published 2026-12-29)
 
 - Isolate `verify::tests::production_verify_run_reads_late_global_cancellation_after_passing_steps` in a child process so `cargo test --locked` never leaks process-global `SIGTERM` cancellation to concurrent unit tests; relax test-only `max_eval_ms` in `audit::graph::exercise_cycle_and_deadline_bounds_for_test` from `1` ms to `500` ms to eliminate macOS CI scheduling flakes (zero production code changes).
 - Reuse crates.io-published `gatehouse-runtime-protocol 0.6.1` and `gatehouse-verified-kernels 0.1.0`; retain immutable tags `v0.15.0` and `v0.15.1` unchanged.
-- Pin published `onboarding-presets` `1.0.13` for exact Core `0.15.2` compatibility. See [0.15.2 release notes](docs/releases/0.15.2.zh-CN.md).
+- Pin published `onboarding-presets` `1.0.13` for exact Core `0.15.2` compatibility.
+- Published signed platform assets and crates.io packages; downloaded Linux binary verification and 29-step onboarding acceptance passed. See [0.15.2 release notes](docs/releases/0.15.2.zh-CN.md) and [public verification](docs/releases/0.15.2-public-verification.md).
 
 ## 0.15.1 (tagged; Core publication failed after crate dependencies published)
 

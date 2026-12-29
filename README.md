@@ -34,8 +34,8 @@ and [migration acceptance](docs/gatehouse-migration-acceptance.md).
 
 ## Release status
 
-**Current Core 0.14.1 is published and verified on GitHub and crates.io (`harness-gate`).**
-Managed container services require an explicit installed lifecycle host (Core Docker/Podman CLI execution is retired), and runtime protocol `0.6.0` plus `onboarding-presets` `1.0.10` compatibility are verified. See the [0.14.1 release notes](docs/releases/0.14.1.zh-CN.md), [public verification receipt](docs/releases/0.14.1-public-verification.md) and the full [published release ledger](docs/release-status.md).
+**Current Core 0.15.2 is published and verified on GitHub and crates.io (`harness-gate`).**
+It delivers machine-readable `verify`/`step`/`hook --json` summaries, opt-in redacted failure tails, `init --execution-only`, strictly read-only `mcp`, `agent-guidance`, non-authoritative `diagnose --file --json`, optional Cargo `[[dependency_rules]]` structural auditing, and formally verified `gatehouse-verified-kernels 0.1.0`, alongside runtime protocol `0.6.1` and `onboarding-presets` `1.0.13` compatibility. See the [0.15.2 release notes](docs/releases/0.15.2.zh-CN.md), [public verification receipt](docs/releases/0.15.2-public-verification.md) and the full [published release ledger](docs/release-status.md).
 
 Earlier split milestones remain documented in the release ledger:
 - **Core 0.5.0 / GateProbes Postgres 0.1.1**: Postgres checks and migration externalized to GateProbes; see the [0.5.0 upgrade guide](docs/releases/0.5.0.zh-CN.md) and [fixed-artifact receipt](docs/releases/postgres-service-0.1.1-acceptance.md).
@@ -92,16 +92,16 @@ actual collector/series. New metric semantics require separate contract review.
 With latest stable Rust:
 
 ```bash
-cargo install harness-gate --version 0.14.1 --locked
+cargo install harness-gate --version 0.15.2 --locked
 ```
 
-[Publication and installation verification](docs/releases/0.14.1-public-verification.md)
+[Publication and installation verification](docs/releases/0.15.2-public-verification.md)
 records the registry checksum, release tag commit and downloaded Linux acceptance.
 
 ### Install from GitHub Release (Pre-built Binaries)
 
 Download the binary for your platform from an immutable [GitHub Release
-tag](https://github.com/musutrade/GateHouse/releases/tag/v0.14.1):
+tag](https://github.com/musutrade/GateHouse/releases/tag/v0.15.2):
 
 - **Linux (x86_64)**: `harness-gate-linux-amd64`
 - **macOS (Intel)**: `harness-gate-macos-amd64`
@@ -115,8 +115,8 @@ the pinned source revision, then select the immutable Core release explicitly:
 ```bash
 curl --fail --show-error --location --proto '=https' --tlsv1.2 \
   -o /tmp/harness-gate-install.sh \
-  https://raw.githubusercontent.com/musutrade/GateHouse/v0.14.1/install.sh
-bash /tmp/harness-gate-install.sh --version v0.14.1
+  https://raw.githubusercontent.com/musutrade/GateHouse/v0.15.2/install.sh
+bash /tmp/harness-gate-install.sh --version v0.15.2
 harness-gate --version
 ```
 
@@ -146,7 +146,7 @@ sha256sum --check SHA256SUMS
 cosign verify-blob --signature harness-gate-linux-amd64.sig \
   --certificate harness-gate-linux-amd64.crt \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity 'https://github.com/musutrade/GateHouse/.github/workflows/release.yml@refs/tags/v0.14.1' \
+  --certificate-identity 'https://github.com/musutrade/GateHouse/.github/workflows/release.yml@refs/tags/v0.15.2' \
   harness-gate-linux-amd64
 ```
 
@@ -203,9 +203,9 @@ The stable machine failure registry is documented in
 
 ## Installation and Quick Start
 
-### Core 0.14.1 and current source builds
+### Core 0.15.2 and current source builds
 
-Core 0.4.9+ (currently 0.14.1) and the current source build use an external ecosystem catalog.
+Core 0.4.9+ (currently 0.15.2) and the current source build use an external ecosystem catalog.
 Historical Core 0.4.8 embeds its presets; with that version omit `--presets-dir`.
 
 After installing from source, select a reviewed GateProbes checkout's `presets/`
