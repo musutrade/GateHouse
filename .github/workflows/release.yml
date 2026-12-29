@@ -129,6 +129,10 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: python3 tools/release/publish_runtime_protocol.py
+      - name: Publish or verify immutable verified-kernels package
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: python3 tools/release/publish_verified_kernels.py
 
   quality:
     name: Release quality gates
