@@ -210,7 +210,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             cli.command,
-            crate::cli::Commands::ReportDashboard { .. }
+            crate::cli::Commands::ReportDashboard(_)
         ));
         assert!(validate(&SelectionFilter {
             metric: vec!["other".into()],

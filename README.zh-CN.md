@@ -113,24 +113,29 @@ Git 变更文件
 
 ## 命令总览
 
-| 命令 | 用途 |
-| --- | --- |
-| `harness-gate init` | 初始化 `.harness-gate/` 配置（支持 `--execution-only`、`--preset`、`--presets-dir`、`--interactive`、`--plugin`）。 |
-| `harness-gate config check` | 校验 `flow.toml`、`audit.toml`、`secrets.toml` 及可选 `quality.toml`。 |
-| `harness-gate doctor` | 检查声明的本机工具链与项目前置依赖（`--json`、`--strict`）。 |
-| `harness-gate verify`（别名 `check`） | 运行必选门禁、匹配步骤与可选质量评估（`--all`、`--staged`、`--base`、`--profile`、`--plan`、`--json`、`--failure-tail-lines N`）。 |
-| `harness-gate step <id>` | 在必选门禁通过后单独运行某一条 full 步骤（`--json`、`--failure-tail-lines N`）。 |
-| `harness-gate hook` | 运行面向 pre-commit 的暂存区快速验证（`--json`、`--failure-tail-lines N`）。 |
-| `harness-gate diagnose --file <p>` | 局部单文件非权威诊断（`--json` 输出 `file-diagnostic/v1`）。 |
-| `harness-gate mcp` | 严格只读 5 工具 MCP stdio 服务（`explain`、`config_check`、`verify_plan`、`config_suggest`、`scope_readonly`）。 |
-| `harness-gate agent-guidance` | 预览（`--dry-run`）并交互式写入 `AGENTS.md` / `CLAUDE.md` 受管守则块。 |
-| `harness-gate secrets` | 扫描工作区或 `--staged` 敏感凭据，不回显明文（`--json` 含 `findings` 与 `details`）。 |
-| `harness-gate audit` | 运行确定性架构规则与可选 Cargo `[[dependency_rules]]` 依赖图审计（`--json`）。 |
-| `harness-gate scope` | 查看变更文件及命中的组件范围（`--json`）。 |
-| `harness-gate explain <code>` | 查询任意失败码、CLI 错误码或 `HGCFG-*` 配置诊断码（`--list`、`--search`、`--json`）。 |
-| `harness-gate findings` | 将已完成报告转换为结构化 findings 或 SARIF（不重算策略）。 |
-| `harness-gate report-verify` / `report-export` / `report-history` / `report-dashboard` | 校验、导出、查询本地报告归档或生成离线 HTML 看板。 |
-| `harness-gate cleanup` / `cache-clear` | 回收遗留资源租约或清理已认证的本地步骤缓存。 |
+`harness-gate --help` 将命令分为四个清晰分组（**Daily Verification**、**Configuration & Diagnostics**、**Reports & Findings**、**Advanced & Operations**）。分组命令 `report <verify|dashboard|history|export>` 与 `cache clear` 与既有顶层命令 `report-*`、`cache-clear` 完全等价。
+
+| 分组 | 命令 | 用途 |
+| --- | --- | --- |
+| 日常验证（Daily Verification） | `harness-gate verify`（别名 `check`） | 运行必选门禁、匹配步骤与可选质量评估（`--all`、`--staged`、`--base`、`--profile`、`--plan`、`--json`、`--failure-tail-lines N`）。 |
+| 日常验证（Daily Verification） | `harness-gate hook` | 运行面向 pre-commit 的暂存区快速验证（`--json`、`--failure-tail-lines N`）。 |
+| 日常验证（Daily Verification） | `harness-gate step <id>` | 在必选门禁通过后单独运行某一条 full 步骤（`--json`、`--failure-tail-lines N`）。 |
+| 日常验证（Daily Verification） | `harness-gate scope` | 查看变更文件及命中的组件范围（`--json`）。 |
+| 日常验证（Daily Verification） | `harness-gate secrets` | 扫描工作区或 `--staged` 敏感凭据，不回显明文（`--json` 含 `findings` 与 `details`）。 |
+| 日常验证（Daily Verification） | `harness-gate audit` | 运行确定性架构规则与可选 Cargo `[[dependency_rules]]` 依赖图审计（`--json`）。 |
+| 日常验证（Daily Verification） | `harness-gate diagnose --file <p>` | 局部单文件非权威诊断（`--json` 输出 `file-diagnostic/v1`）。 |
+| 配置与诊断（Configuration & Diagnostics） | `harness-gate init` / `presets` | 初始化 `.harness-gate/` 配置（支持 `--execution-only`、`--preset`、`--presets-dir`、`--interactive`、`--plugin`）或列出预设。 |
+| 配置与诊断（Configuration & Diagnostics） | `harness-gate config check` | 校验 `flow.toml`、`audit.toml`、`secrets.toml` 及可选 `quality.toml`（另含 `print`、`suggest`、`import`、`migrate`）。 |
+| 配置与诊断（Configuration & Diagnostics） | `harness-gate doctor` | 检查声明的本机工具链与项目前置依赖（`--json`、`--strict`）。 |
+| 配置与诊断（Configuration & Diagnostics） | `harness-gate explain <code>` | 查询任意失败码、CLI 错误码或 `HGCFG-*` 配置诊断码（`--list`、`--search`、`--json`）。 |
+| 配置与诊断（Configuration & Diagnostics） | `harness-gate schema export` | 导出 `flow.schema.json` 或 `quality.schema.json`。 |
+| 配置与诊断（Configuration & Diagnostics） | `harness-gate agent-guidance` | 预览（`--dry-run`）并交互式写入 `AGENTS.md` / `CLAUDE.md` 受管守则块。 |
+| 配置与诊断（Configuration & Diagnostics） | `harness-gate mcp` | 严格只读 5 工具 MCP stdio 服务（`explain`、`config_check`、`verify_plan`、`config_suggest`、`scope_readonly`）。 |
+| 报告与问题（Reports & Findings） | `harness-gate report <verify\|dashboard\|history\|export>` | 校验、查询、生成离线 HTML 看板或导出本地报告归档（完整保留顶层 `report-verify` / `report-dashboard` / `report-history` / `report-export`）。 |
+| 报告与问题（Reports & Findings） | `harness-gate findings` / `parse-logs` | 将已完成报告转换为结构化 findings 或 SARIF（不重算策略），或提取 JSONL 追踪错误上下文。 |
+| 高级与运维（Advanced & Operations） | `harness-gate cache clear` / `cache-clear` | 清理已认证的本地步骤缓存，保留未知或已修改文件。 |
+| 高级与运维（Advanced & Operations） | `harness-gate cleanup` / `lifecycle-cleanup` | 回收遗留资源租约，或按精确 fence/invocation 回收保留的生命周期服务。 |
+| 高级与运维（Advanced & Operations） | `harness-gate plugins` / `quality` / `adapter` / `compat` / `podman-capture` | 校验插件锁、调用高级质量/适配器/兼容接口或执行显式只读 Podman 证据采集。 |
 
 离线 HTML 报告、自动历史归档、交互式初始化及外部 Git Hooks 细则见 **[报告、归档与 Hooks 指南](docs/guides/reports-and-history.md)**。
 

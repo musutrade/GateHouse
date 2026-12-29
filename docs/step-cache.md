@@ -65,11 +65,13 @@ with the same uid and unrestricted host access share the host trust boundary.
 ```console
 harness-gate --step-cache-dir /private/host/project-cache verify --profile full --all
 harness-gate verify --profile full --all
+harness-gate --step-cache-dir /private/host/project-cache cache clear --json
+# Equivalent top-level command:
 harness-gate --step-cache-dir /private/host/project-cache cache-clear --json
 ```
 
 Omitting `--step-cache-dir` disables reuse and writes. Removing `steps.cache`
-restores legacy environment inheritance. `cache-clear` authenticates ownership
+restores legacy environment inheritance. `cache clear` (and `cache-clear`) authenticates ownership
 before unlinking individual entries and retains unknown, partial, modified,
 linked or unverifiable files. It retains the private key and lock file. A nonzero
 exit with `retained > 0` asks the operator to inspect remaining material; it is

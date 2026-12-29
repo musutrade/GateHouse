@@ -15,7 +15,7 @@ Start with the [English README](../README.md) or [中文 README](../README.zh-CN
 | --- | --- |
 | [English README](../README.md) · [中文 README](../README.zh-CN.md) | Installation ([EN](../README.md#installation) / [ZH](../README.zh-CN.md#安装)), 2-minute quick start, command overview |
 | [AI Coding & Agent Integration](guides/ai-coding.md) | Execution-only onboarding (`init --execution-only`), `agent-guidance`, read-only `mcp` server, `diagnose --file --json`, machine-readable `--json`, and `[[dependency_rules]]` |
-| [Reports, Local History & Git Hooks](guides/reports-and-history.md) | Interactive `init`, offline HTML reports & GitHub Actions export, automatic local archiving, `report-history` / `report-dashboard`, and explicit Git hooks |
+| [Reports, Local History & Git Hooks](guides/reports-and-history.md) | Interactive `init`, offline HTML reports & GitHub Actions export, automatic local archiving, `report <verify\|history\|dashboard\|export>` (`report-*`), and explicit Git hooks |
 | [Reference Ecosystem Presets](quality-presets.md) | Signed GateProbes presets (`plugin-lock`), project bootstrapping, and verification boundaries |
 
 ---

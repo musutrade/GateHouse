@@ -7,51 +7,67 @@ mod plan;
 pub(crate) mod quality;
 
 use crate::cli::{
-    AdapterAction, Cli, Commands, CompatAction, ConfigAction, ConfigFormat, SchemaAction,
+    AdapterAction, CacheAction, Cli, Commands, CompatAction, ConfigAction, ConfigFormat,
+    ReportAction, ReportDashboardArgs, ReportExportArgs, ReportHistoryArgs, ReportVerifyArgs,
+    SchemaAction,
 };
 use crate::error::CliError;
 use crate::project::Project;
 use anyhow::Context;
-use clap::Parser;
 use std::collections::BTreeSet;
 use std::fs;
 
 pub(crate) fn run() -> Result<bool, CliError> {
-    run_cli(Cli::parse())
+    run_cli(crate::cli::parse())
 }
 
-fn run_report(command: &Commands) -> Result<bool, CliError> {
-    match command {
-        Commands::ReportVerify { input } => {
-            let result = crate::report_history::verify_saved(input)?;
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&result).map_err(anyhow::Error::from)?
-            );
-            Ok(true)
-        }
-        Commands::ReportDashboard {
-            input,
-            output,
-            selection,
-            query,
-        } => crate::report_history::dashboard(input, output, selection, query).map_err(Into::into),
-        Commands::ReportExport {
-            input,
-            output,
-            commit,
-        } => crate::report_history::export_html(input, output, commit).map_err(Into::into),
-        Commands::ReportHistory {
-            input,
-            output,
-            policy,
-            subject,
-            metric,
-            query,
-        } => crate::report_history::run_query(input, output, policy, subject, metric, query)
-            .map_err(Into::into),
+fn run_report_verify(args: &ReportVerifyArgs) -> Result<bool, CliError> {
+    let result = crate::report_history::verify_saved(&args.input)?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&result).map_err(anyhow::Error::from)?
+    );
+    Ok(true)
+}
 
-        _ => unreachable!("only report commands are dispatched here"),
+fn run_report_dashboard(args: &ReportDashboardArgs) -> Result<bool, CliError> {
+    crate::report_history::dashboard(&args.input, &args.output, &args.selection, &args.query)
+        .map_err(Into::into)
+}
+
+fn run_report_export(args: &ReportExportArgs) -> Result<bool, CliError> {
+    crate::report_history::export_html(&args.input, &args.output, &args.commit).map_err(Into::into)
+}
+
+fn run_report_history(args: &ReportHistoryArgs) -> Result<bool, CliError> {
+    crate::report_history::run_query(
+        &args.input,
+        &args.output,
+        &args.policy,
+        &args.subject,
+        &args.metric,
+        &args.query,
+    )
+    .map_err(Into::into)
+}
+
+fn run_report_action(action: &ReportAction) -> Result<bool, CliError> {
+    match action {
+        ReportAction::Verify(args) => run_report_verify(args),
+        ReportAction::Dashboard(args) => run_report_dashboard(args),
+        ReportAction::Export(args) => run_report_export(args),
+        ReportAction::History(args) => run_report_history(args),
+    }
+}
+
+fn run_report_command(command: &Commands) -> Option<Result<bool, CliError>> {
+    match command {
+        Commands::Report { action } => Some(run_report_action(action)),
+        Commands::ReportVerify(args) => Some(run_report_verify(args)),
+        Commands::ReportDashboard(args) => Some(run_report_dashboard(args)),
+        Commands::ReportHistory(args) => Some(run_report_history(args)),
+        Commands::ReportExport(args) => Some(run_report_export(args)),
+        _ => None,
     }
 }
 
@@ -96,12 +112,11 @@ pub(crate) fn run_cli(cli: Cli) -> Result<bool, CliError> {
 }
 
 fn run_standalone_report_or_explain(cli: &Cli) -> Option<Result<bool, CliError>> {
+    if let Some(result) = run_report_command(&cli.command) {
+        return Some(result);
+    }
     match &cli.command {
         Commands::PodmanCapture(args) => Some(run_podman_capture(cli, args)),
-        Commands::ReportVerify { .. }
-        | Commands::ReportDashboard { .. }
-        | Commands::ReportHistory { .. }
-        | Commands::ReportExport { .. } => Some(run_report(&cli.command)),
         Commands::Explain {
             code, search, json, ..
         } => Some(run_explain(code.as_deref(), search.as_deref(), *json)),
@@ -129,7 +144,10 @@ fn run_explain(code: Option<&str>, search: Option<&str>, json: bool) -> Result<b
 
 fn run_standalone_tools(cli: &Cli) -> Option<Result<bool, CliError>> {
     match &cli.command {
-        Commands::CacheClear { json } => Some(run_cache_clear(cli, *json)),
+        Commands::Cache {
+            action: CacheAction::Clear(args),
+        }
+        | Commands::CacheClear(args) => Some(run_cache_clear(cli, args.json)),
         Commands::Plugins { lock, json } => Some(run_plugin_check(lock, *json, &cli.plugins)),
         Commands::Quality { action } => {
             Some(quality::run(action, cli.replay_state_dir.as_deref()).map_err(Into::into))

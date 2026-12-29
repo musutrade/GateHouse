@@ -51,7 +51,8 @@ template = "templates/verification.html"
 
 ### Export a completed HTML report for Actions download
 
-`harness-gate report-export --input <v1-index> --output <new-dir> --commit <full-sha>`
+`harness-gate report export --input <v1-index> --output <new-dir> --commit <full-sha>`
+(or the equivalent top-level `harness-gate report-export ...`)
 validates the manifested report and exports only `test_result.html` (max 2 MiB)
 plus `provenance.json` without re-rendering or leaking raw logs. Pair with
 GateProbes' optional [`report-artifact`](https://github.com/musutrade/GateProbes/blob/fffe3589e8920d14aba4e47338d316ecdbb3ba14/plugins/github-actions/actions/report-artifact/action.yml)
@@ -88,10 +89,11 @@ archive = ".harness-gate/history"
 ## Query a verified history archive & offline dashboard
 
 Query a single metric across up to 30 distinct indexed commits (using report
-timestamps, not Git commit dates):
+timestamps, not Git commit dates). Both `report history` and top-level
+`report-history` are supported:
 
 ```bash
-harness-gate report-history \
+harness-gate report history \
   --input .harness-gate/history/index.json \
   --output history-view \
   --policy coverage-floor \
@@ -101,10 +103,11 @@ harness-gate report-history \
 ```
 
 Combine latest overview, hotspots, up to 12 metric trends, and adjacent commit
-observations into one offline HTML dashboard:
+observations into one offline HTML dashboard (both `report dashboard` and
+top-level `report-dashboard` are supported):
 
 ```bash
-harness-gate report-dashboard \
+harness-gate report dashboard \
   --input .harness-gate/history/index.json \
   --output dashboard \
   --subject SUBJECT_ID \
