@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.15.0 (candidate)
+
+- **Formal verification & authoritative verdicts (#202 Phase 0–1, #203, #219):** Unify `verify`/`step`/`hook` verdicts and two-phase report publication; add `gatehouse-verified-kernels 0.1.0` with 54 Lean 4 theorems (comparison, verdict/waiver, policy aggregation rejecting `required=true && on_violation=informational`, debt ratchet) and 7 targeted mutants; add isolated non-authoritative `formal-kernels-advisory.yml` and safe `publish_verified_kernels.py` release wiring.
+- **Machine-readable JSON & failure excerpts (#204):** Support `verify`/`step`/`hook --json` (`verification-result-summary/v1`) and opt-in bounded, secret-redacted `--failure-tail-lines`; add structured `details` alongside `findings` in `secrets --json`.
+- **AI-coding UX & tiered onboarding (#205 M1–M2, #206 Track A):** Add `init --execution-only`, strictly read-only 5-tool stdio `harness-gate mcp`, previewable idempotent `harness-gate agent-guidance`, and non-authoritative `harness-gate diagnose --file <path> --json` (`file-diagnostic/v1`).
+- **Structural audit, modularization & workspace hygiene (#201, #207 Track A, #208 Track A–C):** Add optional `[[dependency_rules]]` Cargo workspace structural graph auditing (`dependency-graph/v1`), split `verify/report.rs` with byte-equivalence verification, isolate minimal `arc-admin` fixtures under `tools/harness-gate/fixtures/arc-admin/`, archive unreferenced historical evidence to `evidence-archive-20261228-r2`, and add `workspace_hygiene.py`, `.rgignore`, `.cursorignore`, and root `AGENTS.md`.
+- Pin published `onboarding-presets` `1.0.11` for exact Core `0.15.0` compatibility.
 - Standardize on latest stable Rust (`1.101.0`), remove `rust-version` MSRV and CI tool version pins, disable unused `tera` default features (`chrono-tz`), and update locked dependencies for `RUSTSEC-2026-0592`, `RUSTSEC-2026-0620`, `RUSTSEC-2026-0649`, `RUSTSEC-2026-0650`, and `RUSTSEC-2026-0659`.
 - Remove the unused `ureq` dependency tree from `harness-gate` and exclude test, fixture and fuzz directories from the published crate archive.
 - Remove obsolete pre-migration root summary drafts and align `README.md`, `README.zh-CN.md` and `ABOUT.md` with published Core 0.14.1 and the `GateHouse` / `harness-gate` repository-package boundary.

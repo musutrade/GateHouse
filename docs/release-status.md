@@ -1,5 +1,12 @@
 # Published releases and acceptance
 
+## Core 0.15.0 candidate (unreleased)
+
+Prepared on branch `release/v0.15.0` after merging PRs #201, #211, #212, #215, #218 and #219.
+Protocol remains `0.6.0` (verified reuse); `gatehouse-verified-kernels 0.1.0` is published or verified before Core preflight by `tools/release/publish_verified_kernels.py`.
+Published [onboarding-presets 1.0.11](releases/onboarding-presets-1.0.11-acceptance.md) is pinned for exact Core `0.15.0` compatibility and passed 29-step downloaded acceptance against both published Core `0.14.1` and the isolated Core `0.15.0` candidate.
+See [0.15.0 candidate scope and migration notes](releases/0.15.0.zh-CN.md). Downloaded Core `0.15.0` and crates.io acceptance remain pending until `v0.15.0` is tagged and published.
+
 ## Core 0.14.1 published and accepted
 
 [Core v0.14.1](https://github.com/musutrade/GateHouse/releases/tag/v0.14.1) and
