@@ -22,7 +22,7 @@ from production_coverage import counts, require
 
 SERIES = {"analyzer": "harness-gate-rust-measure/0.4.0", "rule": "mccabe-rust-3/1",
           "instrumentation": "closure-black-box/1", "mapping": "insertions-utf8/1",
-          "selection": "gh198-verified-kernels/1", "configuration": "compiler-target-production/4"}
+          "selection": "gh202-gh208-wave4/1", "configuration": "compiler-target-production/4"}
 MEASURER_IDENTITY = {"analyzer": "harness-gate-rust-measure", "version": "0.4.0",
                      "rule": "mccabe-rust-3"}
 PREFIX = "{ ::std::hint::black_box(()); "
@@ -123,7 +123,23 @@ SOURCE_FILES = sorted({"report_history/dashboard.rs", "report_history/dashboard/
      "app/mcp/tools.rs",
      "app/agent_guidance.rs",
      "app/diagnose.rs",
-     "scope/classify.rs"})
+     "scope/classify.rs"} |
+    # GH-202 Phase 1 / GH-207 Track A / GH-208 Track B Wave 4: measure the new
+    # Lean 4 policy/ratchet kernels, report split submodules, and structural
+    # dependency audit modules on BOTH commits under a distinct selection;
+    # prior series cannot be mixed and thresholds/hotspots are unchanged.
+    {"../quality-core/verified-kernels/src/policy.rs",
+     "../quality-core/verified-kernels/src/ratchet.rs",
+     "verify/report/model.rs",
+     "verify/report/presentation.rs",
+     "verify/report/storage.rs",
+     "verify/report/evidence.rs",
+     "verify/report/retention.rs",
+     "audit/config.rs",
+     "audit/graph.rs",
+     "audit/mod.rs",
+     "audit/report.rs",
+     "project/paths.rs"})
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()

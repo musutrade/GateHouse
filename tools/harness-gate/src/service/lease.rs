@@ -2876,4 +2876,54 @@ mod tests {
     fn checked_release_ends_guard_lifetime_before_fork_child_exec() {
         consumed_report_guard_releases_while_fork_child_is_blocked(true);
     }
+
+    #[test]
+    fn production_drop_issues_release_certificate_on_success_and_retains_marker_on_ownership_mismatch(
+    ) {
+        let (_ws, project) = retained_report_project("drop-boundary-");
+
+        // Success path: dropping the production report-directory ResourceLease removes
+        // the marker and writes a verifiable release certificate.
+        let ok_id = "inv-drop-ok";
+        let (ok_lease, ok_root) = report_lease(&project, ok_id);
+        let ok_marker = ok_lease.path.clone();
+        assert!(ok_marker.is_file());
+        drop(ok_lease);
+        assert!(
+            !ok_marker.exists(),
+            "production Drop must remove report marker on valid ownership"
+        );
+        let ok_guard = super::ReportDirectoryGuard::try_acquire(&project, ok_id)
+            .unwrap()
+            .expect("guard unlocked after Drop");
+        assert!(
+            ok_guard.release_is_proven(&ok_root).unwrap(),
+            "production Drop must leave a valid release certificate"
+        );
+        drop(ok_guard);
+
+        // Failure path: if ownership in the marker was tampered before Drop, production
+        // Drop discards the error without panicking, retains the marker, and does NOT
+        // issue a release certificate.
+        let bad_id = "inv-drop-mismatch";
+        let (mut bad_lease, bad_root) = report_lease(&project, bad_id);
+        bad_lease.stop_heartbeat();
+        let bad_marker = bad_lease.path.clone();
+        let mut tampered: LeaseRecord =
+            serde_json::from_slice(&std::fs::read(&bad_marker).unwrap()).unwrap();
+        tampered.invocation_id = "other-invocation".into();
+        std::fs::write(&bad_marker, serde_json::to_vec(&tampered).unwrap()).unwrap();
+        drop(bad_lease);
+        assert!(
+            bad_marker.is_file(),
+            "production Drop must retain report marker when ownership check fails"
+        );
+        let bad_guard = super::ReportDirectoryGuard::try_acquire(&project, bad_id)
+            .unwrap()
+            .expect("guard unlocked after failed Drop");
+        assert!(
+            !bad_guard.release_is_proven(&bad_root).unwrap(),
+            "production Drop must not issue release certificate when release fails"
+        );
+    }
 }

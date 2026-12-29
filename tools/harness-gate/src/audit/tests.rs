@@ -337,6 +337,7 @@ fn architecture_rule_detects_multiline_raw_sql_and_query_builder() {
         paths: PathsConfig::default(),
         hard_rules: Vec::new(),
         arch_rules: vec![service_rule],
+        dependency_rules: Vec::new(),
     };
 
     let violations = scan_arch_rules(&test_dir.0, &config, &[]).expect("scan service SQL fixtures");
@@ -372,6 +373,7 @@ fn architecture_rule_scans_every_configured_root() {
             exclude_patterns: Vec::new(),
             allowlist: Vec::new(),
         }],
+        dependency_rules: Vec::new(),
     };
 
     assert_eq!(
@@ -483,6 +485,7 @@ fn missing_rule_root_fails_closed() {
             allowlist: Vec::new(),
         }],
         arch_rules: Vec::new(),
+        dependency_rules: Vec::new(),
     };
 
     let error =
@@ -507,6 +510,7 @@ fn rule_root_cannot_escape_project() {
             allowlist: Vec::new(),
         }],
         arch_rules: Vec::new(),
+        dependency_rules: Vec::new(),
     };
 
     let error = validate_audit_config(&test_dir.0, &config)
@@ -547,6 +551,7 @@ fn report_keeps_rule_names_with_shared_prefixes_separate() {
             },
         ],
         arch_rules: Vec::new(),
+        dependency_rules: Vec::new(),
     };
     let violations = vec![
         Violation {
@@ -881,4 +886,247 @@ fn log_parser_rejects_an_oversized_line_before_retaining_it() {
         log_parser::extract_error_context(&input.to_string_lossy(), &output.to_string_lossy())
             .expect_err("oversized log line must fail closed");
     assert!(error.to_string().contains("exceeds 1048576 bytes"));
+}
+
+#[test]
+fn validate_audit_config_checks_arch_rules_positive_and_negative() {
+    let test_dir = TestDir::new("validate-arch-rule");
+    let pages = test_dir.child("pages");
+    fs::write(pages.join("page.ts"), "export const ok = 1;\n").expect("write page");
+    let valid_rule = ArchRule {
+        name: "component-rule".into(),
+        layer: "component".into(),
+        paths: vec!["pages".into()],
+        extensions: vec!["ts".into()],
+        forbidden_patterns: vec!["HttpClient".into()],
+        allowed_patterns: vec!["// allowed".into()],
+        suggestion: "use service".into(),
+        exclude_patterns: vec!["ignore".into()],
+        allowlist: Vec::new(),
+    };
+    let config = Config {
+        version: AUDIT_CONFIG_VERSION,
+        engine: configured_audit().engine,
+        paths: PathsConfig::default(),
+        hard_rules: Vec::new(),
+        arch_rules: vec![valid_rule.clone()],
+        dependency_rules: Vec::new(),
+    };
+    assert!(validate_audit_config(&test_dir.0, &config).is_ok());
+
+    let mut bad_rule = valid_rule;
+    bad_rule.suggestion = "   ".into();
+    let bad_config = Config {
+        version: AUDIT_CONFIG_VERSION,
+        engine: configured_audit().engine,
+        paths: PathsConfig::default(),
+        hard_rules: Vec::new(),
+        arch_rules: vec![bad_rule],
+        dependency_rules: Vec::new(),
+    };
+    let err = validate_audit_config(&test_dir.0, &bad_config)
+        .expect_err("blank suggestion in arch rule must fail");
+    assert!(err.to_string().contains("requires layer, suggestion"));
+}
+
+#[test]
+fn parse_audit_config_rejects_explicit_empty_dependency_rules_but_allows_omitted() {
+    let base = r#"version = 2
+[engine]
+ignore_filename = ".auditignore"
+json_report_filename = "audit-report.json"
+markdown_report_filename = "audit-report.md"
+markdown_max_bytes = 65536
+markdown_occurrences_per_rule = 20
+"#;
+    let omitted = parse_audit_config(base).expect("omitted dependency_rules stays v2-compatible");
+    assert!(omitted.dependency_rules.is_empty());
+
+    let explicit_empty = format!(
+        "version = 2\ndependency_rules = []\n{}",
+        base.trim_start_matches("version = 2\n")
+    );
+    let err = parse_audit_config(&explicit_empty)
+        .expect_err("explicit empty dependency_rules = [] must be rejected");
+    assert!(
+        err.to_string().contains("empty `dependency_rules = []`"),
+        "{err:#}"
+    );
+}
+
+#[test]
+fn dependency_graph_rejects_duplicate_json_keys_and_explicit_null_optional_fields() {
+    let valid_json = r#"{
+        "schema": "dependency-graph/v1",
+        "relation": "cargo-workspace-direct-normal/v1",
+        "generator": {"name": "gen", "version": "1.0.0"},
+        "source_identity": {
+            "workspace_manifest": "Cargo.toml",
+            "lockfile": "Cargo.lock",
+            "inputs": [{"path": "Cargo.toml", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]
+        },
+        "resolution": {
+            "target": "x86_64-unknown-linux-gnu",
+            "features": [],
+            "no_default_features": false,
+            "all_features": false,
+            "dependency_kind": "normal",
+            "options_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "status": "complete",
+        "complete": true,
+        "expected_members": ["app"],
+        "resolved_members": ["app"],
+        "unresolved": [],
+        "nodes": [{"id": "app", "manifest_path": "Cargo.toml", "version": "0.1.0"}],
+        "edges": [{
+            "from": "app",
+            "to": "app",
+            "kind": "normal",
+            "declared_name": "app",
+            "optional": false,
+            "source": {"file": "Cargo.toml", "start_line": 1, "end_line": 1}
+        }]
+    }"#;
+    let parsed_ok = super::graph::parse_graph_json_for_test(valid_json.as_bytes());
+    assert!(parsed_ok.is_ok(), "{parsed_ok:?}");
+
+    // Duplicate key at top-level, nested resolution, and edge source must be rejected in single pass.
+    for (needle, replacement) in [
+        (
+            r#""status": "complete","#,
+            r#""status": "complete", "status": "complete","#,
+        ),
+        (
+            r#""target": "x86_64-unknown-linux-gnu","#,
+            r#""target": "x86_64-unknown-linux-gnu", "target": "other","#,
+        ),
+        (r#""end_line": 1}"#, r#""end_line": 1, "end_line": 2}"#),
+    ] {
+        let dup = valid_json.replacen(needle, replacement, 1);
+        let err = super::graph::parse_graph_json_for_test(dup.as_bytes())
+            .expect_err("duplicate JSON key must be rejected");
+        assert!(err.to_string().contains("duplicate field"), "{err:#}");
+    }
+
+    // Explicit JSON null for optional edge-source fields must be rejected (matching schema).
+    for null_field in [
+        r#""end_line": 1, "column_unit": null}"#,
+        r#""end_line": 1, "start_column": null}"#,
+        r#""end_line": 1, "end_column": null}"#,
+    ] {
+        let with_null = valid_json.replacen(r#""end_line": 1}"#, null_field, 1);
+        let err = super::graph::parse_graph_json_for_test(with_null.as_bytes())
+            .expect_err("explicit JSON null on optional edge source column must be rejected");
+        assert!(err.to_string().contains("invalid type: null"), "{err:#}");
+    }
+}
+
+#[test]
+fn dependency_graph_cycle_budget_and_deadline_fail_closed() {
+    use std::time::{Duration, Instant};
+
+    let (count_err, bytes_err, deadline_err) =
+        super::graph::exercise_cycle_and_deadline_bounds_for_test(
+            Instant::now()
+                .checked_sub(Duration::from_secs(1))
+                .unwrap_or_else(Instant::now),
+        );
+    assert!(
+        count_err
+            .to_string()
+            .contains("exceeded maximum reported cycle count"),
+        "{count_err:#}"
+    );
+    assert!(
+        bytes_err
+            .to_string()
+            .contains("exceeded maximum cycle witness output budget"),
+        "{bytes_err:#}"
+    );
+    assert!(
+        deadline_err
+            .to_string()
+            .contains("exceeded evaluation time budget"),
+        "{deadline_err:#}"
+    );
+}
+
+#[test]
+fn dependency_graph_source_digest_cache_reuses_metadata_and_enforces_size_limit() {
+    let test_dir = TestDir::new("dep-graph-digest-cache");
+    let rel = "Cargo.lock";
+    let payload = b"version = 3\n[[package]]\nname = \"demo\"\n";
+    fs::write(test_dir.0.join(rel), payload).unwrap();
+
+    let (cached_len, first_sha, second_sha, smaller_limit_err) =
+        super::graph::exercise_source_digest_cache_for_test(&test_dir.0, rel)
+            .expect("digest metadata cache exercise should succeed");
+    assert_eq!(cached_len, payload.len());
+    assert_eq!(first_sha, second_sha);
+    assert_eq!(first_sha.len(), 64);
+    assert!(
+        smaller_limit_err
+            .to_string()
+            .contains("exceeds maximum size of"),
+        "{smaller_limit_err:#}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn noncanonical_symlink_repo_root_accepts_inside_paths_and_rejects_escape() {
+    use std::os::unix::fs::symlink;
+
+    // Simulate macOS /var -> /private/var or Windows 8.3 short paths by passing a
+    // symlink alias as repository root while keeping outside-repo symlink escape blocked.
+    let real_root = TestDir::new("noncanonical-real");
+    let alias_holder = TestDir::new("noncanonical-alias");
+    let outside = TestDir::new("noncanonical-outside");
+    let alias_root = alias_holder.0.join("repo-alias");
+    symlink(&*real_root.0, &alias_root).expect("create repo root symlink alias");
+
+    let pages = real_root.child("pages");
+    fs::write(pages.join("page.ts"), "export const ok = 1;\n").expect("write page");
+    fs::write(real_root.0.join("Cargo.lock"), b"version = 3\n").expect("write Cargo.lock");
+    fs::write(outside.0.join("secret.txt"), b"outside").expect("write outside file");
+    symlink(
+        outside.0.join("secret.txt"),
+        real_root.0.join("escape.lock"),
+    )
+    .expect("create escaping symlink");
+
+    let config = Config {
+        version: AUDIT_CONFIG_VERSION,
+        engine: configured_audit().engine,
+        paths: PathsConfig::default(),
+        hard_rules: Vec::new(),
+        arch_rules: vec![ArchRule {
+            name: "component-rule".into(),
+            layer: "component".into(),
+            paths: vec!["pages".into()],
+            extensions: vec!["ts".into()],
+            forbidden_patterns: vec!["HttpClient".into()],
+            allowed_patterns: Vec::new(),
+            suggestion: "use service".into(),
+            exclude_patterns: Vec::new(),
+            allowlist: Vec::new(),
+        }],
+        dependency_rules: Vec::new(),
+    };
+    validate_audit_config(&alias_root, &config)
+        .expect("non-canonical root alias must validate inside paths");
+
+    let (_len, first, second, _limit_err) =
+        super::graph::exercise_source_digest_cache_for_test(&alias_root, "Cargo.lock")
+            .expect("non-canonical root alias must hash inside source inputs");
+    assert_eq!(first, second);
+
+    let escape_err =
+        super::graph::exercise_source_digest_cache_for_test(&alias_root, "escape.lock")
+            .expect_err("symlink pointing outside repo must still fail closed");
+    assert!(
+        escape_err.to_string().contains("escapes the repository"),
+        "{escape_err:#}"
+    );
 }

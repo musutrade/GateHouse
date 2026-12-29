@@ -461,19 +461,7 @@ fn matches_repo_relative(base: &Path, candidate: &Path, path: &str) -> bool {
         .is_ok_and(|rel| rel.to_string_lossy().replace('\\', "/") == path)
 }
 
-fn is_global_control_or_lock_path(project: &Project, path: &str) -> bool {
-    if path.starts_with(".harness-gate/")
-        || matches_repo_relative(&project.execution_root, &project.config_path, path)
-        || matches_repo_relative(&project.execution_root, &project.audit_config, path)
-        || matches_repo_relative(&project.execution_root, &project.secrets_config, path)
-    {
-        return true;
-    }
-    if let Some(impact) = &project.config.scope.impact {
-        if impact.inputs.contains_key(path) {
-            return true;
-        }
-    }
+fn is_lockfile_name(path: &str) -> bool {
     let name = Path::new(path)
         .file_name()
         .and_then(|s| s.to_str())
@@ -485,46 +473,79 @@ fn is_global_control_or_lock_path(project: &Project, path: &str) -> bool {
         || matches!(name, "go.sum" | "yarn.lock" | "pnpm-lock.yaml")
 }
 
-fn evaluate_with_git(
+fn is_global_control_or_lock_path(
+    project: &Project,
+    dep_controls: &BTreeSet<String>,
+    path: &str,
+) -> bool {
+    if path.starts_with(".harness-gate/")
+        || matches_repo_relative(&project.execution_root, &project.config_path, path)
+        || matches_repo_relative(&project.execution_root, &project.audit_config, path)
+        || matches_repo_relative(&project.execution_root, &project.secrets_config, path)
+    {
+        return true;
+    }
+    if project
+        .config
+        .scope
+        .impact
+        .as_ref()
+        .is_some_and(|impact| impact.inputs.contains_key(path))
+    {
+        return true;
+    }
+    if dep_controls.contains(path) {
+        return true;
+    }
+    is_lockfile_name(path)
+}
+
+fn expand_deleted_requested_paths(
     project: &Project,
     profile_name: &str,
     explicit_profile: bool,
+    requested_files: &[String],
     validated: &BTreeMap<String, bool>,
     git_ctx: &ReadonlyGitContext,
-) -> FileDiagnosticEnvelope {
-    let requested_files: Vec<String> = validated.keys().cloned().collect();
-    let mut evaluated: BTreeSet<String> = requested_files.iter().cloned().collect();
-    let mut reasons = Vec::new();
+    reasons: &mut Vec<DiagnosticReason>,
+) -> std::result::Result<bool, Box<FileDiagnosticEnvelope>> {
     let mut expanded = false;
-    let mut force_all_components = false;
-
     for (path, &exists_on_disk) in validated {
-        if !exists_on_disk {
-            let tracked_deletion = git_ctx.deleted.contains(path)
-                || git_ctx
-                    .rename_pairs
-                    .iter()
-                    .any(|(old, new)| old == path || new == path)
-                || path_exists_in_head(&project.root, path);
-            if !tracked_deletion {
-                let mut env = invalid_envelope(
-                    "MISSING_FILE",
-                    &format!("requested file does not exist on disk or in Git HEAD: {path}"),
-                    requested_files,
-                    recommend_verify(profile_name, explicit_profile),
-                );
-                env.profile = Some(profile_name.to_string());
-                env.unmatched_policy = Some(unmatched_label(project.config.scope.unmatched));
-                return env;
-            }
-            expanded = true;
-            reasons.push(reason(
-                "DELETED_PATH_EXPANDED",
-                format!("Requested path {path} was deleted; retaining its historical impact."),
-            ));
+        if exists_on_disk {
+            continue;
         }
+        let tracked_deletion = git_ctx.deleted.contains(path)
+            || git_ctx
+                .rename_pairs
+                .iter()
+                .any(|(old, new)| old == path || new == path)
+            || path_exists_in_head(&project.root, path);
+        if !tracked_deletion {
+            let mut env = invalid_envelope(
+                "MISSING_FILE",
+                &format!("requested file does not exist on disk or in Git HEAD: {path}"),
+                requested_files.to_vec(),
+                recommend_verify(profile_name, explicit_profile),
+            );
+            env.profile = Some(profile_name.to_string());
+            env.unmatched_policy = Some(unmatched_label(project.config.scope.unmatched));
+            return Err(Box::new(env));
+        }
+        expanded = true;
+        reasons.push(reason(
+            "DELETED_PATH_EXPANDED",
+            format!("Requested path {path} was deleted; retaining its historical impact."),
+        ));
     }
+    Ok(expanded)
+}
 
+fn expand_rename_pairs(
+    git_ctx: &ReadonlyGitContext,
+    evaluated: &mut BTreeSet<String>,
+    reasons: &mut Vec<DiagnosticReason>,
+) -> bool {
+    let mut expanded = false;
     for (old, new) in &git_ctx.rename_pairs {
         if (evaluated.contains(old) || evaluated.contains(new))
             && (evaluated.insert(old.clone()) | evaluated.insert(new.clone()))
@@ -536,7 +557,15 @@ fn evaluate_with_git(
             ));
         }
     }
+    expanded
+}
 
+fn expand_rewritten_rename_pairs(
+    requested_files: &[String],
+    git_ctx: &ReadonlyGitContext,
+    evaluated: &mut BTreeSet<String>,
+    reasons: &mut Vec<DiagnosticReason>,
+) -> bool {
     let touches_new = requested_files
         .iter()
         .any(|path| git_ctx.added_or_untracked.contains(path));
@@ -553,33 +582,73 @@ fn evaluate_with_git(
         {
             evaluated.insert(path.clone());
         }
-        expanded = true;
         reasons.push(reason(
             "RENAME_OR_DELETE_PAIR_EXPANDED",
             "Index/worktree combines deleted tracked files with added or untracked files; included both sides to avoid missing a rewritten or unstaged rename.",
         ));
+        return true;
     }
+    false
+}
 
+fn expand_control_or_lock_changes(
+    project: &Project,
+    git_ctx: &ReadonlyGitContext,
+    evaluated: &mut BTreeSet<String>,
+    reasons: &mut Vec<DiagnosticReason>,
+) -> bool {
+    let dep_controls = crate::audit::dependency_control_inputs(&project.audit_config);
     let changed_control: Vec<String> = git_ctx
         .all_changed
         .iter()
-        .filter(|path| is_global_control_or_lock_path(project, path))
+        .filter(|path| is_global_control_or_lock_path(project, &dep_controls, path))
         .cloned()
         .collect();
-    if !changed_control.is_empty() {
-        expanded = true;
-        force_all_components = true;
-        for path in &changed_control {
-            evaluated.insert(path.clone());
-        }
-        reasons.push(reason(
-            "CONTROL_OR_LOCK_CHANGED",
-            format!(
-                "Configuration, rule, plugin lock, dependency lock, or impact input changed ({}); expanded to all components.",
-                changed_control.join(", ")
-            ),
-        ));
+    if changed_control.is_empty() {
+        return false;
     }
+    for path in &changed_control {
+        evaluated.insert(path.clone());
+    }
+    reasons.push(reason(
+        "CONTROL_OR_LOCK_CHANGED",
+        format!(
+            "Configuration, rule, plugin lock, dependency lock, or impact input changed ({}); expanded to all components.",
+            changed_control.join(", ")
+        ),
+    ));
+    true
+}
+
+fn evaluate_with_git(
+    project: &Project,
+    profile_name: &str,
+    explicit_profile: bool,
+    validated: &BTreeMap<String, bool>,
+    git_ctx: &ReadonlyGitContext,
+) -> FileDiagnosticEnvelope {
+    let requested_files: Vec<String> = validated.keys().cloned().collect();
+    let mut evaluated: BTreeSet<String> = requested_files.iter().cloned().collect();
+    let mut reasons = Vec::new();
+
+    let deleted_expanded = match expand_deleted_requested_paths(
+        project,
+        profile_name,
+        explicit_profile,
+        &requested_files,
+        validated,
+        git_ctx,
+        &mut reasons,
+    ) {
+        Ok(flag) => flag,
+        Err(env) => return *env,
+    };
+    let rename_expanded = expand_rename_pairs(git_ctx, &mut evaluated, &mut reasons);
+    let rewrite_expanded =
+        expand_rewritten_rename_pairs(&requested_files, git_ctx, &mut evaluated, &mut reasons);
+    let force_all_components =
+        expand_control_or_lock_changes(project, git_ctx, &mut evaluated, &mut reasons);
+    let expanded = deleted_expanded | rename_expanded | rewrite_expanded | force_all_components;
 
     finalize_classification(
         project,

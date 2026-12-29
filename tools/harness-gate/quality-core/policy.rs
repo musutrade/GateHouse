@@ -5,6 +5,10 @@ use super::{
     Result,
 };
 use cross_component::{relationship, subjects as contract_subjects};
+use gatehouse_verified_kernels::policy::{
+    contribution, join_blockers, policy_combination_valid, BlockerContribution, PolicyGate,
+    Violation,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,6 +42,53 @@ fn state(value: &str) -> Result<GateState> {
     serde_json::from_value(json!(value)).map_err(|_| error("unknown gate state"))
 }
 
+pub(crate) fn parse_violation(value: &str) -> Result<Violation> {
+    match value {
+        "fail" => Ok(Violation::Fail),
+        "warning" => Ok(Violation::Warning),
+        "informational" => Ok(Violation::Informational),
+        _ => Err(error("unknown policy on_violation")),
+    }
+}
+
+pub(crate) fn validate_rule_combination(rule: &Value) -> Result<()> {
+    let required = rule["required"]
+        .as_bool()
+        .ok_or_else(|| error("policy required must be a boolean"))?;
+    let violation = parse_violation(string(&rule["on_violation"]))?;
+    require(
+        policy_combination_valid(required, violation),
+        format!(
+            "policy rule `{}` sets required=true with on_violation=informational; set on_violation to \"fail\" or \"warning\" for required rules, or set required=false for informational rules",
+            string(&rule["id"])
+        ),
+    )
+}
+
+fn policy_gate_from_state(state: GateState) -> PolicyGate {
+    match state {
+        GateState::Pass => PolicyGate::Pass,
+        GateState::Fail => PolicyGate::Fail,
+        GateState::Warning => PolicyGate::Warning,
+        GateState::Informational => PolicyGate::Informational,
+        GateState::Skipped => PolicyGate::Skipped,
+        GateState::Unsupported => PolicyGate::Unsupported,
+        GateState::NotApplicable => PolicyGate::NotApplicable,
+        GateState::MeasurementError => PolicyGate::MeasurementError,
+        GateState::Blocked => PolicyGate::Blocked,
+        GateState::Cancelled => PolicyGate::Cancelled,
+    }
+}
+
+fn blocker_status_str(contribution: BlockerContribution) -> &'static str {
+    match contribution {
+        BlockerContribution::NonBlocking => "pass",
+        BlockerContribution::Blocked => "blocked",
+        BlockerContribution::Fail => "fail",
+        BlockerContribution::MeasurementError => "measurement_error",
+    }
+}
+
 /// Validate policy shape and context-free rules before project inputs are compiled.
 pub fn validate_policy_document(policy: &Value) -> Result<()> {
     super::json::domain(policy)?;
@@ -47,6 +98,7 @@ pub fn validate_policy_document(policy: &Value) -> Result<()> {
         let classes = format!("$.rules[{i}].remediation_classes");
         schema::require_unique(&rule["remediation_classes"], &classes)?;
         validate_rule_metric(rule)?;
+        validate_rule_combination(rule)?;
         validate_scope(&rule["scope"], false)?;
         if rule["scope"]["kind"] == "relationship" {
             validate_relationship_rule(rule)?;
@@ -134,6 +186,7 @@ pub fn validate_policy(policy: &Value, project: &Value) -> Result<()> {
         let classes = format!("$.rules[{i}].remediation_classes");
         schema::require_unique(&rule["remediation_classes"], &classes)?;
         validate_rule_metric(rule)?;
+        validate_rule_combination(rule)?;
         let scope = &rule["scope"];
         validate_scope(scope, false)?;
         if scope["kind"] == "subject" {
@@ -246,33 +299,32 @@ fn aggregate_validated<'a>(
     results: impl IntoIterator<Item = (&'a str, Option<&'a str>, GateState)>,
 ) -> Result<Value> {
     let rules = index(&policy["rules"], "id", "policy ID")?;
+    for rule in array(&policy["rules"]) {
+        validate_rule_combination(rule)?;
+    }
     let mut seen = BTreeSet::new();
     let mut blockers = Vec::new();
+    let mut overall = BlockerContribution::NonBlocking;
     for (policy_id, subject, state) in results {
         let rule = rules
             .get(policy_id)
             .ok_or_else(|| error("unknown result policy"))?;
         require(seen.insert((policy_id, subject)), "duplicate gate result")?;
-        if rule["required"] == true && !matches!(state, GateState::Pass | GateState::Informational)
-        {
+        let contrib = contribution(rule["required"] == true, policy_gate_from_state(state));
+        if !matches!(contrib, BlockerContribution::NonBlocking) {
             blockers.push(json!({"policy":policy_id,"subject":subject,"state":state}));
         }
+        overall = join_blockers(overall, contrib);
     }
     // Preserve policy order; the lookup index is sorted only for lookup.
     for rule in array(&policy["rules"]) {
         if rule["required"] == true && !seen.iter().any(|(id, _)| rule["id"] == *id) {
+            let contrib = contribution(true, PolicyGate::Blocked);
             blockers.push(json!({"policy":rule["id"],"subject":null,"state":"blocked"}));
+            overall = join_blockers(overall, contrib);
         }
     }
-    let status = if blockers.iter().any(|b| b["state"] == "measurement_error") {
-        "measurement_error"
-    } else if blockers.iter().any(|b| b["state"] == "fail") {
-        "fail"
-    } else if !blockers.is_empty() {
-        "blocked"
-    } else {
-        "pass"
-    };
+    let status = blocker_status_str(overall);
     Ok(json!({"state":status,"blockers":blockers}))
 }
 
@@ -326,6 +378,9 @@ impl AggregationPolicy {
         super::json::domain(&subset)?;
         schema::shape(&subset, &schema::POLICY, None)?;
         index(&subset["rules"], "id", "policy ID")?;
+        for rule in array(&subset["rules"]) {
+            validate_rule_combination(rule)?;
+        }
         Ok(Self { subset })
     }
 

@@ -14,6 +14,8 @@ helpers = ["proofs/SpecHelpers.lean"]
 specs = [
   "proofs/ComparisonSpec.lean",
   "proofs/VerdictSpec.lean",
+  "proofs/PolicySpec.lean",
+  "proofs/RatchetSpec.lean",
 ]
 keep_trait_impls = false
 extract_defs = []
@@ -557,4 +559,530 @@ function = "gatehouse_verified_kernels::verdict::finalize_gate_verdict"
 theorems = [
   "finalize_gate_verdict_fail_closed",
   "finalize_gate_verdict_exact",
+]
+
+# ---------------------------------------------------------------------------
+# Policy aggregation & blocker lattice kernel theorems (12)
+# ---------------------------------------------------------------------------
+
+[[theorems]]
+name = "policy_combination_valid_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem policy_combination_valid_exact
+    (required : Bool) (violation : policy.Violation) :
+    policy.policy_combination_valid required violation =
+      ok (match required, violation with
+          | true, policy.Violation.Informational => false
+          | _, _ => true)
+"""
+
+[[theorems]]
+name = "contribution_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem contribution_exact
+    (required : Bool) (state : policy.PolicyGate) :
+    policy.contribution required state =
+      ok (if required = false then
+            policy.BlockerContribution.NonBlocking
+          else
+            match state with
+            | policy.PolicyGate.Pass => policy.BlockerContribution.NonBlocking
+            | policy.PolicyGate.Informational => policy.BlockerContribution.NonBlocking
+            | policy.PolicyGate.MeasurementError => policy.BlockerContribution.MeasurementError
+            | policy.PolicyGate.Fail => policy.BlockerContribution.Fail
+            | policy.PolicyGate.Warning => policy.BlockerContribution.Blocked
+            | policy.PolicyGate.Skipped => policy.BlockerContribution.Blocked
+            | policy.PolicyGate.Unsupported => policy.BlockerContribution.Blocked
+            | policy.PolicyGate.NotApplicable => policy.BlockerContribution.Blocked
+            | policy.PolicyGate.Blocked => policy.BlockerContribution.Blocked
+            | policy.PolicyGate.Cancelled => policy.BlockerContribution.Blocked)
+"""
+
+[[theorems]]
+name = "join_blockers_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem join_blockers_exact
+    (left right : policy.BlockerContribution) :
+    policy.join_blockers left right =
+      ok (match left, right with
+          | policy.BlockerContribution.MeasurementError, _ =>
+              policy.BlockerContribution.MeasurementError
+          | _, policy.BlockerContribution.MeasurementError =>
+              policy.BlockerContribution.MeasurementError
+          | policy.BlockerContribution.Fail, _ => policy.BlockerContribution.Fail
+          | _, policy.BlockerContribution.Fail => policy.BlockerContribution.Fail
+          | policy.BlockerContribution.Blocked, _ => policy.BlockerContribution.Blocked
+          | _, policy.BlockerContribution.Blocked => policy.BlockerContribution.Blocked
+          | policy.BlockerContribution.NonBlocking, policy.BlockerContribution.NonBlocking =>
+              policy.BlockerContribution.NonBlocking)
+"""
+
+[[theorems]]
+name = "join_assoc"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem join_assoc
+    (a b c : policy.BlockerContribution) :
+    (do let ab ← policy.join_blockers a b; policy.join_blockers ab c) =
+      (do let bc ← policy.join_blockers b c; policy.join_blockers a bc)
+"""
+
+[[theorems]]
+name = "join_comm"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem join_comm
+    (a b : policy.BlockerContribution) :
+    policy.join_blockers a b = policy.join_blockers b a
+"""
+
+[[theorems]]
+name = "join_idem"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem join_idem
+    (a : policy.BlockerContribution) :
+    policy.join_blockers a a = ok a
+"""
+
+[[theorems]]
+name = "join_identity"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem join_identity
+    (a : policy.BlockerContribution) :
+    policy.join_blockers policy.BlockerContribution.NonBlocking a = ok a ∧
+    policy.join_blockers a policy.BlockerContribution.NonBlocking = ok a
+"""
+
+[[theorems]]
+name = "join_top"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem join_top
+    (a : policy.BlockerContribution) :
+    policy.join_blockers policy.BlockerContribution.MeasurementError a =
+      ok policy.BlockerContribution.MeasurementError ∧
+    policy.join_blockers a policy.BlockerContribution.MeasurementError =
+      ok policy.BlockerContribution.MeasurementError
+"""
+
+[[theorems]]
+name = "join_monotone_left"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem join_monotone_left
+    (a a' b : policy.BlockerContribution)
+    (hle :
+      (match a with
+       | policy.BlockerContribution.NonBlocking => 0
+       | policy.BlockerContribution.Blocked => 1
+       | policy.BlockerContribution.Fail => 2
+       | policy.BlockerContribution.MeasurementError => 3) ≤
+      (match a' with
+       | policy.BlockerContribution.NonBlocking => 0
+       | policy.BlockerContribution.Blocked => 1
+       | policy.BlockerContribution.Fail => 2
+       | policy.BlockerContribution.MeasurementError => 3)) :
+    ∃ x y,
+      policy.join_blockers a b = ok x ∧
+      policy.join_blockers a' b = ok y ∧
+      (match x with
+       | policy.BlockerContribution.NonBlocking => 0
+       | policy.BlockerContribution.Blocked => 1
+       | policy.BlockerContribution.Fail => 2
+       | policy.BlockerContribution.MeasurementError => 3) ≤
+      (match y with
+       | policy.BlockerContribution.NonBlocking => 0
+       | policy.BlockerContribution.Blocked => 1
+       | policy.BlockerContribution.Fail => 2
+       | policy.BlockerContribution.MeasurementError => 3)
+"""
+
+[[theorems]]
+name = "join_monotone_right"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem join_monotone_right
+    (a b b' : policy.BlockerContribution)
+    (hle :
+      (match b with
+       | policy.BlockerContribution.NonBlocking => 0
+       | policy.BlockerContribution.Blocked => 1
+       | policy.BlockerContribution.Fail => 2
+       | policy.BlockerContribution.MeasurementError => 3) ≤
+      (match b' with
+       | policy.BlockerContribution.NonBlocking => 0
+       | policy.BlockerContribution.Blocked => 1
+       | policy.BlockerContribution.Fail => 2
+       | policy.BlockerContribution.MeasurementError => 3)) :
+    ∃ x y,
+      policy.join_blockers a b = ok x ∧
+      policy.join_blockers a b' = ok y ∧
+      (match x with
+       | policy.BlockerContribution.NonBlocking => 0
+       | policy.BlockerContribution.Blocked => 1
+       | policy.BlockerContribution.Fail => 2
+       | policy.BlockerContribution.MeasurementError => 3) ≤
+      (match y with
+       | policy.BlockerContribution.NonBlocking => 0
+       | policy.BlockerContribution.Blocked => 1
+       | policy.BlockerContribution.Fail => 2
+       | policy.BlockerContribution.MeasurementError => 3)
+"""
+
+[[theorems]]
+name = "fold_max_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem fold_max_exact
+    (xs : List policy.BlockerContribution) :
+    xs.foldlM policy.join_blockers policy.BlockerContribution.NonBlocking =
+      ok (if xs.any (fun c => match c with
+            | policy.BlockerContribution.NonBlocking => false
+            | policy.BlockerContribution.Blocked => false
+            | policy.BlockerContribution.Fail => false
+            | policy.BlockerContribution.MeasurementError => true) then
+            policy.BlockerContribution.MeasurementError
+          else if xs.any (fun c => match c with
+            | policy.BlockerContribution.NonBlocking => false
+            | policy.BlockerContribution.Blocked => false
+            | policy.BlockerContribution.Fail => true
+            | policy.BlockerContribution.MeasurementError => false) then
+            policy.BlockerContribution.Fail
+          else if xs.any (fun c => match c with
+            | policy.BlockerContribution.NonBlocking => false
+            | policy.BlockerContribution.Blocked => true
+            | policy.BlockerContribution.Fail => false
+            | policy.BlockerContribution.MeasurementError => false) then
+            policy.BlockerContribution.Blocked
+          else
+            policy.BlockerContribution.NonBlocking)
+"""
+
+[[theorems]]
+name = "fold_nonblocking_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem fold_nonblocking_iff
+    (xs : List policy.BlockerContribution) :
+    xs.foldlM policy.join_blockers policy.BlockerContribution.NonBlocking =
+      ok policy.BlockerContribution.NonBlocking ↔
+    (∀ c ∈ xs, c = policy.BlockerContribution.NonBlocking)
+"""
+
+# ---------------------------------------------------------------------------
+# Debt ratchet & no-rebound kernel theorems (11)
+# ---------------------------------------------------------------------------
+
+[[theorems]]
+name = "trend_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem trend_exact
+    (op : comparison.CmpOp) (head_pass : Bool) (prior : ratchet.Prior) :
+    ratchet.ratchet_trend op head_pass prior =
+      ok (match prior with
+          | ratchet.Prior.New => ratchet.RatchetTrend.New
+          | ratchet.Prior.Existing base_pass order =>
+            match order with
+            | comparison.CmpOrder.Equal => ratchet.RatchetTrend.Unchanged
+            | comparison.CmpOrder.Less =>
+              match op with
+              | comparison.CmpOp.Lt => ratchet.RatchetTrend.Improved
+              | comparison.CmpOp.Le => ratchet.RatchetTrend.Improved
+              | comparison.CmpOp.Gt => ratchet.RatchetTrend.Regressed
+              | comparison.CmpOp.Ge => ratchet.RatchetTrend.Regressed
+              | comparison.CmpOp.Eq =>
+                if base_pass = false ∧ head_pass = true then ratchet.RatchetTrend.Improved
+                else if base_pass = true ∧ head_pass = false then ratchet.RatchetTrend.Regressed
+                else ratchet.RatchetTrend.Unchanged
+              | comparison.CmpOp.Ne =>
+                if base_pass = false ∧ head_pass = true then ratchet.RatchetTrend.Improved
+                else if base_pass = true ∧ head_pass = false then ratchet.RatchetTrend.Regressed
+                else ratchet.RatchetTrend.Unchanged
+            | comparison.CmpOrder.Greater =>
+              match op with
+              | comparison.CmpOp.Lt => ratchet.RatchetTrend.Regressed
+              | comparison.CmpOp.Le => ratchet.RatchetTrend.Regressed
+              | comparison.CmpOp.Gt => ratchet.RatchetTrend.Improved
+              | comparison.CmpOp.Ge => ratchet.RatchetTrend.Improved
+              | comparison.CmpOp.Eq =>
+                if base_pass = false ∧ head_pass = true then ratchet.RatchetTrend.Improved
+                else if base_pass = true ∧ head_pass = false then ratchet.RatchetTrend.Regressed
+                else ratchet.RatchetTrend.Unchanged
+              | comparison.CmpOp.Ne =>
+                if base_pass = false ∧ head_pass = true then ratchet.RatchetTrend.Improved
+                else if base_pass = true ∧ head_pass = false then ratchet.RatchetTrend.Regressed
+                else ratchet.RatchetTrend.Unchanged)
+"""
+
+[[theorems]]
+name = "trend_order_dual"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem trend_order_dual
+    (head_pass base_pass : Bool) (order : comparison.CmpOrder) :
+    ratchet.ratchet_trend comparison.CmpOp.Lt head_pass
+      (ratchet.Prior.Existing base_pass order) =
+      ratchet.ratchet_trend comparison.CmpOp.Gt head_pass
+        (ratchet.Prior.Existing base_pass (flipCmpOrder order)) ∧
+    ratchet.ratchet_trend comparison.CmpOp.Le head_pass
+      (ratchet.Prior.Existing base_pass order) =
+      ratchet.ratchet_trend comparison.CmpOp.Ge head_pass
+        (ratchet.Prior.Existing base_pass (flipCmpOrder order))
+"""
+
+[[theorems]]
+name = "trend_eq_ne_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem trend_eq_ne_exact
+    (op : comparison.CmpOp) (head_pass base_pass : Bool) (order : comparison.CmpOrder)
+    (hop : op = comparison.CmpOp.Eq ∨ op = comparison.CmpOp.Ne) :
+    ratchet.ratchet_trend op head_pass (ratchet.Prior.Existing base_pass order) =
+      ok (match order with
+          | comparison.CmpOrder.Equal => ratchet.RatchetTrend.Unchanged
+          | comparison.CmpOrder.Less =>
+            if base_pass = false ∧ head_pass = true then
+              ratchet.RatchetTrend.Improved
+            else if base_pass = true ∧ head_pass = false then
+              ratchet.RatchetTrend.Regressed
+            else
+              ratchet.RatchetTrend.Unchanged
+          | comparison.CmpOrder.Greater =>
+            if base_pass = false ∧ head_pass = true then
+              ratchet.RatchetTrend.Improved
+            else if base_pass = true ∧ head_pass = false then
+              ratchet.RatchetTrend.Regressed
+            else
+              ratchet.RatchetTrend.Unchanged)
+"""
+
+[[theorems]]
+name = "debt_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem debt_exact
+    (op : comparison.CmpOp) (head_pass : Bool) (prior : ratchet.Prior)
+    (allow_legacy deny_regression : Bool) :
+    ∃ d,
+      ratchet.ratchet_decision op head_pass prior allow_legacy deny_regression = ok d ∧
+      d.debt =
+        (if head_pass = true then
+           match prior with
+           | ratchet.Prior.New => ratchet.RatchetDebt.None
+           | ratchet.Prior.Existing base_pass _ =>
+             if base_pass = false then ratchet.RatchetDebt.Resolved else ratchet.RatchetDebt.None
+         else
+           match prior with
+           | ratchet.Prior.New => ratchet.RatchetDebt.New
+           | ratchet.Prior.Existing base_pass _ =>
+             if base_pass = false then
+               match d.trend with
+               | ratchet.RatchetTrend.New => ratchet.RatchetDebt.New
+               | ratchet.RatchetTrend.Unchanged => ratchet.RatchetDebt.Unchanged
+               | ratchet.RatchetTrend.Improved => ratchet.RatchetDebt.Improved
+               | ratchet.RatchetTrend.Regressed => ratchet.RatchetDebt.Regressed
+             else
+               ratchet.RatchetDebt.New)
+"""
+
+[[theorems]]
+name = "remaining_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem remaining_iff
+    (op : comparison.CmpOp) (head_pass : Bool) (prior : ratchet.Prior)
+    (allow_legacy deny_regression : Bool) :
+    ∃ d,
+      ratchet.ratchet_decision op head_pass prior allow_legacy deny_regression = ok d ∧
+      (d.remaining_debt = true ↔ head_pass = false)
+"""
+
+[[theorems]]
+name = "regression_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem regression_iff
+    (op : comparison.CmpOp) (head_pass : Bool) (prior : ratchet.Prior)
+    (allow_legacy deny_regression : Bool) :
+    ∃ d,
+      ratchet.ratchet_decision op head_pass prior allow_legacy deny_regression = ok d ∧
+      (d.regression = true ↔ d.trend = ratchet.RatchetTrend.Regressed)
+"""
+
+[[theorems]]
+name = "legacy_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem legacy_iff
+    (op : comparison.CmpOp) (head_pass : Bool) (prior : ratchet.Prior)
+    (allow_legacy deny_regression : Bool) :
+    ∃ d,
+      ratchet.ratchet_decision op head_pass prior allow_legacy deny_regression = ok d ∧
+      (d.legacy_debt_allowed = true ↔
+        (head_pass = false ∧
+         (∃ ord, prior = ratchet.Prior.Existing false ord) ∧
+         d.trend ≠ ratchet.RatchetTrend.Regressed ∧
+         allow_legacy = true))
+"""
+
+[[theorems]]
+name = "violation_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem violation_iff
+    (op : comparison.CmpOp) (head_pass : Bool) (prior : ratchet.Prior)
+    (allow_legacy deny_regression : Bool) :
+    ∃ d,
+      ratchet.ratchet_decision op head_pass prior allow_legacy deny_regression = ok d ∧
+      (d.action = ratchet.RatchetAction.Violation ↔
+        ((head_pass = false ∧ d.legacy_debt_allowed = false) ∨
+         (d.regression = true ∧ deny_regression = true))) ∧
+      (d.action = ratchet.RatchetAction.LegacyInfo ↔
+        (d.action ≠ ratchet.RatchetAction.Violation ∧ d.legacy_debt_allowed = true)) ∧
+      (d.action = ratchet.RatchetAction.Pass ↔
+        (d.action ≠ ratchet.RatchetAction.Violation ∧ d.legacy_debt_allowed = false))
+"""
+
+[[theorems]]
+name = "ratchet_decision_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem ratchet_decision_exact
+    (op : comparison.CmpOp) (head_pass : Bool) (prior : ratchet.Prior)
+    (allow_legacy deny_regression : Bool) :
+    ∃ d tr,
+      ratchet.ratchet_trend op head_pass prior = ok tr ∧
+      ratchet.ratchet_decision op head_pass prior allow_legacy deny_regression = ok d ∧
+      d.trend = tr ∧
+      d.debt =
+        (if head_pass = true then
+           match prior with
+           | ratchet.Prior.New => ratchet.RatchetDebt.None
+           | ratchet.Prior.Existing base_pass _ =>
+             if base_pass = false then ratchet.RatchetDebt.Resolved else ratchet.RatchetDebt.None
+         else
+           match prior with
+           | ratchet.Prior.New => ratchet.RatchetDebt.New
+           | ratchet.Prior.Existing base_pass _ =>
+             if base_pass = false then
+               match tr with
+               | ratchet.RatchetTrend.New => ratchet.RatchetDebt.New
+               | ratchet.RatchetTrend.Unchanged => ratchet.RatchetDebt.Unchanged
+               | ratchet.RatchetTrend.Improved => ratchet.RatchetDebt.Improved
+               | ratchet.RatchetTrend.Regressed => ratchet.RatchetDebt.Regressed
+             else
+               ratchet.RatchetDebt.New) ∧
+      d.remaining_debt = !head_pass ∧
+      d.regression =
+        (match tr with
+         | ratchet.RatchetTrend.New => false
+         | ratchet.RatchetTrend.Unchanged => false
+         | ratchet.RatchetTrend.Improved => false
+         | ratchet.RatchetTrend.Regressed => true) ∧
+      d.legacy_debt_allowed =
+        decide (head_pass = false ∧
+          (match prior with
+           | ratchet.Prior.New => false
+           | ratchet.Prior.Existing base_pass _ => !base_pass) = true ∧
+          d.regression = false ∧
+          allow_legacy = true) ∧
+      d.action =
+        (if (head_pass = false ∧ d.legacy_debt_allowed = false) ∨
+            (d.regression = true ∧ deny_regression = true) then
+           ratchet.RatchetAction.Violation
+         else if d.legacy_debt_allowed = true then
+           ratchet.RatchetAction.LegacyInfo
+         else
+           ratchet.RatchetAction.Pass)
+"""
+
+[[theorems]]
+name = "no_rebound_step"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem no_rebound_step
+    (op : comparison.CmpOp) (head base : Nat)
+    (head_pass base_pass allow_legacy : Bool)
+    (d : ratchet.RatchetDecision)
+    (hdec : ratchet.ratchet_decision op head_pass
+      (ratchet.Prior.Existing base_pass (natCmpOrder head base)) allow_legacy true = ok d)
+    (hacc : d.action ≠ ratchet.RatchetAction.Violation) :
+    ((op = comparison.CmpOp.Lt ∨ op = comparison.CmpOp.Le) → head ≤ base) ∧
+    ((op = comparison.CmpOp.Gt ∨ op = comparison.CmpOp.Ge) → base ≤ head)
+"""
+
+[[theorems]]
+name = "accepted_chain_monotone"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem accepted_chain_monotone
+    (op : comparison.CmpOp)
+    (chain : List Nat) (passes : List Bool) (allow_legacy : Bool)
+    (hlen : chain.length = passes.length)
+    (hsteps : ∀ (i : Nat) (h : i + 1 < chain.length),
+      ∃ d,
+        ratchet.ratchet_decision op
+          (passes[i + 1]'(by omega))
+          (ratchet.Prior.Existing
+            (passes[i]'(by omega))
+            (natCmpOrder (chain[i + 1]'h) (chain[i]'(by omega))))
+          allow_legacy true = ok d ∧
+        d.action ≠ ratchet.RatchetAction.Violation) :
+    ∀ (i j : Nat) (hi : i < chain.length) (hj : j < chain.length), i ≤ j →
+      ((op = comparison.CmpOp.Lt ∨ op = comparison.CmpOp.Le) → chain[j]'hj ≤ chain[i]'hi) ∧
+      ((op = comparison.CmpOp.Gt ∨ op = comparison.CmpOp.Ge) → chain[i]'hi ≤ chain[j]'hj)
+"""
+
+# ---------------------------------------------------------------------------
+# Phase 1 function -> theorem obligations (+5 functions = 18 total)
+# ---------------------------------------------------------------------------
+
+[[obligations]]
+function = "gatehouse_verified_kernels::policy::policy_combination_valid"
+theorems = ["policy_combination_valid_exact"]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::policy::contribution"
+theorems = ["contribution_exact"]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::policy::join_blockers"
+theorems = [
+  "join_blockers_exact",
+  "join_assoc",
+  "join_comm",
+  "join_idem",
+  "join_identity",
+  "join_top",
+  "join_monotone_left",
+  "join_monotone_right",
+  "fold_max_exact",
+  "fold_nonblocking_iff",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::ratchet::ratchet_trend"
+theorems = [
+  "trend_exact",
+  "trend_order_dual",
+  "trend_eq_ne_exact",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::ratchet::ratchet_decision"
+theorems = [
+  "debt_exact",
+  "remaining_iff",
+  "regression_iff",
+  "legacy_iff",
+  "violation_iff",
+  "ratchet_decision_exact",
+  "no_rebound_step",
+  "accepted_chain_monotone",
 ]

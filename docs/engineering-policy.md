@@ -57,6 +57,106 @@ boundary, retaining the full prior inventory and requiring fresh paired
 base/head evidence under that same selection. No threshold, requiredness, debt
 or ratchet rule changes.
 
+GH-202 Phase 1 / GH-207 Track A / GH-208 Track B extends the selection to
+`gh202-gh208-wave4/1`, adding `quality-core/verified-kernels/src/{policy,ratchet}.rs`,
+the split `verify/report/{model,presentation,storage,evidence,retention}.rs`
+submodules, `audit/{config,graph,mod,report}.rs`, and `project/paths.rs` while
+keeping all prior sources, thresholds, requiredness, debt, and ratchet rules
+unchanged and requiring fresh paired base/head recollection under the same
+selection.
+
+### Normative policy deltas (GH-202 Phase 1 & GH-208 Track B)
+
+1. **Required-rule violation combination tightening (`GH-202 Phase 1`)**:
+   - **Rule**: A policy rule with `required = true` and `on_violation = "informational"`
+     is now explicitly rejected across all Rust Core policy/ratchet validation and
+     evaluation entry points (`validate_policy_document`, `validate_policy`,
+     `evaluate`, `aggregate`, `AggregationPolicy::selected`, `project_report::report`,
+     and public `quality::ratchet::decision`).
+   - **Rationale**: Prevents a required rule from silently producing a non-blocking
+     `informational` violation while preserving legal ratchet-produced `LegacyInfo`
+     (`informational` outcomes from `required = true`, `on_violation = "fail" | "warning"`
+     with `allow_legacy_debt = true`) and required `warning` blocking semantics.
+   - **Migration & rollback**: Existing policies declaring `required = true` with
+     `on_violation = "informational"` must either set `on_violation = "fail"` /
+     `"warning"` (if the rule is truly required) or set `required = false` (if
+     advisory). The frozen Python compatibility oracle and handoff schemas remain
+     untouched; rolling back this change would only restore acceptance of the
+     contradictory combination in Rust Core and requires updating the Lean 4
+     `PolicySpec.lean` contract through independent approval.
+
+2. **Optional structural dependency audit (`GH-208 Track B`, `[[dependency_rules]]`)**:
+   - **Controlled producer & pin ownership**: Core does not embed a Cargo resolver
+     or invoke `cargo metadata`. An external controlled producer (project CI or
+     explicit build step) generates a `dependency-graph/v1` fact for a single Cargo
+     workspace's direct `normal` dependencies under fixed target/features. The
+     repository configuration (`audit.toml`) owns the independent `expected_graph_sha256`
+     pin and canonical `resolution` options; the graph carries an independent
+     `options_digest` (never embedding `expected_graph_sha256`).
+   - **Fail-closed consumption & responsibility boundary**:
+     1. **External orchestration chain (CI / build step)**: When an external
+        producer fails or times out, the controlling execution chain must abort
+        immediately and not invoke `harness-gate audit` against a leftover graph
+        on disk (even when all inputs, graph bytes, and pins remain unchanged).
+     2. **Core consumption (`harness-gate`)**: Core never invokes Cargo or the
+        producer, and static digests do not claim to prove that an external
+        producer run succeeded. Instead, Core verifies graph integrity
+        (`expected_graph_sha256`), resolution options (`options_digest`), and
+        input freshness (`source_inputs` SHA-256). Every node `manifest_path`
+        and every edge `source.file` must belong to the verified `source_inputs`
+        set (capped at 4096 inputs and 256 features matching
+        `schema/dependency-graph.schema.json`). Missing/incomplete/unresolved
+        graphs, tampered bytes, resolution or source drift, GH-196
+        `[paths].exclude` conflicts, explicit empty `dependency_rules = []`, or
+        cycle/time budget overflows all fail closed without regex fallback.
+   - **Measured cost, budgets & rollback**: During an audit invocation each
+     bound source input is read with the rule's byte cap, hashed, and dropped
+     immediately; cross-rule caching retains only `(byte_len, sha256)` metadata
+     and re-checks the active rule's size cap on hits (preventing cumulative raw
+     file residency across many inputs). File byte caps (2 MiB default, 8 MiB
+     hard cap), `source_inputs` count (4096), `resolution.features` count (256),
+     node count (4096), and edge count (32768) are rejected up front during load/graph
+     validation; cycle witness count (64), total witness bytes (64 KiB), and the
+     evaluation deadline (`max_eval_ms`: 5 s default / 30 s hard cap) are
+     checked continuously during traversal and cycle construction. Local debug
+     CLI measurements (`harness-gate audit --project-root <dir>` on a 3-member,
+     2-edge workspace fixture, 5 runs each): median 53.64 ms (51.67–56.98 ms)
+     for a valid graph and median 50.36 ms (49.79–52.78 ms) on a `source_inputs`
+     drift failure (`E1102`); peak RSS with 0 / 8 / 32 extra 1 MiB bound inputs
+     remained flat at 27,108 / 28,120 / 28,044 KiB (`/usr/bin/time -f "%M"`).
+     Omitting `[[dependency_rules]]` preserves regex-only Audit v2 behavior with
+     zero runtime cost; rolling back simply removes the optional section.
+   - **Supported `audit.toml` v2 snippet**:
+
+     ```toml
+     [[dependency_rules]]
+     id = "workspace.layer-direction"
+     relation = "cargo-workspace-direct-normal/v1"
+     graph_path = ".harness-gate/dependency-graph.json"
+     expected_graph_sha256 = "<64-hex-sha256-of-graph-json>"
+     workspace_manifest = "Cargo.toml"
+     lockfile = "Cargo.lock"
+     source_inputs = ["Cargo.toml", "Cargo.lock", "crates/app/Cargo.toml", "crates/domain/Cargo.toml"]
+     allow_same_layer = false
+     forbid_cycles = true
+     suggestion = "Depend downward only: app -> domain."
+
+     [dependency_rules.resolution]
+     target = "x86_64-unknown-linux-gnu"
+     features = []
+     no_default_features = false
+     all_features = false
+     dependency_kind = "normal"
+
+     [dependency_rules.member_layers]
+     app = "app"
+     domain = "domain"
+
+     [[dependency_rules.allowed_edges]]
+     from = "app"
+     to = "domain"
+     ```
+
 ## 4. Debt and no-regression ratchet
 
 - Historical debt may be retained only when the governing policy explicitly permits it and the debt remains visible.

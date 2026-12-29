@@ -1008,3 +1008,110 @@ fn file_diagnostic_schema_accepts_real_output_and_rejects_authoritative_or_extra
     non_null_verdict["verification_result"] = json!({"status": "PASS"});
     assert!(schema_validator::validate_file_diagnostic(&non_null_verdict).is_err());
 }
+
+#[test]
+fn dependency_graph_schema_accepts_valid_fact_and_rejects_unknown_or_invalid_fields() {
+    let valid = json!({
+        "schema": "dependency-graph/v1",
+        "relation": "cargo-workspace-direct-normal/v1",
+        "generator": {"name": "cargo-metadata", "version": "1.0.0"},
+        "source_identity": {
+            "workspace_manifest": "Cargo.toml",
+            "lockfile": "Cargo.lock",
+            "inputs": [
+                {"path": "Cargo.toml", "sha256": "a".repeat(64)},
+                {"path": "Cargo.lock", "sha256": "b".repeat(64)}
+            ]
+        },
+        "resolution": {
+            "target": "x86_64-unknown-linux-gnu",
+            "features": [],
+            "no_default_features": false,
+            "all_features": false,
+            "dependency_kind": "normal",
+            "options_digest": "c".repeat(64)
+        },
+        "status": "complete",
+        "complete": true,
+        "expected_members": ["app", "domain"],
+        "resolved_members": ["app", "domain"],
+        "unresolved": [],
+        "nodes": [
+            {"id": "app", "manifest_path": "crates/app/Cargo.toml", "version": "0.1.0"},
+            {"id": "domain", "manifest_path": "crates/domain/Cargo.toml", "version": "0.1.0"}
+        ],
+        "edges": [{
+            "from": "app",
+            "to": "domain",
+            "kind": "normal",
+            "declared_name": "domain",
+            "optional": false,
+            "source": {
+                "file": "crates/app/Cargo.toml",
+                "start_line": 5,
+                "end_line": 5,
+                "column_unit": "utf8-byte"
+            }
+        }]
+    });
+    schema_validator::validate_dependency_graph(&valid).unwrap();
+
+    // Extra property rejected
+    let mut extra = valid.clone();
+    extra
+        .as_object_mut()
+        .unwrap()
+        .insert("extra".into(), json!(1));
+    assert!(schema_validator::validate_dependency_graph(&extra).is_err());
+
+    // Unsupported relation rejected
+    let mut bad_rel = valid.clone();
+    bad_rel["relation"] = json!("cargo-transitive/v1");
+    assert!(schema_validator::validate_dependency_graph(&bad_rel).is_err());
+
+    // Non-normal edge kind rejected
+    let mut bad_edge = valid.clone();
+    bad_edge["edges"][0]["kind"] = json!("dev");
+    assert!(schema_validator::validate_dependency_graph(&bad_edge).is_err());
+
+    // Non-positive start_line rejected
+    let mut bad_line = valid.clone();
+    bad_line["edges"][0]["source"]["start_line"] = json!(0);
+    assert!(schema_validator::validate_dependency_graph(&bad_line).is_err());
+
+    // Explicit JSON null on optional edge source fields rejected
+    for field in ["column_unit", "start_column", "end_column"] {
+        let mut null_col = valid.clone();
+        null_col["edges"][0]["source"]
+            .as_object_mut()
+            .unwrap()
+            .insert(field.into(), Value::Null);
+        assert!(
+            schema_validator::validate_dependency_graph(&null_col).is_err(),
+            "schema must reject explicit null on {field}"
+        );
+    }
+
+    // resolution.features boundary: 256 accepted, 257 rejected
+    let mut feat_256 = valid.clone();
+    feat_256["resolution"]["features"] =
+        json!((0..256).map(|i| format!("f{i}")).collect::<Vec<_>>());
+    schema_validator::validate_dependency_graph(&feat_256).unwrap();
+    let mut feat_257 = valid.clone();
+    feat_257["resolution"]["features"] =
+        json!((0..257).map(|i| format!("f{i}")).collect::<Vec<_>>());
+    assert!(schema_validator::validate_dependency_graph(&feat_257).is_err());
+
+    // source_identity.inputs boundary: 4096 accepted, 4097 rejected
+    let sha = "a".repeat(64);
+    let mut inputs_4096 = valid.clone();
+    inputs_4096["source_identity"]["inputs"] = json!((0..4096)
+        .map(|i| json!({"path": format!("crates/m{i}/Cargo.toml"), "sha256": sha}))
+        .collect::<Vec<_>>());
+    schema_validator::validate_dependency_graph(&inputs_4096).unwrap();
+    let mut inputs_4097 = valid.clone();
+    inputs_4097["source_identity"]["inputs"] = json!((0..4097)
+        .map(|i| json!({"path": format!("crates/m{i}/Cargo.toml"), "sha256": sha}))
+        .collect::<Vec<_>>());
+    assert!(schema_validator::validate_dependency_graph(&inputs_4097).is_err());
+}

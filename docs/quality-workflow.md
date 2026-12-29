@@ -66,9 +66,58 @@ profile can pass its selected work while `full_quality_status` stays
 `ci`; the profile name alone does not establish complete assurance.
 
 The `generic` preset creates execution configuration only. Existing flow-only
-repositories keep their current behavior. This tool's own source checkout has no
-project-local `flow.toml`; root config check and CI verify are not applicable here.
-Its repository checks and configured temporary fixtures provide validation instead.
+repositories keep their current behavior. This tool's own source checkout
+intentionally has no project-local `.harness-gate/flow.toml` at the repository
+root; root config check and CI verify are not applicable here, and keeping the
+root free of an ancestor `flow.toml` preserves discovery-boundary fixtures
+(`tests/gh283_config_check.rs`, `tests/ci_adoption_test.rs`,
+`tests/failure_paths_test.rs`, `tests/explain_discovery_test.rs`, and
+`tests/verify_plan_test.rs`).
+
+### Isolated dual-copy self-hosting pilot (non-substitutive)
+
+When piloting GateHouse on its own repository (Issue #208 Track A), run an
+**isolated dual-copy pilot** rather than committing a root `.harness-gate/flow.toml`:
+
+1. **Two isolated temporary Git copies** of the same commit, each with its own
+   dedicated report directory (explicitly excluded from `audit.toml` and
+   `secrets.toml`), private `CARGO_TARGET_DIR`, temp directory, and cache —
+   neither copy may leak logs or pass receipts into the other or into the main
+   checkout.
+2. **Pinned released reference + candidate comparison**:
+   - Reference binary: released Linux Core `0.14.1` (release commit
+     `c22a12e25a5ea6f617d4afb9dd4e2410dc14f267`, verified SHA-256
+     `6b4f36d432266e43e22d82776729d76f04098c5cf63ae2295f508359a37e060c` per
+     [0.14.1 public verification](releases/0.14.1-public-verification.md)); verify
+     binary path, `--version`, and SHA-256 before execution.
+   - Candidate binary: record candidate commit SHA, binary SHA-256, and run logs
+     separately; shared pilot steps use only commands and config syntax supported
+     by both `0.14.1` and the candidate (candidate-only features such as
+     `[[dependency_rules]]` are tested separately).
+3. **4-crate workspace flow template**:
+   - Pass explicit `--manifest-path tools/harness-gate/Cargo.toml --workspace --locked`
+     so all four workspace packages (`harness-gate`, `harness-gate-quality-core`,
+     `gatehouse-runtime-protocol`, `gatehouse-verified-kernels`) are covered
+     (`default-members` covers only the first two), alongside
+     `python3 tools/quality/docs_consistency.py --pure --output <isolated-path>`,
+     explicit per-step timeouts, and fixed host platform/feature flags.
+   - Set the parser `minimum` field (`[parsers.<name>].minimum`, since `flow.toml`
+     parser definitions use `deny_unknown_fields`) from a real same-platform
+     successful workspace `cargo nextest` run (retaining the raw summary log and
+     per-package count), matching only the unique final
+     `Summary [...] N tests run: M passed` line so regex accumulation cannot
+     double-count intermediate progress lines.
+4. **Required negative matrix (both binaries)**: valid run, invalid config,
+   missing dependency, failing test, zero tests / below parser `minimum`,
+   built-in `secret-scan` FAIL (using synthetic test fixtures), and built-in
+   `architecture-audit` FAIL.
+5. **Non-substitutive boundary**: this flow-only pilot exercises local/inner-loop
+   execution and discovery boundaries only; flow-only PASS does **not** establish
+   full quality PASS and does **not** replace `.github/workflows/ci.yml`,
+   external regression corpora (`tools/quality/tests/run_core.py`), cross-platform
+   matrices, AST+LLVM exact CRAP/coverage gates, or Lean 4 formal verification.
+   Promoted root adoption requires an explicit review of ancestor-free discovery
+   fixtures, default-cwd commands, and CI impact routing.
 
 ## Architecture and extension
 

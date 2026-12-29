@@ -1,5 +1,24 @@
+mod evidence;
+mod model;
+mod presentation;
 mod quality_view;
 mod rendering;
+mod retention;
+mod storage;
+
+pub(crate) use evidence::verify_manifest_at;
+use evidence::*;
+pub(crate) use model::VerifiedArtifact;
+use model::*;
+pub(super) use model::{PublicationOutcome, WriteOutcome};
+pub(crate) use presentation::dashboard_document;
+use presentation::*;
+pub(super) use presentation::{
+    allocate_invocation, invocation_relative_path, mirror_legacy_outputs,
+    write_invocation_metadata, write_invocation_metadata_with_request, Invocation,
+};
+use retention::*;
+use storage::*;
 
 #[cfg(test)]
 use rendering::{junit, markdown};
@@ -33,783 +52,6 @@ const MANIFEST_FILE: &str = "manifest.json";
 const MACHINE_RESULT_FILE: &str = "test_result.json";
 const MAX_RETAINED_INVOCATIONS: usize = 50;
 const MAX_INVOCATION_EVIDENCE_BYTES: u64 = 256 * 1024 * 1024;
-
-#[derive(Debug, Serialize)]
-struct MachineResult {
-    schema_version: &'static str,
-    invocation_id: String,
-    executor_version: String,
-    report_directory: String,
-    timestamp: String,
-    profile: String,
-    input_mode: String,
-    project_identity: String,
-    source_identity: String,
-    execution_root: String,
-    configuration_digest: String,
-    identities: serde_json::Value,
-    scope: crate::scope::ScopeResult,
-    services: Vec<MachineService>,
-    steps: Vec<MachineStep>,
-    skipped_steps: Vec<MachineSkippedStep>,
-    warnings: Vec<MachineWarning>,
-    failures: Vec<MachineFailure>,
-    artifacts: Vec<MachineArtifact>,
-    evidence_complete: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    quality: Option<serde_json::Value>,
-    /// Kept for consumers of the pre-schema report while `status` is adopted.
-    passed: bool,
-    status: &'static str,
-}
-
-#[derive(Debug, Serialize)]
-struct MachineStep {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    cache: Option<crate::process::CacheEvidence>,
-    step_id: Option<String>,
-    invocation_id: Option<String>,
-    label: String,
-    passed: bool,
-    status: &'static str,
-    timed_out: bool,
-    cancelled: bool,
-    duration_ms: u128,
-    log: String,
-    detail: Option<String>,
-    failure_code: Option<String>,
-    waived: bool,
-    waiver: Option<crate::process::WaiverEvidence>,
-    runner: Option<crate::process::RunnerExecution>,
-    attempts: Vec<MachineAttempt>,
-    retry_count: u32,
-    flaky: bool,
-    retry_class: Option<String>,
-    parser: Option<MachineParser>,
-}
-
-#[derive(Debug, Serialize)]
-struct MachineParser {
-    mode: String,
-    version: u32,
-    observed: usize,
-    minimum: usize,
-    complete: bool,
-}
-
-#[derive(Debug, Serialize)]
-struct MachineAttempt {
-    attempt: u32,
-    status: &'static str,
-    started_at: Option<String>,
-    finished_at: Option<String>,
-    duration_ms: u128,
-    timed_out: bool,
-    cancelled: bool,
-    log: String,
-    detail: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-struct MachineSkippedStep {
-    id: String,
-    label: String,
-    status: &'static str,
-    reason: String,
-}
-
-#[derive(Debug, Serialize)]
-struct MachineWarning {
-    code: String,
-    message: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-struct MachineFailure {
-    step_id: Option<String>,
-    code: String,
-    message: String,
-}
-
-#[derive(Debug, Serialize)]
-struct MachineArtifact {
-    path: String,
-    kind: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    invocation_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    step_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    size_bytes: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    sha256: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-struct MachineService {
-    id: String,
-    status: &'static str,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ArtifactManifest {
-    schema_version: String,
-    invocation_id: String,
-    generated_at: String,
-    artifacts: Vec<ManifestArtifact>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ArtifactRegistry {
-    schema_version: String,
-    invocation_id: String,
-    artifacts: Vec<ArtifactBinding>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-struct ArtifactBinding {
-    invocation_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    step_id: Option<String>,
-    kind: String,
-    path: String,
-    size_bytes: u64,
-    sha256: String,
-}
-
-#[derive(Debug, Clone)]
-struct EvidenceAssessment {
-    bindings: Vec<ArtifactBinding>,
-    failures: Vec<MachineFailure>,
-}
-
-impl EvidenceAssessment {
-    fn complete(&self) -> bool {
-        self.failures.is_empty()
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-struct ManifestArtifact {
-    path: String,
-    kind: String,
-    size_bytes: u64,
-    sha256: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct MachineResultHeader {
-    schema_version: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct InvocationMetadataRecord {
-    invocation_id: String,
-    input_mode: String,
-    project_identity: String,
-    source_identity: String,
-    execution_root: String,
-    configuration_digest: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct MachineResultEvidence {
-    schema_version: String,
-    invocation_id: String,
-    evidence_complete: bool,
-    status: String,
-    artifacts: Vec<MachineArtifactEvidence>,
-}
-
-#[derive(Debug, Deserialize)]
-struct MachineArtifactEvidence {
-    path: String,
-    kind: String,
-    invocation_id: Option<String>,
-    step_id: Option<String>,
-    size_bytes: Option<u64>,
-    sha256: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct VerifiedArtifact {
-    pub step_id: Option<String>,
-    pub kind: String,
-    pub size_bytes: u64,
-    pub sha256: String,
-    pub excerpt_unsafe_reason: Option<&'static str>,
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct PublicationOutcome {
-    pub status: &'static str,
-    pub evidence_complete: bool,
-    pub machine_result: serde_json::Value,
-    pub verified_artifacts: BTreeMap<String, VerifiedArtifact>,
-}
-
-#[derive(Debug)]
-pub(super) enum WriteOutcome {
-    Finalized(PublicationOutcome),
-    FinalizedWithPostError {
-        outcome: PublicationOutcome,
-        error: anyhow::Error,
-    },
-    Failed {
-        machine_result: Option<serde_json::Value>,
-        error: anyhow::Error,
-    },
-}
-
-#[derive(Debug)]
-struct WriteCoreError {
-    machine_result: Option<serde_json::Value>,
-    error: anyhow::Error,
-}
-
-impl From<anyhow::Error> for WriteCoreError {
-    fn from(error: anyhow::Error) -> Self {
-        Self {
-            machine_result: None,
-            error,
-        }
-    }
-}
-
-impl Serialize for VerificationReport {
-    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        if let Some(published) = &self.published_machine_result {
-            return published.serialize(serializer);
-        }
-        machine_result(self).serialize(serializer)
-    }
-}
-
-fn machine_result(report: &VerificationReport) -> MachineResult {
-    let mut artifacts = Vec::new();
-    let mut evidence_complete = true;
-    let mut failures = Vec::new();
-    if let Some(quality) = &report.quality {
-        if !quality.passed() {
-            failures.push(MachineFailure {
-                step_id: None,
-                code: FailureCode::QualityBlocked.to_string(),
-                message: super::quality::diagnostics(quality),
-            });
-        }
-    }
-    let steps = report
-        .steps
-        .iter()
-        .map(|step| {
-            let status = task_status(step);
-            if step.step_id.is_none() {
-                evidence_complete = false;
-            }
-            if !step.passed {
-                failures.push(MachineFailure {
-                    step_id: step.step_id.clone(),
-                    code: failure_code(step).to_string(),
-                    message: step
-                        .detail
-                        .clone()
-                        .map(|detail| redact_text(&detail))
-                        .unwrap_or_else(|| "verification step failed".into()),
-                });
-            }
-            if !step.log.is_empty() {
-                match invocation_relative_path(&report.report_directory, &step.log) {
-                    Some(path) => artifacts.push(MachineArtifact {
-                        path,
-                        kind: "step-log".into(),
-                        invocation_id: None,
-                        step_id: None,
-                        size_bytes: None,
-                        sha256: None,
-                    }),
-                    None => {
-                        evidence_complete = false;
-                        failures.push(MachineFailure {
-                            step_id: step.step_id.clone(),
-                            code: FailureCode::EvidencePathEscape.to_string(),
-                            message: format!(
-                                "step log is outside invocation directory: {}",
-                                step.log
-                            ),
-                        });
-                    }
-                }
-            }
-            let attempts = if step.attempts.is_empty() {
-                vec![MachineAttempt {
-                    attempt: step.attempt.unwrap_or(1),
-                    status,
-                    started_at: step.started_at.clone(),
-                    finished_at: step.finished_at.clone(),
-                    duration_ms: step.duration_ms,
-                    timed_out: step.timed_out,
-                    cancelled: step.cancelled,
-                    log: step.log.clone(),
-                    detail: step.detail.as_deref().map(redact_text),
-                }]
-            } else {
-                step.attempts
-                    .iter()
-                    .map(|attempt| MachineAttempt {
-                        attempt: attempt.attempt,
-                        status: if attempt.cancelled {
-                            "CANCELLED"
-                        } else if attempt.status == "PASS" {
-                            "PASS"
-                        } else {
-                            "FAIL"
-                        },
-                        started_at: attempt.started_at.clone(),
-                        finished_at: attempt.finished_at.clone(),
-                        duration_ms: attempt.duration_ms,
-                        timed_out: attempt.timed_out,
-                        cancelled: attempt.cancelled,
-                        log: attempt.log.clone(),
-                        detail: attempt.detail.as_deref().map(redact_text),
-                    })
-                    .collect()
-            };
-            MachineStep {
-                cache: step.cache.clone(),
-                step_id: step.step_id.clone(),
-                invocation_id: step.invocation_id.clone(),
-                label: step.label.clone(),
-                passed: step.passed,
-                status,
-                timed_out: step.timed_out,
-                cancelled: step.cancelled,
-                duration_ms: step.duration_ms,
-                log: step.log.clone(),
-                detail: step.detail.as_deref().map(redact_text),
-                failure_code: step
-                    .failure_code
-                    .map(|code| code.to_string())
-                    .or_else(|| (!step.passed).then(|| failure_code(step).to_string())),
-                waived: step.waived,
-                waiver: step.waiver.clone().map(redact_waiver),
-                runner: step.runner.clone().map(redact_runner),
-                attempts,
-                retry_count: step.attempts.len().saturating_sub(1) as u32,
-                flaky: step.flaky,
-                retry_class: step.retry_class.map(|class| class.to_string()),
-                parser: step.parser.as_ref().map(|parser| MachineParser {
-                    mode: parser.mode.clone(),
-                    version: parser.version,
-                    observed: parser.observed,
-                    minimum: parser.minimum,
-                    complete: parser.complete,
-                }),
-            }
-        })
-        .collect::<Vec<_>>();
-    let skipped_steps = report
-        .skipped_steps
-        .iter()
-        .map(|step| MachineSkippedStep {
-            id: step.id.clone(),
-            label: step.label.clone(),
-            status: "SKIPPED",
-            reason: redact_text(&step.reason),
-        })
-        .collect::<Vec<_>>();
-    let verdict = report.gate_verdict(evidence_complete);
-    let status = gate_verdict_label(&verdict);
-    if status == "CANCELLED" {
-        failures.retain(|failure| failure.code != "STEP_CANCELLED");
-    }
-    artifacts.sort_by(|left, right| left.path.cmp(&right.path));
-    artifacts.dedup_by(|left, right| left.path == right.path);
-    MachineResult {
-        schema_version: MACHINE_RESULT_SCHEMA_VERSION,
-        invocation_id: report.invocation_id.clone(),
-        executor_version: report.executor_version.clone(),
-        report_directory: report.report_directory.clone(),
-        timestamp: report.timestamp.clone(),
-        profile: report.profile.clone(),
-        input_mode: report.input_mode.clone(),
-        project_identity: report.project_identity.clone(),
-        source_identity: report.source_identity.clone(),
-        execution_root: report.execution_root.clone(),
-        configuration_digest: report.configuration_digest.clone(),
-        identities: report.identities.clone(),
-        scope: report.scope.clone(),
-        services: report
-            .services
-            .iter()
-            .map(|service| MachineService {
-                id: service.id.clone(),
-                status: match service.status.as_str() {
-                    "READY" => "READY",
-                    "FAILED" => "FAILED",
-                    "LEAKED" => "LEAKED",
-                    _ => "CLEANED",
-                },
-            })
-            .collect(),
-        steps,
-        skipped_steps,
-        warnings: Vec::new(),
-        failures,
-        artifacts,
-        evidence_complete,
-        quality: report
-            .quality
-            .as_ref()
-            .map(|quality| serde_json::to_value(quality).expect("quality report serialization")),
-        passed: gate_verdict_passed(&verdict),
-        status,
-    }
-}
-
-fn machine_result_with_assessment(
-    report: &VerificationReport,
-    assessment: &EvidenceAssessment,
-) -> MachineResult {
-    let mut result = machine_result(report);
-    let baseline_complete = result.evidence_complete;
-    result.artifacts = assessment
-        .bindings
-        .iter()
-        .map(|binding| MachineArtifact {
-            path: binding.path.clone(),
-            kind: binding.kind.clone(),
-            invocation_id: Some(binding.invocation_id.clone()),
-            step_id: binding.step_id.clone(),
-            size_bytes: Some(binding.size_bytes),
-            sha256: Some(binding.sha256.clone()),
-        })
-        .collect();
-    let complete = baseline_complete && assessment.complete();
-    let verdict = report.gate_verdict(complete);
-    result.evidence_complete = complete;
-    result.passed = gate_verdict_passed(&verdict);
-    result.status = gate_verdict_label(&verdict);
-    result
-        .failures
-        .extend(assessment.failures.iter().cloned().map(|mut failure| {
-            failure.message = redact_text(&failure.message);
-            failure
-        }));
-    result
-}
-
-fn ensure_supported_machine_result(raw: &[u8]) -> Result<()> {
-    let value: Value = serde_json::from_slice(raw).context("parse machine-result schema")?;
-    let header: MachineResultHeader =
-        serde_json::from_value(value.clone()).context("parse machine-result schema header")?;
-    if header.schema_version != MACHINE_RESULT_SCHEMA_VERSION {
-        bail!(
-            "unsupported machine-result schema version {:?}",
-            header.schema_version
-        );
-    }
-    if let Some(steps) = value.get("steps").and_then(Value::as_array) {
-        for (index, step) in steps.iter().enumerate() {
-            validate_wire_failure_code(
-                step.get("failure_code"),
-                &format!("steps[{index}].failure_code"),
-            )?;
-            validate_wire_retry_class(
-                step.get("retry_class"),
-                &format!("steps[{index}].retry_class"),
-            )?;
-        }
-    }
-    if let Some(failures) = value.get("failures").and_then(Value::as_array) {
-        for (index, failure) in failures.iter().enumerate() {
-            validate_wire_failure_code(failure.get("code"), &format!("failures[{index}].code"))?;
-        }
-    }
-    Ok(())
-}
-
-fn validate_wire_failure_code(value: Option<&Value>, path: &str) -> Result<()> {
-    match value {
-        None | Some(Value::Null) => Ok(()),
-        Some(Value::String(code)) if FailureCode::try_from(code.as_str()).is_ok() => Ok(()),
-        Some(Value::String(code)) => bail!("unknown failure code at {path}: {code:?}"),
-        Some(_) => bail!("failure code at {path} must be a string or null"),
-    }
-}
-
-fn validate_wire_retry_class(value: Option<&Value>, path: &str) -> Result<()> {
-    match value {
-        None | Some(Value::Null) => Ok(()),
-        Some(Value::String(class))
-            if crate::failure::RetryClass::try_from(class.as_str()).is_ok() =>
-        {
-            Ok(())
-        }
-        Some(Value::String(class)) => bail!("unknown retry class at {path}: {class:?}"),
-        Some(_) => bail!("retry class at {path} must be a string or null"),
-    }
-}
-
-fn task_status(step: &crate::process::TaskResult) -> &'static str {
-    step_outcome_label(&step_outcome(step))
-}
-
-fn failure_code(step: &crate::process::TaskResult) -> FailureCode {
-    if let Some(code) = step.failure_code {
-        return code;
-    }
-    if step.cancelled {
-        FailureCode::StepCancelled
-    } else if step.timed_out {
-        FailureCode::StepTimeout
-    } else {
-        FailureCode::StepFailed
-    }
-}
-
-pub(super) fn invocation_relative_path(report_directory: &str, path: &str) -> Option<String> {
-    let report_root = Path::new(report_directory);
-    let candidate = Path::new(path);
-    let relative = if candidate.is_absolute() {
-        candidate.strip_prefix(report_root).ok()?.to_path_buf()
-    } else {
-        candidate.to_path_buf()
-    };
-    if relative.as_os_str().is_empty()
-        || relative.is_absolute()
-        || relative.components().any(|component| {
-            matches!(
-                component,
-                Component::ParentDir | Component::RootDir | Component::Prefix(_)
-            )
-        })
-    {
-        return None;
-    }
-    Some(relative.to_string_lossy().replace('\\', "/"))
-}
-
-#[derive(Debug)]
-pub(super) struct Invocation {
-    pub(super) id: String,
-    pub(super) root: PathBuf,
-    pub(super) _lease: ResourceLease,
-}
-
-#[derive(Debug, Serialize)]
-struct InvocationMetadata<'a> {
-    metadata_version: u32,
-    candidate_manifest: &'a Option<crate::project::content::ContentManifest>,
-    invocation_id: &'a str,
-    created_at: String,
-    profile: &'a str,
-    staged: bool,
-    input_mode: &'a str,
-    project_identity: &'a str,
-    source_identity: &'a str,
-    execution_root: String,
-    configuration_digest: &'a str,
-    executor_version: &'static str,
-    commit: String,
-    platform: String,
-    toolchain: String,
-    request_id: Option<String>,
-}
-
-pub(super) fn allocate_invocation(project: &Project) -> Result<Invocation> {
-    let repository = project
-        .root
-        .canonicalize()
-        .with_context(|| format!("resolve project root {}", project.root.display()))?;
-    let reports = resolve_report_root(project, &repository)?;
-    let invocations = reports.join("invocations");
-    fs::create_dir_all(&invocations)
-        .with_context(|| format!("create invocation directory {}", invocations.display()))?;
-    let resolved_invocations = invocations
-        .canonicalize()
-        .with_context(|| format!("resolve invocation directory {}", invocations.display()))?;
-    if !resolved_invocations.starts_with(&reports) {
-        bail!("invocation directory escapes report directory");
-    }
-
-    for _ in 0..32 {
-        let id = next_invocation_id();
-        let root = invocations.join(&id);
-        match fs::create_dir(&root) {
-            Ok(()) => {
-                fs::create_dir_all(root.join("logs"))
-                    .with_context(|| format!("create invocation logs {}", root.display()))?;
-                let lease = ResourceLease::acquire(
-                    project,
-                    format!("invocation:{id}"),
-                    "report-directory",
-                    id.clone(),
-                    Some(root.to_string_lossy().into_owned()),
-                    None,
-                )
-                .with_context(|| format!("acquire invocation lease {id:?}"))?;
-                return Ok(Invocation {
-                    id,
-                    root,
-                    _lease: lease,
-                });
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => {
-                return Err(error)
-                    .with_context(|| format!("create invocation root {}", root.display()));
-            }
-        }
-    }
-    bail!("could not allocate a collision-free invocation id")
-}
-
-pub(super) fn write_invocation_metadata(
-    invocation: &Invocation,
-    project: &Project,
-    profile: &str,
-    staged: bool,
-) -> Result<()> {
-    write_invocation_metadata_with_request(invocation, project, profile, staged, None)
-}
-
-pub(super) fn write_invocation_metadata_with_request(
-    invocation: &Invocation,
-    project: &Project,
-    profile: &str,
-    staged: bool,
-    request_id: Option<&str>,
-) -> Result<()> {
-    let metadata = InvocationMetadata {
-        metadata_version: 2,
-        candidate_manifest: &project.input().content,
-        invocation_id: &invocation.id,
-        created_at: chrono::Utc::now().to_rfc3339(),
-        profile,
-        staged,
-        input_mode: project.input().mode.as_str(),
-        project_identity: &project.input().project_identity,
-        source_identity: &project.input().source_identity,
-        execution_root: project
-            .input()
-            .execution_root
-            .to_string_lossy()
-            .into_owned(),
-        configuration_digest: &project.input().configuration_digest,
-        executor_version: env!("CARGO_PKG_VERSION"),
-        commit: project.input().commit.clone(),
-        platform: format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
-        // Compatibility placeholder: actual tool identities belong to the
-        // selected runner/collector evidence, not a probe of ambient PATH.
-        toolchain: "unknown".into(),
-        request_id: request_id.map(str::to_string),
-    };
-    let contents = serde_json::to_vec_pretty(&metadata).context("serialize invocation metadata")?;
-    crate::utils::fs::confined_atomic_write(
-        &invocation.root,
-        Path::new("invocation.json"),
-        &contents,
-        false,
-    )
-    .map(|_| ())
-}
-
-pub(super) fn mirror_legacy_outputs(
-    invocation_project: &Project,
-    legacy_project: &Project,
-) -> Result<()> {
-    let mut paths = vec![
-        "test_result.json".to_string(),
-        "test_result.md".to_string(),
-        "test_result.html".to_string(),
-    ];
-    if let Some(path) = &legacy_project.config.report_templates.junit {
-        if !paths.iter().any(|candidate| candidate == path) {
-            paths.push(path.clone());
-        }
-    }
-    for relative in paths {
-        let source = invocation_project.reports.join(&relative);
-        if source.is_file() {
-            let contents = fs::read(&source)
-                .with_context(|| format!("read invocation report {}", source.display()))?;
-            crate::utils::fs::confined_atomic_write(
-                &legacy_project.reports,
-                Path::new(&relative),
-                &contents,
-                true,
-            )
-            .with_context(|| format!("mirror legacy report {relative}"))?;
-        }
-    }
-    let invocation_logs = invocation_project.reports.join("logs");
-    if invocation_logs.is_dir() {
-        for entry in fs::read_dir(&invocation_logs)
-            .with_context(|| format!("read invocation logs {}", invocation_logs.display()))?
-        {
-            let entry = entry.with_context(|| "read invocation log entry")?;
-            let path = entry.path();
-            if !entry
-                .file_type()
-                .with_context(|| format!("inspect invocation log {}", path.display()))?
-                .is_file()
-            {
-                continue;
-            }
-            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            let relative = format!("logs/{name}");
-            let contents = fs::read(&path)
-                .with_context(|| format!("read invocation log {}", path.display()))?;
-            crate::utils::fs::confined_atomic_write(
-                &legacy_project.reports,
-                Path::new(&relative),
-                &contents,
-                true,
-            )
-            .with_context(|| format!("mirror legacy log {relative}"))?;
-        }
-    }
-    Ok(())
-}
-
-fn next_invocation_id() -> String {
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default();
-    let counter = INVOCATION_COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!(
-        "inv-{}-{:09}-{}-{}",
-        timestamp.as_secs(),
-        timestamp.subsec_nanos(),
-        std::process::id(),
-        counter
-    )
-}
-
-/// Render only the bundled presentation from a caller-verified completed document.
-pub(crate) fn dashboard_document(machine: &serde_json::Value, dashboard: &str) -> Result<String> {
-    let mut context = tera::Context::new();
-    context.insert("report", machine);
-    if machine["quality"].is_object() {
-        context.insert(
-            "quality_view",
-            &quality_view::project_document(&machine["quality"]),
-        );
-    }
-    // This fragment is generated by the history renderer, which escapes all input.
-    context.insert("dashboard", dashboard);
-    tera::Tera::one_off(
-        include_str!("../../templates/verification.html"),
-        &context,
-        true,
-    )
-    .context("render completed report dashboard")
-}
 
 /// Report output boundary. The verifier produces a report model; this module
 /// owns local serialization and two-phase evidence publication.
@@ -979,103 +221,6 @@ fn write_preliminary_machine_result(
     write_generated_json(project, MACHINE_RESULT_FILE, json, generated)
 }
 
-fn redact_staged_text(relative: &str, text: String) -> Result<Vec<u8>> {
-    if text.len() > REDACTION_TEXT_LIMIT {
-        bail!("staged report exceeds redaction limit: {relative}");
-    }
-    let redacted = redact_text(&text);
-    if redacted.len() > REDACTION_TEXT_LIMIT {
-        bail!("redacted staged report exceeds redaction limit: {relative}");
-    }
-    Ok(redacted.into_bytes())
-}
-
-/// Render and redact all configured presentation formats in memory before any
-/// official presentation file is published.
-fn stage_report_presentations(
-    report: &VerificationReport,
-    project: &Project,
-    verdict: &GateVerdict,
-    mut total_bytes: u64,
-) -> (BTreeMap<String, Vec<u8>>, Vec<anyhow::Error>) {
-    let mut staged = BTreeMap::new();
-    let mut failures = Vec::new();
-    let mut record = |relative: String, rendered: Result<String>| {
-        let result = rendered
-            .and_then(|text| redact_staged_text(&relative, text))
-            .and_then(|bytes| {
-                report_target(project, &relative)?;
-                total_bytes = total_bytes
-                    .checked_add(bytes.len() as u64)
-                    .ok_or_else(|| anyhow::anyhow!("invocation evidence byte budget overflow"))?;
-                if total_bytes > MAX_INVOCATION_EVIDENCE_BYTES {
-                    bail!(
-                        "invocation evidence exceeds {} bytes (observed {})",
-                        MAX_INVOCATION_EVIDENCE_BYTES,
-                        total_bytes
-                    );
-                }
-                Ok(bytes)
-            });
-        match result {
-            Ok(bytes) => {
-                staged.insert(relative, bytes);
-            }
-            Err(error) => failures.push(error),
-        }
-    };
-
-    record(
-        "test_result.md".into(),
-        Ok(markdown_with_verdict(report, verdict)),
-    );
-    match configured_html_with_verdict(report, project, verdict) {
-        Ok(Some(rendered)) => record("test_result.html".into(), Ok(rendered)),
-        Ok(None) => {}
-        Err(error) => record(
-            "test_result.html".into(),
-            Err(error.context("render configured HTML report")),
-        ),
-    }
-    if let Some(path) = &project.config.report_templates.junit {
-        record(path.clone(), Ok(junit_with_verdict(report, verdict)));
-    }
-    (staged, failures)
-}
-
-fn publish_staged_presentations(
-    project: &Project,
-    staged: &BTreeMap<String, Vec<u8>>,
-) -> Result<()> {
-    for (relative, bytes) in staged {
-        write_report_file(project, relative, bytes)?;
-    }
-    Ok(())
-}
-
-/// Remove any non-base presentation artifacts that could mislead consumers and
-/// write a consistent redacted FAIL markdown summary when publication fails.
-fn publish_failure_fallback_presentations(
-    report: &VerificationReport,
-    project: &Project,
-    staged: &BTreeMap<String, Vec<u8>>,
-) {
-    for relative in staged.keys() {
-        if relative != "test_result.md" {
-            let candidate = project.reports.join(relative);
-            if candidate.is_file() {
-                let _ = fs::remove_file(candidate);
-            }
-        }
-    }
-    if let Ok(bytes) = redact_staged_text(
-        "test_result.md",
-        markdown_with_verdict(report, &report.gate_verdict(false)),
-    ) {
-        let _ = write_report_file(project, "test_result.md", bytes);
-    }
-}
-
 fn rollback_failed_publication(
     report: &VerificationReport,
     project: &Project,
@@ -1151,1494 +296,6 @@ fn finish_incomplete_report(
         machine_result,
         error,
     }
-}
-
-#[cfg(test)]
-fn configured_html(report: &VerificationReport, project: &Project) -> Result<Option<String>> {
-    configured_html_with_verdict(report, project, &report.gate_verdict(true))
-}
-
-fn configured_html_with_verdict(
-    report: &VerificationReport,
-    project: &Project,
-    verdict: &GateVerdict,
-) -> Result<Option<String>> {
-    let (Some(root), Some(template)) = (
-        project.config.report_templates.root.as_deref(),
-        project.config.report_templates.template.as_deref(),
-    ) else {
-        return Ok(None);
-    };
-    let repository = project
-        .root
-        .canonicalize()
-        .with_context(|| format!("resolve project root {}", project.root.display()))?;
-    let root_path = confined_input_path(&repository, root, "report template root")?;
-    if !root_path.is_dir() {
-        bail!(
-            "report template root is not a directory: {}",
-            root_path.display()
-        );
-    }
-    let template_path = confined_input_path(&repository, template, "report template")?;
-    if !template_path.is_file() || !template_path.starts_with(&root_path) {
-        bail!(
-            "report template must be a regular file below the configured template root: {}",
-            template_path.display()
-        );
-    }
-    let template_name = template_path
-        .strip_prefix(&root_path)
-        .with_context(|| format!("resolve report template name {}", template_path.display()))?
-        .to_string_lossy()
-        .replace('\\', "/");
-    if template_name.is_empty() {
-        bail!("report template name is empty: {}", template_path.display());
-    }
-    let tera = load_templates(&root_path)?;
-    let mut context = tera::Context::from_serialize(report)
-        .context("serialize verification report for HTML template")?;
-    context.insert("report", report);
-    if let Some(quality) = &report.quality {
-        context.insert("quality_view", &quality_view::project(quality));
-        anyhow::ensure!(
-            report.verdict_facts().any_cancelled || !crate::process::cancelled(),
-            "HTML report rendering was cancelled"
-        );
-    }
-    context.insert("summary", gate_verdict_label(verdict));
-    context.insert(
-        "components",
-        &report
-            .scope
-            .components
-            .iter()
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(","),
-    );
-    tera.render(&template_name, &context)
-        .with_context(|| format!("render report template {template_name:?}"))
-        .map(Some)
-}
-
-/// Load every template below the validated root and register it under a root-
-/// relative name. Canonical checks are repeated for entries so an include or
-/// inheritance target cannot read through an external symlink.
-fn load_templates(root: &Path) -> Result<tera::Tera> {
-    let mut tera = tera::Tera::default();
-    tera.autoescape_on(vec![".html", ".htm", ".tera"]);
-    let mut files = Vec::new();
-    collect_template_files(root, root, &mut files)?;
-    if files.is_empty() {
-        bail!(
-            "report template root contains no regular files: {}",
-            root.display()
-        );
-    }
-    tera.add_template_files(
-        files
-            .iter()
-            .map(|(path, name)| (path, Some(name)))
-            .collect::<Vec<_>>(),
-    )
-    .context("load report templates")?;
-    Ok(tera)
-}
-
-fn collect_template_files(
-    root: &Path,
-    directory: &Path,
-    files: &mut Vec<(PathBuf, String)>,
-) -> Result<()> {
-    for entry in fs::read_dir(directory)
-        .with_context(|| format!("read report template directory {}", directory.display()))?
-    {
-        let entry = entry
-            .with_context(|| format!("read report template entry in {}", directory.display()))?;
-        let path = entry.path();
-        let file_type = entry
-            .file_type()
-            .with_context(|| format!("inspect report template entry {}", path.display()))?;
-        if file_type.is_dir() {
-            let resolved = path
-                .canonicalize()
-                .with_context(|| format!("resolve report template directory {}", path.display()))?;
-            if !resolved.starts_with(root) {
-                bail!(
-                    "report template path escapes configured root: {}",
-                    path.display()
-                );
-            }
-            collect_template_files(root, &path, files)?;
-            continue;
-        }
-        if !file_type.is_file() && !file_type.is_symlink() {
-            continue;
-        }
-        let resolved = path
-            .canonicalize()
-            .with_context(|| format!("resolve report template {}", path.display()))?;
-        if !resolved.starts_with(root) {
-            bail!(
-                "report template path escapes configured root: {}",
-                path.display()
-            );
-        }
-        if !resolved.is_file() {
-            continue;
-        }
-        let name = path
-            .strip_prefix(root)
-            .with_context(|| format!("resolve report template name {}", path.display()))?
-            .to_string_lossy()
-            .replace('\\', "/");
-        // Tera only needs text templates. Ignore unrelated files (images,
-        // editor backups, etc.) so a template directory can contain assets
-        // without making report generation fail on invalid UTF-8.
-        let supported = Path::new(&name)
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| matches!(extension, "html" | "htm" | "tera"));
-        if supported && !name.is_empty() {
-            files.push((path, name));
-        }
-    }
-    Ok(())
-}
-
-fn confined_input_path(repository: &Path, relative: &str, label: &str) -> Result<PathBuf> {
-    let path = Path::new(relative);
-    if unsafe_relative_path(relative)
-        || path.as_os_str().is_empty()
-        || path.is_absolute()
-        || path.components().any(|component| {
-            matches!(
-                component,
-                Component::ParentDir | Component::RootDir | Component::Prefix(_)
-            )
-        })
-    {
-        bail!("{label} must be a repository-relative path: {relative:?}");
-    }
-    let candidate = repository.join(path);
-    let resolved = candidate
-        .canonicalize()
-        .with_context(|| format!("resolve {label} {}", candidate.display()))?;
-    if !resolved.starts_with(repository) {
-        bail!("{label} escapes the project root: {}", candidate.display());
-    }
-    Ok(resolved)
-}
-
-fn unsafe_relative_path(value: &str) -> bool {
-    value.contains('\0')
-        || value.starts_with("\\\\")
-        || value.starts_with("//")
-        || value
-            .as_bytes()
-            .get(1)
-            .is_some_and(|character| *character == b':')
-        || value.split(['/', '\\']).any(|component| component == "..")
-}
-
-/// Resolve a report-relative output while protecting the report root from
-/// traversal and pre-existing symlink escapes. Configuration validation
-/// rejects traversal lexically, but this runtime check also covers callers
-/// that construct a `Project` directly in tests or libraries.
-fn report_target(project: &Project, relative: &str) -> Result<PathBuf> {
-    let path = Path::new(relative);
-    if unsafe_relative_path(relative)
-        || path.as_os_str().is_empty()
-        || path.is_absolute()
-        || path.components().any(|component| {
-            matches!(
-                component,
-                Component::ParentDir | Component::RootDir | Component::Prefix(_)
-            )
-        })
-    {
-        bail!("report output path must be a report-relative path: {relative:?}");
-    }
-
-    let repository = project
-        .root
-        .canonicalize()
-        .with_context(|| format!("resolve project root {}", project.root.display()))?;
-    // Validate the nearest existing report ancestor before creating anything.
-    // This prevents a missing report path from being created through a
-    // symlink that points outside the repository.
-    let reports = if fs::symlink_metadata(&project.reports).is_ok() {
-        project
-            .reports
-            .canonicalize()
-            .with_context(|| format!("resolve report directory {}", project.reports.display()))?
-    } else {
-        let mut ancestor = project.reports.as_path();
-        while fs::symlink_metadata(ancestor).is_err() {
-            ancestor = ancestor
-                .parent()
-                .ok_or_else(|| anyhow::anyhow!("report directory has no resolvable parent"))?;
-        }
-        let resolved_ancestor = ancestor
-            .canonicalize()
-            .with_context(|| format!("resolve report directory {}", ancestor.display()))?;
-        if !resolved_ancestor.starts_with(&repository) {
-            bail!("report directory escapes project root");
-        }
-        fs::create_dir_all(&project.reports)
-            .with_context(|| format!("create report directory {}", project.reports.display()))?;
-        project
-            .reports
-            .canonicalize()
-            .with_context(|| format!("resolve report directory {}", project.reports.display()))?
-    };
-    if !reports.starts_with(&repository) {
-        bail!("report directory escapes project root");
-    }
-    let target = project.reports.join(path);
-    let parent = target
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("report output has no parent directory"))?;
-    let mut existing = parent;
-    while fs::symlink_metadata(existing).is_err() {
-        existing = existing
-            .parent()
-            .ok_or_else(|| anyhow::anyhow!("report output has no resolvable parent"))?;
-    }
-    let resolved_existing = existing
-        .canonicalize()
-        .with_context(|| format!("resolve report directory {}", existing.display()))?;
-    if !resolved_existing.starts_with(&reports) {
-        bail!("report output path escapes report directory: {relative:?}");
-    }
-    fs::create_dir_all(parent)
-        .with_context(|| format!("create report directory {}", parent.display()))?;
-    let resolved_parent = parent
-        .canonicalize()
-        .with_context(|| format!("resolve report directory {}", parent.display()))?;
-    if !resolved_parent.starts_with(&reports) {
-        bail!("report output path escapes report directory: {relative:?}");
-    }
-    if fs::symlink_metadata(&target).is_ok() {
-        let resolved_target = target
-            .canonicalize()
-            .with_context(|| format!("resolve report output {}", target.display()))?;
-        if !resolved_target.starts_with(&reports) {
-            bail!("report output path escapes report directory: {relative:?}");
-        }
-    }
-    Ok(target)
-}
-
-/// Redact a Core-owned JSON model without treating the entire document as one
-/// untrusted text field. Keep JSON structure and numerical evidence intact.
-fn redact_json(value: &mut Value) -> Result<()> {
-    fn visit(value: &mut Value, secret: bool, depth: usize) -> Result<()> {
-        if depth > 128 {
-            bail!("JSON redaction depth exceeds limit");
-        }
-        match value {
-            Value::String(text) => {
-                if text.len() > REDACTION_TEXT_LIMIT {
-                    bail!("JSON text field exceeds redaction limit");
-                }
-                *text = if secret {
-                    "[REDACTED]".into()
-                } else {
-                    redact_text(text)
-                };
-            }
-            Value::Array(values) => {
-                for value in values {
-                    visit(value, false, depth + 1)?;
-                }
-            }
-            Value::Object(values) => {
-                static KEYS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-                let keys = KEYS.get_or_init(|| {
-                    regex::Regex::new(
-                        r"(?i)(?:api[_-]?key|token|password|passwd|secret|authorization|cookie)",
-                    )
-                    .expect("JSON credential key regex")
-                });
-                let mut redacted = serde_json::Map::new();
-                for (key, mut value) in std::mem::take(values) {
-                    if key.len() > REDACTION_TEXT_LIMIT {
-                        bail!("JSON key exceeds redaction limit");
-                    }
-                    visit(&mut value, keys.is_match(&key), depth + 1)?;
-                    if redacted.insert(redact_text(&key), value).is_some() {
-                        bail!("JSON redaction produced duplicate keys");
-                    }
-                }
-                *values = redacted;
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-    visit(value, false, 0)
-}
-
-fn redacted_json_bytes(value: &impl Serialize) -> Result<Vec<u8>> {
-    let mut value = serde_json::to_value(value).context("serialize Core JSON model")?;
-    redact_json(&mut value)?;
-    let bytes = serde_json::to_vec_pretty(&value)?;
-    if bytes.len() as u64 > MAX_INVOCATION_EVIDENCE_BYTES {
-        bail!("generated JSON exceeds invocation evidence budget");
-    }
-    Ok(bytes)
-}
-
-fn write_generated_json(
-    project: &Project,
-    relative: &str,
-    bytes: Vec<u8>,
-    generated: &mut BTreeMap<String, String>,
-) -> Result<()> {
-    let digest = format!("{:x}", Sha256::digest(&bytes));
-    write_report_file(project, relative, bytes)?;
-    generated.insert(relative.into(), digest);
-    Ok(())
-}
-
-fn write_report_file(project: &Project, relative: &str, contents: impl AsRef<[u8]>) -> Result<()> {
-    report_target(project, relative)?;
-    crate::utils::fs::confined_atomic_write(
-        &project.reports,
-        Path::new(relative),
-        contents.as_ref(),
-        true,
-    )
-    .map(|_| ())
-    .with_context(|| format!("write report {relative}"))
-}
-
-fn redacted_machine_result(
-    report: &VerificationReport,
-    assessment: &EvidenceAssessment,
-) -> Result<(Vec<u8>, serde_json::Value)> {
-    let value = machine_result_with_assessment(report, assessment);
-    let contents = redacted_json_bytes(&value).context("serialize machine result")?;
-    ensure_supported_machine_result(&contents)?;
-    let parsed: serde_json::Value =
-        serde_json::from_slice(&contents).context("parse redacted machine result")?;
-    Ok((contents, parsed))
-}
-
-fn write_machine_result(
-    report: &VerificationReport,
-    project: &Project,
-    assessment: &EvidenceAssessment,
-    _final: bool,
-) -> Result<serde_json::Value> {
-    let (contents, parsed) = redacted_machine_result(report, assessment)?;
-    write_report_file(project, MACHINE_RESULT_FILE, contents)?;
-    Ok(parsed)
-}
-
-fn write_registry(
-    report: &VerificationReport,
-    project: &Project,
-    bindings: &[ArtifactBinding],
-) -> Result<()> {
-    let registry = ArtifactRegistry {
-        schema_version: ARTIFACT_REGISTRY_SCHEMA_VERSION.into(),
-        invocation_id: report.invocation_id.clone(),
-        artifacts: bindings.to_vec(),
-    };
-    let contents = serde_json::to_vec_pretty(&registry).context("serialize artifact registry")?;
-    write_report_file(project, ARTIFACT_REGISTRY_FILE, contents)
-}
-
-fn write_manifest(
-    report: &VerificationReport,
-    project: &Project,
-    bindings: &[ArtifactBinding],
-) -> Result<()> {
-    let artifacts = bindings
-        .iter()
-        .map(|binding| ManifestArtifact {
-            path: binding.path.clone(),
-            kind: binding.kind.clone(),
-            size_bytes: binding.size_bytes,
-            sha256: binding.sha256.clone(),
-        })
-        .collect();
-    let manifest = ArtifactManifest {
-        schema_version: ARTIFACT_MANIFEST_SCHEMA_VERSION.into(),
-        invocation_id: report.invocation_id.clone(),
-        generated_at: chrono::Utc::now().to_rfc3339(),
-        artifacts,
-    };
-    let contents = serde_json::to_vec_pretty(&manifest).context("serialize artifact manifest")?;
-    write_report_file(project, MANIFEST_FILE, contents)
-}
-
-fn manifest_kind(path: &str) -> String {
-    if path.starts_with("logs/") {
-        "step-log".into()
-    } else if path == "invocation.json" {
-        "invocation-metadata".into()
-    } else if path.ends_with(".json")
-        || path.ends_with(".md")
-        || path.ends_with(".html")
-        || path.ends_with(".xml")
-    {
-        "report".into()
-    } else {
-        "artifact".into()
-    }
-}
-
-fn declare_artifact(
-    root: &Path,
-    declarations: &mut BTreeMap<String, (String, Option<String>, bool)>,
-    failures: &mut Vec<MachineFailure>,
-    path: &str,
-    kind: &str,
-    step_id: Option<String>,
-    required: bool,
-) {
-    match invocation_relative_path(&root.to_string_lossy(), path) {
-        Some(relative) => {
-            if let Some((old_kind, old_step, old_required)) = declarations.get(&relative) {
-                if old_kind != kind && old_kind != "step-log" && kind != "step-log" {
-                    failures.push(MachineFailure {
-                        step_id: step_id.clone(),
-                        code: FailureCode::EvidenceDuplicatePath.to_string(),
-                        message: format!("artifact path has conflicting declarations: {relative}"),
-                    });
-                } else if kind == "step-log" && old_kind != "step-log" {
-                    declarations
-                        .insert(relative, (kind.into(), step_id, required || *old_required));
-                } else if old_step.is_none() && step_id.is_some() {
-                    declarations.insert(
-                        relative,
-                        (old_kind.clone(), step_id, required || *old_required),
-                    );
-                } else if old_step.is_some() && step_id.is_some() && old_step != &step_id {
-                    failures.push(MachineFailure {
-                        step_id: step_id.clone(),
-                        code: FailureCode::EvidenceDuplicatePath.to_string(),
-                        message: format!("artifact path has conflicting step bindings: {relative}"),
-                    });
-                }
-            } else {
-                declarations.insert(relative, (kind.into(), step_id, required));
-            }
-        }
-        None => failures.push(MachineFailure {
-            step_id,
-            code: FailureCode::EvidencePathEscape.to_string(),
-            message: format!("artifact path is outside invocation directory: {path}"),
-        }),
-    }
-}
-
-/// Bind step and retry logs to the current invocation before publication.
-fn declare_step_evidence(
-    root: &Path,
-    report: &VerificationReport,
-    declarations: &mut BTreeMap<String, (String, Option<String>, bool)>,
-    failures: &mut Vec<MachineFailure>,
-) {
-    for step in &report.steps {
-        let Some(step_id) = step.step_id.clone() else {
-            failures.push(MachineFailure {
-                step_id: None,
-                code: FailureCode::EvidenceStepUnbound.to_string(),
-                message: format!("step {:?} has no invocation-bound step id", step.label),
-            });
-            continue;
-        };
-        if step.invocation_id.as_deref() != Some(report.invocation_id.as_str()) {
-            failures.push(MachineFailure {
-                step_id: Some(step_id.clone()),
-                code: FailureCode::EvidenceInvocationMismatch.to_string(),
-                message: format!(
-                    "step {:?} is not bound to invocation {}",
-                    step.label, report.invocation_id
-                ),
-            });
-        }
-        if !step.log.is_empty() {
-            declare_artifact(
-                root,
-                declarations,
-                failures,
-                &step.log,
-                "step-log",
-                Some(step_id.clone()),
-                true,
-            );
-        }
-        for attempt in &step.attempts {
-            if !attempt.log.is_empty() {
-                declare_artifact(
-                    root,
-                    declarations,
-                    failures,
-                    &attempt.log,
-                    "step-log",
-                    Some(step_id.clone()),
-                    true,
-                );
-            }
-        }
-    }
-}
-
-/// Declare coordinator-owned outputs explicitly; unrelated files stay invalid.
-fn declare_report_outputs(
-    root: &Path,
-    report: &VerificationReport,
-    project: &Project,
-    staged: &BTreeMap<String, Vec<u8>>,
-    declarations: &mut BTreeMap<String, (String, Option<String>, bool)>,
-    failures: &mut Vec<MachineFailure>,
-) {
-    // These are deterministic outputs owned by the invocation coordinator.
-    // They are declarations, not an implicit directory listing: an unrelated
-    // file under the report root remains an evidence failure.
-    declare_artifact(
-        root,
-        declarations,
-        failures,
-        "invocation.json",
-        "invocation-metadata",
-        None,
-        true,
-    );
-    declare_artifact(
-        root,
-        declarations,
-        failures,
-        "test_result.md",
-        "report",
-        None,
-        true,
-    );
-    for relative in staged.keys() {
-        declare_artifact(root, declarations, failures, relative, "report", None, true);
-    }
-    if report
-        .quality
-        .as_ref()
-        .is_some_and(|q| !q.project_report.is_null())
-    {
-        declare_artifact(
-            root,
-            declarations,
-            failures,
-            "quality-project-report.json",
-            "quality-project-report",
-            None,
-            true,
-        );
-    }
-    let mut optional_outputs = vec![
-        "changed_files.txt".to_string(),
-        "scope.json".to_string(),
-        "secret_scan.json".to_string(),
-        "review_context.json".to_string(),
-        "review_context.md".to_string(),
-        "test_result.html".to_string(),
-    ];
-    optional_outputs.extend(audit_report_names(project));
-    optional_outputs.sort();
-    optional_outputs.dedup();
-    for relative in optional_outputs {
-        if root.join(&relative).exists() {
-            let kind = manifest_kind(&relative);
-            declare_artifact(root, declarations, failures, &relative, &kind, None, false);
-        }
-    }
-    if let Some(junit) = &project.config.report_templates.junit {
-        if root.join(junit).exists() {
-            declare_artifact(root, declarations, failures, junit, "report", None, false);
-        }
-    }
-}
-
-fn binding_for_staged(
-    root: &Path,
-    relative: &str,
-    kind: &str,
-    step_id: Option<String>,
-    invocation_id: &str,
-    bytes: &[u8],
-) -> std::result::Result<ArtifactBinding, MachineFailure> {
-    let target = root.join(relative);
-    let mut current = root.to_path_buf();
-    for component in relative.split('/').filter(|part| !part.is_empty()) {
-        current.push(component);
-        if let Ok(metadata) = fs::symlink_metadata(&current) {
-            if metadata.file_type().is_symlink() {
-                return Err(MachineFailure {
-                    step_id,
-                    code: FailureCode::EvidenceSymlink.to_string(),
-                    message: format!("staged artifact crosses a symbolic link: {relative}"),
-                });
-            }
-            if current != target && !metadata.is_dir() {
-                return Err(MachineFailure {
-                    step_id,
-                    code: FailureCode::EvidenceInvalidType.to_string(),
-                    message: format!("staged artifact parent is not a directory: {relative}"),
-                });
-            }
-            if current == target && !metadata.is_file() {
-                return Err(MachineFailure {
-                    step_id,
-                    code: FailureCode::EvidenceInvalidType.to_string(),
-                    message: format!("staged artifact target is not a regular file: {relative}"),
-                });
-            }
-        }
-    }
-    Ok(ArtifactBinding {
-        invocation_id: invocation_id.into(),
-        step_id,
-        kind: kind.into(),
-        path: relative.into(),
-        size_bytes: bytes.len() as u64,
-        sha256: format!("{:x}", Sha256::digest(bytes)),
-    })
-}
-
-fn assess_evidence_with_staged(
-    report: &VerificationReport,
-    project: &Project,
-    staged: &BTreeMap<String, Vec<u8>>,
-) -> Result<EvidenceAssessment> {
-    let root = project.reports.canonicalize().with_context(|| {
-        format!(
-            "resolve invocation report root {}",
-            project.reports.display()
-        )
-    })?;
-    if !root.is_dir() {
-        bail!(
-            "invocation report root is not a directory: {}",
-            root.display()
-        );
-    }
-
-    let mut declarations = BTreeMap::<String, (String, Option<String>, bool)>::new();
-    let mut failures = Vec::new();
-
-    validate_invocation_metadata(&root, report, &mut failures);
-
-    declare_step_evidence(&root, report, &mut declarations, &mut failures);
-    declare_report_outputs(
-        &root,
-        report,
-        project,
-        staged,
-        &mut declarations,
-        &mut failures,
-    );
-    let disk = collect_publishable_files(&root, &root, &mut failures)?;
-    let staged_paths = staged.keys().cloned().collect::<BTreeSet<_>>();
-    let available = disk.union(&staged_paths).cloned().collect::<BTreeSet<_>>();
-    let declared_paths = declarations.keys().cloned().collect::<BTreeSet<_>>();
-    for path in declared_paths.difference(&available) {
-        if declarations
-            .get(path)
-            .is_some_and(|(_, _, required)| *required)
-        {
-            failures.push(MachineFailure {
-                step_id: declarations.get(path).and_then(|(_, step, _)| step.clone()),
-                code: FailureCode::EvidenceMissing.to_string(),
-                message: format!("declared artifact is missing: {path}"),
-            });
-        }
-    }
-    for path in disk.difference(&declared_paths) {
-        failures.push(MachineFailure {
-            step_id: None,
-            code: FailureCode::EvidenceUndeclaredFile.to_string(),
-            message: format!("publishable file has no declaration: {path}"),
-        });
-    }
-
-    let mut bindings = Vec::new();
-    for (path, (kind, step_id, _required)) in declarations {
-        if let Some(bytes) = staged.get(&path) {
-            match binding_for_staged(
-                &root,
-                &path,
-                &kind,
-                step_id.clone(),
-                &report.invocation_id,
-                bytes,
-            ) {
-                Ok(binding) => bindings.push(binding),
-                Err(failure) => failures.push(failure),
-            }
-            continue;
-        }
-        if !disk.contains(&path) {
-            continue;
-        }
-        match binding_for(&root, &path, &kind, step_id.clone(), &report.invocation_id) {
-            Ok(binding) => bindings.push(binding),
-            Err(failure) => failures.push(failure),
-        }
-    }
-    bindings.sort_by(|left, right| left.path.cmp(&right.path));
-    Ok(EvidenceAssessment { bindings, failures })
-}
-
-fn audit_report_names(project: &Project) -> Vec<String> {
-    let Ok(source) = fs::read_to_string(&project.audit_config) else {
-        return Vec::new();
-    };
-    let Ok(value) = toml::from_str::<toml::Value>(&source) else {
-        return Vec::new();
-    };
-    let Some(engine) = value.get("engine").and_then(toml::Value::as_table) else {
-        return Vec::new();
-    };
-    ["json_report_filename", "markdown_report_filename"]
-        .into_iter()
-        .filter_map(|field| engine.get(field).and_then(toml::Value::as_str))
-        .map(str::to_string)
-        .collect()
-}
-
-fn validate_invocation_metadata(
-    root: &Path,
-    report: &VerificationReport,
-    failures: &mut Vec<MachineFailure>,
-) {
-    let path = root.join("invocation.json");
-    match fs::symlink_metadata(&path) {
-        Ok(metadata) if metadata.file_type().is_symlink() => {
-            failures.push(MachineFailure {
-                step_id: None,
-                code: FailureCode::EvidenceSymlink.to_string(),
-                message: "invocation metadata is a symbolic link".into(),
-            });
-            return;
-        }
-        Ok(metadata) if !metadata.is_file() => {
-            failures.push(MachineFailure {
-                step_id: None,
-                code: FailureCode::EvidenceInvalidType.to_string(),
-                message: "invocation metadata is not a regular file".into(),
-            });
-            return;
-        }
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
-        Err(error) => {
-            failures.push(MachineFailure {
-                step_id: None,
-                code: FailureCode::EvidenceReadFailure.to_string(),
-                message: format!("inspect invocation metadata: {error}"),
-            });
-            return;
-        }
-    };
-    let bytes = match fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            failures.push(MachineFailure {
-                step_id: None,
-                code: FailureCode::EvidenceReadFailure.to_string(),
-                message: format!("read invocation metadata: {error}"),
-            });
-            return;
-        }
-    };
-    let record: InvocationMetadataRecord = match serde_json::from_slice(&bytes) {
-        Ok(record) => record,
-        Err(error) => {
-            failures.push(MachineFailure {
-                step_id: None,
-                code: FailureCode::EvidenceInvalidMetadata.to_string(),
-                message: format!("parse invocation metadata: {error}"),
-            });
-            return;
-        }
-    };
-    let expected = [
-        (
-            "invocation_id",
-            record.invocation_id.as_str(),
-            report.invocation_id.as_str(),
-        ),
-        (
-            "input_mode",
-            record.input_mode.as_str(),
-            report.input_mode.as_str(),
-        ),
-        (
-            "project_identity",
-            record.project_identity.as_str(),
-            report.project_identity.as_str(),
-        ),
-        (
-            "source_identity",
-            record.source_identity.as_str(),
-            report.source_identity.as_str(),
-        ),
-        (
-            "execution_root",
-            record.execution_root.as_str(),
-            report.execution_root.as_str(),
-        ),
-        (
-            "configuration_digest",
-            record.configuration_digest.as_str(),
-            report.configuration_digest.as_str(),
-        ),
-    ];
-    for (field, actual, expected) in expected {
-        if actual != expected {
-            failures.push(MachineFailure {
-                step_id: None,
-                code: FailureCode::EvidenceInvocationMismatch.to_string(),
-                message: format!("invocation metadata field {field} does not match the report"),
-            });
-        }
-    }
-}
-
-fn collect_publishable_files(
-    root: &Path,
-    directory: &Path,
-    failures: &mut Vec<MachineFailure>,
-) -> Result<BTreeSet<String>> {
-    let mut files = BTreeSet::new();
-    for entry in fs::read_dir(directory)
-        .with_context(|| format!("read invocation evidence directory {}", directory.display()))?
-    {
-        let entry = entry.context("read invocation evidence entry")?;
-        let path = entry.path();
-        let metadata = fs::symlink_metadata(&path)
-            .with_context(|| format!("inspect invocation evidence entry {}", path.display()))?;
-        if metadata.file_type().is_symlink() {
-            failures.push(MachineFailure {
-                step_id: None,
-                code: FailureCode::EvidenceSymlink.to_string(),
-                message: format!(
-                    "invocation evidence contains a symbolic link: {}",
-                    path.display()
-                ),
-            });
-            continue;
-        }
-        if metadata.is_dir() {
-            let relative = path
-                .strip_prefix(root)
-                .with_context(|| format!("resolve invocation evidence path {}", path.display()))?
-                .to_string_lossy()
-                .replace('\\', "/");
-            if is_internal_directory(&relative) {
-                continue;
-            }
-            collect_publishable_files(root, &path, failures)?
-                .into_iter()
-                .for_each(|file| {
-                    files.insert(file);
-                });
-            continue;
-        }
-        if !metadata.is_file() {
-            failures.push(MachineFailure {
-                step_id: None,
-                code: FailureCode::EvidenceInvalidType.to_string(),
-                message: format!(
-                    "invocation evidence is not a regular file: {}",
-                    path.display()
-                ),
-            });
-            continue;
-        }
-        let relative = path
-            .strip_prefix(root)
-            .with_context(|| format!("resolve invocation evidence path {}", path.display()))?
-            .to_string_lossy()
-            .replace('\\', "/");
-        // Control files are finalized separately. A leftover temporary is
-        // deliberately *not* ignored: it indicates an incomplete publication
-        // and must be reported as undeclared evidence.
-        if is_control_file(&relative) {
-            continue;
-        }
-        files.insert(relative);
-    }
-    Ok(files)
-}
-
-fn is_control_file(relative: &str) -> bool {
-    matches!(
-        relative,
-        MACHINE_RESULT_FILE | ARTIFACT_REGISTRY_FILE | MANIFEST_FILE
-    )
-}
-
-fn is_internal_directory(relative: &str) -> bool {
-    relative == "isolation"
-}
-
-fn binding_for(
-    root: &Path,
-    relative: &str,
-    kind: &str,
-    step_id: Option<String>,
-    invocation_id: &str,
-) -> std::result::Result<ArtifactBinding, MachineFailure> {
-    let target = root.join(relative);
-    let components = relative
-        .split('/')
-        .filter(|component| !component.is_empty());
-    let mut current = root.to_path_buf();
-    for component in components {
-        current.push(component);
-        let metadata = fs::symlink_metadata(&current).map_err(|error| MachineFailure {
-            step_id: step_id.clone(),
-            code: FailureCode::EvidenceMissing.to_string(),
-            message: format!("inspect declared artifact {relative}: {error}"),
-        })?;
-        if metadata.file_type().is_symlink() {
-            return Err(MachineFailure {
-                step_id: step_id.clone(),
-                code: FailureCode::EvidenceSymlink.to_string(),
-                message: format!("declared artifact crosses a symbolic link: {relative}"),
-            });
-        }
-        if current != target && !metadata.is_dir() {
-            return Err(MachineFailure {
-                step_id: step_id.clone(),
-                code: FailureCode::EvidenceInvalidType.to_string(),
-                message: format!("declared artifact parent is not a directory: {relative}"),
-            });
-        }
-        if current == target && !metadata.is_file() {
-            return Err(MachineFailure {
-                step_id: step_id.clone(),
-                code: FailureCode::EvidenceInvalidType.to_string(),
-                message: format!("declared artifact is not a regular file: {relative}"),
-            });
-        }
-    }
-    let metadata = fs::metadata(&target).map_err(|error| MachineFailure {
-        step_id: step_id.clone(),
-        code: FailureCode::EvidenceMissing.to_string(),
-        message: format!("inspect declared artifact {relative}: {error}"),
-    })?;
-    let sha256 = sha256_file(&target).map_err(|error| MachineFailure {
-        step_id: step_id.clone(),
-        code: FailureCode::EvidenceReadFailure.to_string(),
-        message: format!("digest declared artifact {relative}: {error:#}"),
-    })?;
-    Ok(ArtifactBinding {
-        invocation_id: invocation_id.into(),
-        step_id,
-        kind: kind.into(),
-        path: relative.into(),
-        size_bytes: metadata.len(),
-        sha256,
-    })
-}
-
-fn sha256_file(path: &Path) -> Result<String> {
-    let mut file = fs::File::open(path)
-        .with_context(|| format!("open artifact {}", path.display()))?
-        .take(MAX_INVOCATION_EVIDENCE_BYTES + 1);
-    let mut hasher = Sha256::new();
-    let mut total = 0_u64;
-    let mut buffer = [0_u8; 64 * 1024];
-    loop {
-        let read = file
-            .read(&mut buffer)
-            .with_context(|| format!("read artifact {}", path.display()))?;
-        if read == 0 {
-            break;
-        }
-        total += read as u64;
-        if total > MAX_INVOCATION_EVIDENCE_BYTES {
-            bail!("artifact exceeds invocation evidence byte budget while hashing");
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(format!("{:x}", hasher.finalize()))
-}
-
-fn verify_manifest_without_result(project: &Project) -> Result<()> {
-    verify_manifest_without_result_at(&project.reports)
-}
-
-fn verify_manifest_without_result_at(reports: &Path) -> Result<()> {
-    let path = reports.join(MANIFEST_FILE);
-    let bytes =
-        fs::read(&path).with_context(|| format!("read artifact manifest {}", path.display()))?;
-    let manifest: ArtifactManifest =
-        serde_json::from_slice(&bytes).context("parse artifact manifest")?;
-    if manifest.schema_version != ARTIFACT_MANIFEST_SCHEMA_VERSION {
-        bail!(
-            "unsupported artifact manifest schema version {:?}",
-            manifest.schema_version
-        );
-    }
-    let registry_path = reports.join(ARTIFACT_REGISTRY_FILE);
-    let registry: ArtifactRegistry = serde_json::from_slice(
-        &fs::read(&registry_path)
-            .with_context(|| format!("read artifact registry {}", registry_path.display()))?,
-    )
-    .context("parse artifact registry")?;
-    if registry.schema_version != ARTIFACT_REGISTRY_SCHEMA_VERSION {
-        bail!(
-            "unsupported artifact registry schema version {:?}",
-            registry.schema_version
-        );
-    }
-    if registry.invocation_id != manifest.invocation_id {
-        bail!("artifact registry and manifest invocation IDs differ");
-    }
-    if manifest.artifacts.is_empty() {
-        bail!("artifact manifest contains no invocation artifacts");
-    }
-    let registry_manifest = registry
-        .artifacts
-        .iter()
-        .map(|binding| ManifestArtifact {
-            path: binding.path.clone(),
-            kind: binding.kind.clone(),
-            size_bytes: binding.size_bytes,
-            sha256: binding.sha256.clone(),
-        })
-        .collect::<Vec<_>>();
-    if registry_manifest != manifest.artifacts {
-        bail!("artifact registry and manifest entries differ");
-    }
-    let report_root = reports
-        .canonicalize()
-        .with_context(|| format!("resolve invocation directory {}", reports.display()))?;
-    let mut failures = Vec::new();
-    let disk = collect_publishable_files(&report_root, &report_root, &mut failures)?;
-    if !failures.is_empty() {
-        bail!(
-            "manifest evidence validation failed: {}",
-            format_failures(&failures)
-        );
-    }
-    let manifest_paths = manifest
-        .artifacts
-        .iter()
-        .map(|artifact| artifact.path.clone())
-        .collect::<BTreeSet<_>>();
-    if manifest_paths.len() != manifest.artifacts.len() {
-        bail!("duplicate artifact path in manifest");
-    }
-    if manifest_paths != disk {
-        bail!("manifest and publishable disk artifact sets differ");
-    }
-    for artifact in &manifest.artifacts {
-        let binding = registry
-            .artifacts
-            .iter()
-            .find(|binding| binding.path == artifact.path)
-            .ok_or_else(|| {
-                anyhow::anyhow!("artifact registry entry is missing: {}", artifact.path)
-            })?;
-        if binding.invocation_id != manifest.invocation_id {
-            bail!("artifact invocation binding differs: {}", artifact.path);
-        }
-        let actual = binding_for(
-            &report_root,
-            &artifact.path,
-            &artifact.kind,
-            binding.step_id.clone(),
-            &manifest.invocation_id,
-        )
-        .map_err(|failure| anyhow::anyhow!("{}: {}", failure.code, failure.message))?;
-        if actual.size_bytes != artifact.size_bytes || actual.sha256 != artifact.sha256 {
-            bail!("artifact digest or size changed: {}", artifact.path);
-        }
-    }
-    Ok(())
-}
-
-fn verify_manifest(project: &Project) -> Result<()> {
-    verify_manifest_at(&project.reports)
-}
-
-pub(crate) fn verify_manifest_at(reports: &Path) -> Result<()> {
-    verify_manifest_without_result_at(reports)?;
-    let result_path = reports.join(MACHINE_RESULT_FILE);
-    let result_bytes = fs::read(&result_path)
-        .with_context(|| format!("read machine result {}", result_path.display()))?;
-    let result: MachineResultEvidence =
-        serde_json::from_slice(&result_bytes).context("parse final machine result")?;
-    if result.schema_version != MACHINE_RESULT_SCHEMA_VERSION {
-        bail!(
-            "unsupported final machine-result schema version {:?}",
-            result.schema_version
-        );
-    }
-    let manifest: ArtifactManifest = serde_json::from_slice(
-        &fs::read(reports.join(MANIFEST_FILE)).context("read final artifact manifest")?,
-    )
-    .context("parse final artifact manifest")?;
-    if result.invocation_id != manifest.invocation_id {
-        bail!("machine result and manifest invocation IDs differ");
-    }
-    if !result.evidence_complete {
-        bail!("final machine result does not claim complete evidence");
-    }
-    let result_artifacts = result
-        .artifacts
-        .iter()
-        .map(|artifact| {
-            let invocation_id = artifact.invocation_id.as_deref().ok_or_else(|| {
-                anyhow::anyhow!(
-                    "machine artifact has no invocation binding: {}",
-                    artifact.path
-                )
-            })?;
-            let size_bytes = artifact.size_bytes.ok_or_else(|| {
-                anyhow::anyhow!("machine artifact has no size: {}", artifact.path)
-            })?;
-            let sha256 = artifact.sha256.as_deref().ok_or_else(|| {
-                anyhow::anyhow!("machine artifact has no digest: {}", artifact.path)
-            })?;
-            if invocation_id != result.invocation_id {
-                bail!(
-                    "machine artifact invocation binding differs: {}",
-                    artifact.path
-                );
-            }
-            let _ = &artifact.step_id;
-            Ok(ManifestArtifact {
-                path: artifact.path.clone(),
-                kind: artifact.kind.clone(),
-                size_bytes,
-                sha256: sha256.to_string(),
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    if result_artifacts != manifest.artifacts {
-        bail!("machine result and manifest artifact entries differ");
-    }
-    if matches!(result.status.as_str(), "PASS" | "WAIVED") && !result.evidence_complete {
-        bail!("successful machine result cannot omit complete evidence");
-    }
-    Ok(())
-}
-
-fn format_failures(failures: &[MachineFailure]) -> String {
-    failures
-        .iter()
-        .map(|failure| format!("{}: {}", failure.code, redact_text(&failure.message)))
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
-#[cfg(test)]
-fn redact_invocation_files(project: &Project) -> Result<()> {
-    redact_invocation_files_with_generated(project, &BTreeMap::new()).map(|_| ())
-}
-
-fn redact_invocation_files_with_generated(
-    project: &Project,
-    generated: &BTreeMap<String, String>,
-) -> Result<(u64, BTreeMap<String, &'static str>)> {
-    if !project.reports.exists() {
-        return Ok((0, BTreeMap::new()));
-    }
-
-    let repository = project
-        .root
-        .canonicalize()
-        .with_context(|| format!("resolve project root {}", project.root.display()))?;
-    let reports = project
-        .reports
-        .canonicalize()
-        .with_context(|| format!("resolve report directory {}", project.reports.display()))?;
-    if !reports.starts_with(&repository) {
-        bail!("report directory escapes project root");
-    }
-    let mut total_bytes = 0_u64;
-    let mut unsafe_excerpts = BTreeMap::new();
-    redact_directory(
-        &reports,
-        &reports,
-        &mut total_bytes,
-        generated,
-        &mut unsafe_excerpts,
-    )?;
-    Ok((total_bytes, unsafe_excerpts))
-}
-
-fn redact_directory(
-    root: &Path,
-    directory: &Path,
-    total_bytes: &mut u64,
-    generated: &BTreeMap<String, String>,
-    unsafe_excerpts: &mut BTreeMap<String, &'static str>,
-) -> Result<()> {
-    if !directory.exists() {
-        return Ok(());
-    }
-    for entry in fs::read_dir(directory)
-        .with_context(|| format!("read evidence directory {}", directory.display()))?
-    {
-        let entry = entry.with_context(|| "read evidence entry")?;
-        let path = entry.path();
-        let file_type = entry
-            .file_type()
-            .with_context(|| format!("inspect evidence entry {}", path.display()))?;
-        if file_type.is_dir() {
-            redact_directory(root, &path, total_bytes, generated, unsafe_excerpts)?;
-            continue;
-        }
-        if !file_type.is_file() {
-            continue;
-        }
-        redact_evidence_file(root, &path, total_bytes, generated, unsafe_excerpts)?;
-    }
-    Ok(())
-}
-
-fn account_evidence_bytes(total_bytes: &mut u64, size: u64) -> Result<()> {
-    *total_bytes = total_bytes
-        .checked_add(size)
-        .ok_or_else(|| anyhow::anyhow!("invocation evidence byte budget overflow"))?;
-    if *total_bytes > MAX_INVOCATION_EVIDENCE_BYTES {
-        bail!(
-            "invocation evidence exceeds {} bytes (observed {})",
-            MAX_INVOCATION_EVIDENCE_BYTES,
-            *total_bytes
-        );
-    }
-    Ok(())
-}
-
-fn is_skipped_redaction_entry(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name == "manifest.json" || name.ends_with(".tmp"))
-}
-
-fn redact_evidence_file(
-    root: &Path,
-    path: &Path,
-    total_bytes: &mut u64,
-    generated: &BTreeMap<String, String>,
-    unsafe_excerpts: &mut BTreeMap<String, &'static str>,
-) -> Result<()> {
-    // Check the declared size before allocating a buffer. Report files
-    // are untrusted evidence and must not turn redaction into a memory
-    // amplification path.
-    let metadata = fs::symlink_metadata(path)
-        .with_context(|| format!("inspect evidence {}", path.display()))?;
-    account_evidence_bytes(total_bytes, metadata.len())?;
-    let relative = path.strip_prefix(root).context("resolve evidence path")?;
-    if let Some(expected) = relative.to_str().and_then(|name| generated.get(name)) {
-        // Only exact bytes redacted from the Core-owned model qualify. A
-        // filename, extension or pre-existing file grants no exemption.
-        if sha256_file(path)? != *expected {
-            bail!("generated JSON changed after redaction: {}", path.display());
-        }
-        return Ok(());
-    }
-    if metadata.len() > REDACTION_TEXT_LIMIT as u64 {
-        bail!("text evidence exceeds redaction limit: {}", path.display());
-    }
-    if is_skipped_redaction_entry(path) {
-        return Ok(());
-    }
-    let bytes = fs::read(path).with_context(|| format!("read evidence {}", path.display()))?;
-    if let Some(reason) = super::terminal::detect_unsafe_excerpt_reason(&bytes) {
-        let rel_key = relative.to_string_lossy().replace('\\', "/");
-        unsafe_excerpts.insert(rel_key, reason);
-    }
-    // Invalid UTF-8 (truncated multibyte output, binary fragments, UTF-16)
-    // must not exempt a file from redaction. Decode the whole file lossily
-    // so patterns spanning an invalid byte still match; untouched files
-    // keep their original bytes, redacted ones are published as UTF-8.
-    let text = String::from_utf8_lossy(&bytes);
-    let redacted = redact_text(&text);
-    if redacted != text {
-        crate::utils::fs::confined_atomic_write(root, relative, redacted.as_bytes(), true)
-            .with_context(|| format!("publish redacted evidence {}", path.display()))?;
-    }
-    Ok(())
-}
-
-fn redact_runner(mut runner: crate::process::RunnerExecution) -> crate::process::RunnerExecution {
-    runner.environment = runner
-        .environment
-        .into_iter()
-        .map(|(key, value)| (key, redact_text(&value)))
-        .collect();
-    runner
-}
-
-fn redact_waiver(mut waiver: crate::process::WaiverEvidence) -> crate::process::WaiverEvidence {
-    waiver.id = redact_text(&waiver.id);
-    waiver.risk = redact_text(&waiver.risk);
-    waiver.owner = redact_text(&waiver.owner);
-    waiver.approved_by = redact_text(&waiver.approved_by);
-    waiver.created_at = redact_text(&waiver.created_at);
-    waiver.expires_at = redact_text(&waiver.expires_at);
-    waiver.compensating_control = redact_text(&waiver.compensating_control);
-    waiver
-}
-
-fn prune_old_invocations(project: &Project, current_id: &str) -> Result<()> {
-    prune_old_invocations_with(project, current_id, |_| {})
-}
-
-fn prune_old_invocations_with(
-    project: &Project,
-    current_id: &str,
-    before_delete: impl FnMut(&Path),
-) -> Result<()> {
-    prune_old_invocations_with_age(project, current_id, before_delete, |entry| {
-        entry.metadata().and_then(|metadata| metadata.modified())
-    })
-}
-
-fn prune_old_invocations_with_age(
-    project: &Project,
-    current_id: &str,
-    mut before_delete: impl FnMut(&Path),
-    mut read_age: impl FnMut(&fs::DirEntry) -> std::io::Result<std::time::SystemTime>,
-) -> Result<()> {
-    let Some(invocations) = project.reports.parent() else {
-        return Ok(());
-    };
-    if invocations.file_name().and_then(|name| name.to_str()) != Some("invocations") {
-        return Ok(());
-    }
-    let mut directories = Vec::new();
-    for entry in fs::read_dir(invocations).with_context(|| {
-        format!(
-            "read invocation retention directory {}",
-            invocations.display()
-        )
-    })? {
-        let entry = entry.context("read invocation retention entry")?;
-        let path = entry.path();
-        if !entry.file_type()?.is_dir()
-            || path.file_name().and_then(|name| name.to_str()) == Some(current_id)
-        {
-            continue;
-        }
-        let Ok(modified) = read_age(&entry) else {
-            continue; // An unreadable age is uncertainty, not the oldest age.
-        };
-        directories.push((modified, path));
-    }
-    if directories.len() <= MAX_RETAINED_INVOCATIONS {
-        return Ok(());
-    }
-    directories.sort_by_key(|(modified, _)| *modified);
-    let cutoff = std::time::SystemTime::now()
-        .checked_sub(Duration::from_secs(15 * 60))
-        .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-    let mut remove_count = directories.len() - MAX_RETAINED_INVOCATIONS;
-    for (modified, path) in directories {
-        if remove_count == 0 || modified >= cutoff {
-            break;
-        }
-        let Some(id) = path.file_name().and_then(|name| name.to_str()) else {
-            continue;
-        };
-        let guard = match ReportDirectoryGuard::try_acquire(project, id) {
-            Ok(Some(guard)) => guard,
-            Ok(None) | Err(_) => continue,
-        };
-        // The lock remains held across all checks and the actual deletion.
-        // Marker absence alone (including a failed heartbeat/release) is not a
-        // completion certificate. Unknown and retained markers always survive.
-        if !guard.release_is_proven(&path).unwrap_or(false)
-            || !retention_completion_is_bound(project, &path, id).unwrap_or(false)
-        {
-            continue;
-        }
-        let Ok(metadata) = fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if !metadata.is_dir()
-            || metadata.file_type().is_symlink()
-            || !metadata.modified().is_ok_and(|time| time < cutoff)
-        {
-            continue;
-        }
-        before_delete(&path);
-        fs::remove_dir_all(&path)
-            .with_context(|| format!("remove expired invocation {}", path.display()))?;
-        remove_count -= 1;
-    }
-    Ok(())
-}
-
-fn retention_completion_is_bound(project: &Project, root: &Path, id: &str) -> Result<bool> {
-    fn read_document(path: &Path) -> Result<Vec<u8>> {
-        let metadata = fs::symlink_metadata(path)?;
-        if !metadata.is_file() || metadata.file_type().is_symlink() {
-            bail!("retention metadata is not a regular file");
-        }
-        let mut contents = Vec::new();
-        fs::File::open(path)?
-            .take(MAX_INVOCATION_EVIDENCE_BYTES + 1)
-            .read_to_end(&mut contents)?;
-        if contents.len() as u64 > MAX_INVOCATION_EVIDENCE_BYTES {
-            bail!("retention metadata exceeds the existing evidence limit");
-        }
-        Ok(contents)
-    }
-    let metadata: Value = serde_json::from_slice(&read_document(&root.join("invocation.json"))?)?;
-    let contents = read_document(&root.join(MACHINE_RESULT_FILE))?;
-    ensure_supported_machine_result(&contents)?;
-    let result: Value = serde_json::from_slice(&contents)?;
-    let identity = project.input().project_identity.as_str();
-    Ok(metadata["invocation_id"].as_str() == Some(id)
-        && metadata["project_identity"].as_str() == Some(identity)
-        && result["invocation_id"].as_str() == Some(id)
-        && result["project_identity"].as_str() == Some(identity)
-        && result["report_directory"].as_str() == Some(root.to_string_lossy().as_ref())
-        && result["evidence_complete"].as_bool() == Some(true))
-}
-
-fn resolve_report_root(project: &Project, repository: &Path) -> Result<PathBuf> {
-    let reports = if fs::symlink_metadata(&project.reports).is_ok() {
-        project
-            .reports
-            .canonicalize()
-            .with_context(|| format!("resolve report directory {}", project.reports.display()))?
-    } else {
-        let mut ancestor = project.reports.as_path();
-        while fs::symlink_metadata(ancestor).is_err() {
-            ancestor = ancestor
-                .parent()
-                .ok_or_else(|| anyhow::anyhow!("report directory has no resolvable parent"))?;
-        }
-        let resolved_ancestor = ancestor
-            .canonicalize()
-            .with_context(|| format!("resolve report directory {}", ancestor.display()))?;
-        if !resolved_ancestor.starts_with(repository) {
-            bail!("report directory escapes project root");
-        }
-        fs::create_dir_all(&project.reports)
-            .with_context(|| format!("create report directory {}", project.reports.display()))?;
-        project
-            .reports
-            .canonicalize()
-            .with_context(|| format!("resolve report directory {}", project.reports.display()))?
-    };
-    if !reports.starts_with(repository) {
-        bail!("report directory escapes project root");
-    }
-    Ok(reports)
 }
 
 #[cfg(test)]
@@ -5870,5 +3527,252 @@ mod tests {
         let compat3: serde_json::Value = serde_json::to_value(&current3).unwrap();
         assert_eq!(compat3["evidence_complete"], true);
         assert_eq!(compat3["status"], "PASS");
+    }
+
+    struct ExclusiveDirGuard {
+        path: Option<std::path::PathBuf>,
+    }
+
+    impl Drop for ExclusiveDirGuard {
+        fn drop(&mut self) {
+            if let Some(ref p) = self.path {
+                let _ = std::fs::remove_dir_all(p);
+            }
+        }
+    }
+
+    fn create_exclusive_equiv_root(path: &std::path::Path) -> std::io::Result<ExclusiveDirGuard> {
+        std::fs::create_dir(path)?;
+        Ok(ExclusiveDirGuard {
+            path: Some(path.to_path_buf()),
+        })
+    }
+
+    #[test]
+    fn exclusive_equiv_root_refuses_preexisting_dir_without_deletion() {
+        let parent = tempfile::tempdir().unwrap();
+        let existing = parent.path().join("fixed-root");
+        std::fs::create_dir(&existing).unwrap();
+        let sentinel = existing.join("preexisting.txt");
+        std::fs::write(&sentinel, b"must-survive").unwrap();
+
+        let err = create_exclusive_equiv_root(&existing)
+            .err()
+            .expect("pre-existing fixed equivalence root must be rejected");
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&sentinel).unwrap(), b"must-survive");
+    }
+
+    #[test]
+    fn report_split_equivalence_snapshot() {
+        let out_dir = std::env::var_os("HARNESS_GATE_EQUIV_OUT_DIR").map(std::path::PathBuf::from);
+        let temp = tempfile::tempdir().unwrap();
+        // Use a deterministic workspace root path when capturing cross-version byte equivalence,
+        // refusing to touch or delete any pre-existing directory at that path.
+        let (_exclusive_guard, fixed_root) = if out_dir.is_some() {
+            let p = std::env::var_os("HARNESS_GATE_EQUIV_FIXED_ROOT")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| std::path::PathBuf::from("/tmp/gh207-report-equiv-fixed-root"));
+            let guard = create_exclusive_equiv_root(&p).unwrap_or_else(|e| {
+                panic!(
+                    "refusing to reuse or delete pre-existing equivalence root {}: {e}",
+                    p.display()
+                )
+            });
+            (Some(guard), p)
+        } else {
+            (None, temp.path().to_path_buf())
+        };
+        crate::preset::init(&fixed_root, "generic", false).unwrap();
+        std::fs::create_dir_all(fixed_root.join(".harness-gate/templates")).unwrap();
+        std::fs::write(
+            fixed_root.join(".harness-gate/templates/report.html.tera"),
+            "<!doctype html><html><body><h1>{{ summary }}</h1><p>{{ report.invocation_id }}</p></body></html>\n",
+        )
+        .unwrap();
+        assert!(std::process::Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(&fixed_root)
+            .status()
+            .unwrap()
+            .success());
+
+        let mut project =
+            crate::project::Project::discover(Some(fixed_root.clone()), None).unwrap();
+        project.config.report_templates.root = Some(".harness-gate/templates".into());
+        project.config.report_templates.template =
+            Some(".harness-gate/templates/report.html.tera".into());
+        project.config.report_templates.junit = Some("junit.xml".into());
+        let inv_id = "inv-equiv-fixed-001";
+        let inv_root = project.reports.join("invocations").join(inv_id);
+        std::fs::create_dir_all(inv_root.join("logs")).unwrap();
+        let inv_meta = serde_json::json!({
+            "metadata_version": 2,
+            "invocation_id": inv_id,
+            "executor_version": "0.14.1",
+            "profile": "full",
+            "input_mode": "working-tree",
+            "project_identity": fixed_root.to_string_lossy(),
+            "source_identity": "working-tree:fixed-equiv",
+            "execution_root": fixed_root.to_string_lossy(),
+            "configuration_digest": format!("sha256:{}", "1".repeat(64)),
+            "commit": "a".repeat(40),
+            "toolchain": "unknown",
+            "timestamp": "2026-12-28T00:00:00Z"
+        });
+        std::fs::write(
+            inv_root.join("invocation.json"),
+            serde_json::to_vec_pretty(&inv_meta).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            inv_root.join("logs/unit.log"),
+            b"running unit tests\ntoken=ghp_1234567890abcdef1234567890abcdef1234\nall green\n",
+        )
+        .unwrap();
+
+        let mut inv_project = project.clone();
+        inv_project.reports = inv_root.clone();
+        let mut current = report();
+        current.invocation_id = inv_id.into();
+        current.executor_version = "0.14.1".into();
+        current.report_directory = inv_root.to_string_lossy().into_owned();
+        current.timestamp = "2026-12-28T00:00:00Z".into();
+        current.input_mode = "working-tree".into();
+        current.project_identity = fixed_root.to_string_lossy().into_owned();
+        current.source_identity = "working-tree:fixed-equiv".into();
+        current.execution_root = fixed_root.to_string_lossy().into_owned();
+        current.configuration_digest = format!("sha256:{}", "1".repeat(64));
+        current.passed = true;
+        current.steps[0].passed = true;
+        current.steps[0].detail = None;
+        current.steps[0].step_id = Some("unit.tests".into());
+        current.steps[0].invocation_id = Some(inv_id.into());
+
+        let outcome = super::write_with_outcome(&current, &inv_project);
+        let pub_outcome = match outcome {
+            super::WriteOutcome::Finalized(ok) => ok,
+            super::WriteOutcome::FinalizedWithPostError { error, .. }
+            | super::WriteOutcome::Failed { error, .. } => {
+                panic!("unexpected failure: {error:#}")
+            }
+        };
+        assert!(pub_outcome.evidence_complete);
+        assert_eq!(pub_outcome.status, "PASS");
+        super::verify_manifest_at(&inv_root).unwrap();
+        super::mirror_legacy_outputs(&inv_project, &project).unwrap();
+        current.published_machine_result = Some(pub_outcome.machine_result.clone());
+        current.verified_artifacts = pub_outcome.verified_artifacts.clone();
+        let compat_bytes = serde_json::to_vec_pretty(&current).unwrap();
+        let summary_value = crate::verify::terminal::build_execution_summary(
+            crate::verify::terminal::SummaryCommand::Verify,
+            Some(&project),
+            Some(&current),
+            Some(inv_id),
+            crate::verify::InvocationState::Completed,
+            Some("full".into()),
+            Some("working-tree".into()),
+            None,
+            0,
+        );
+        let summary_bytes = serde_json::to_vec_pretty(&summary_value).unwrap();
+
+        if let Some(dest) = out_dir {
+            std::fs::create_dir_all(&dest).unwrap();
+            let mut hashes = serde_json::Map::new();
+            let files: [(&str, std::path::PathBuf); 10] = [
+                ("test_result.json", inv_root.join("test_result.json")),
+                ("test_result.md", inv_root.join("test_result.md")),
+                ("test_result.html", inv_root.join("test_result.html")),
+                ("junit.xml", inv_root.join("junit.xml")),
+                ("logs/unit.log", inv_root.join("logs/unit.log")),
+                (
+                    "artifact-registry.json",
+                    inv_root.join("artifact-registry.json"),
+                ),
+                ("manifest.json", inv_root.join("manifest.json")),
+                ("invocation.json", inv_root.join("invocation.json")),
+                (
+                    "mirror/test_result.json",
+                    project.reports.join("test_result.json"),
+                ),
+                (
+                    "mirror/test_result.md",
+                    project.reports.join("test_result.md"),
+                ),
+            ];
+            for (label, src_path) in files {
+                let bytes = std::fs::read(&src_path).unwrap();
+                let out_path = dest.join(label);
+                std::fs::create_dir_all(out_path.parent().unwrap()).unwrap();
+                std::fs::write(&out_path, &bytes).unwrap();
+                let sha = super::sha256_file(&src_path).unwrap();
+                hashes.insert(
+                    label.into(),
+                    serde_json::json!({"bytes": bytes.len(), "sha256": sha}),
+                );
+            }
+            std::fs::write(dest.join("compat_serialized.json"), &compat_bytes).unwrap();
+            hashes.insert(
+                "compat_serialized.json".into(),
+                serde_json::json!({
+                    "bytes": compat_bytes.len(),
+                    "sha256": format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&compat_bytes))
+                }),
+            );
+            std::fs::write(dest.join("summary_v1.json"), &summary_bytes).unwrap();
+            hashes.insert(
+                "summary_v1.json".into(),
+                serde_json::json!({
+                    "bytes": summary_bytes.len(),
+                    "sha256": format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&summary_bytes))
+                }),
+            );
+            std::fs::write(
+                dest.join("hashes.json"),
+                serde_json::to_vec_pretty(&serde_json::Value::Object(hashes)).unwrap(),
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn invocation_metadata_validation_rejects_symlink_dir_and_malformed_json() {
+        let dir = crate::test_support::TestWorkspace::new("inv-meta-edge");
+        let rep = report();
+
+        // Missing invocation.json produces no failures here (handled by declared-missing check).
+        let mut failures = Vec::new();
+        super::evidence::validate_invocation_metadata(&dir.root, &rep, &mut failures);
+        assert!(failures.is_empty());
+
+        // Directory instead of regular file fails with EvidenceInvalidType.
+        let meta_path = dir.root.join("invocation.json");
+        std::fs::create_dir(&meta_path).unwrap();
+        let mut failures = Vec::new();
+        super::evidence::validate_invocation_metadata(&dir.root, &rep, &mut failures);
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].code, "EVIDENCE_INVALID_TYPE");
+        std::fs::remove_dir(&meta_path).unwrap();
+
+        // Symlink fails with EvidenceSymlink.
+        #[cfg(unix)]
+        {
+            let target = dir.root.join("target.json");
+            std::fs::write(&target, "{}").unwrap();
+            std::os::unix::fs::symlink(&target, &meta_path).unwrap();
+            let mut failures = Vec::new();
+            super::evidence::validate_invocation_metadata(&dir.root, &rep, &mut failures);
+            assert_eq!(failures.len(), 1);
+            assert_eq!(failures[0].code, "EVIDENCE_SYMLINK");
+            std::fs::remove_file(&meta_path).unwrap();
+        }
+
+        // Malformed JSON fails with EvidenceInvalidMetadata.
+        std::fs::write(&meta_path, b"{not-json").unwrap();
+        let mut failures = Vec::new();
+        super::evidence::validate_invocation_metadata(&dir.root, &rep, &mut failures);
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].code, "EVIDENCE_INVALID_METADATA");
     }
 }

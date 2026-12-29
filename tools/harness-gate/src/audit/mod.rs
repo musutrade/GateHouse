@@ -1,5 +1,6 @@
 mod config;
 mod errors;
+pub(crate) mod graph;
 mod log_parser;
 mod model;
 mod report;
@@ -9,6 +10,7 @@ mod scanner;
 mod tests;
 
 pub use errors::AuditError;
+pub(crate) use graph::dependency_control_inputs;
 pub use model::AuditOutcome;
 pub use runner::{parse_logs, run};
 

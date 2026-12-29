@@ -1,7 +1,7 @@
 //! Baseline identity, debt and review metadata. Exceptions never waive quality.
 use super::{
-    array, error, evidence, index, policy::compare, project, require, schema, string, ReasonClass,
-    Result,
+    array, comparison, error, evidence, index, policy::compare, project, require, schema, string,
+    ReasonClass, Result,
 };
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use serde_json::{json, Value};
@@ -194,67 +194,85 @@ pub fn baseline<'a>(
     ))
 }
 
+use gatehouse_verified_kernels::comparison::{CmpOp, CmpOrder};
+use gatehouse_verified_kernels::ratchet::{
+    ratchet_decision, Prior, RatchetAction, RatchetDebt, RatchetTrend,
+};
+
+fn trend_str(trend: RatchetTrend) -> &'static str {
+    match trend {
+        RatchetTrend::New => "new",
+        RatchetTrend::Unchanged => "unchanged",
+        RatchetTrend::Improved => "improved",
+        RatchetTrend::Regressed => "regressed",
+    }
+}
+
+fn debt_str(debt: RatchetDebt) -> &'static str {
+    match debt {
+        RatchetDebt::None => "none",
+        RatchetDebt::New => "new",
+        RatchetDebt::Resolved => "resolved",
+        RatchetDebt::Unchanged => "unchanged",
+        RatchetDebt::Improved => "improved",
+        RatchetDebt::Regressed => "regressed",
+    }
+}
+
 pub fn decision(rule: &Value, head: &Value, base: Option<&Value>) -> Result<(String, Value)> {
-    let op = string(&rule["operator"]);
-    let absolute = compare(head, op, &rule["limit"])?;
-    let base_pass = base.map(|b| compare(b, op, &rule["limit"])).transpose()?;
-    let trend = if let Some(base) = base {
-        if compare(head, "eq", base)? {
-            "unchanged"
-        } else if matches!(op, "lt" | "le" | "gt" | "ge") {
-            if compare(
-                head,
-                if matches!(op, "lt" | "le") {
-                    "lt"
+    if rule.get("required").is_some() {
+        super::policy::validate_rule_combination(rule)?;
+    } else {
+        super::policy::parse_violation(string(&rule["on_violation"]))?;
+    }
+    let op_str = string(&rule["operator"]);
+    let absolute = compare(head, op_str, &rule["limit"])?;
+    let base_pass = base
+        .map(|b| compare(b, op_str, &rule["limit"]))
+        .transpose()?;
+    let op =
+        comparison::parse_cmp_op(op_str).ok_or_else(|| error("unknown comparison operator"))?;
+    let prior = match (base, base_pass) {
+        (Some(base_val), Some(bp)) => {
+            let ord = if matches!(op, CmpOp::Eq | CmpOp::Ne) {
+                if compare(head, "eq", base_val)? {
+                    CmpOrder::Equal
                 } else {
-                    "gt"
-                },
-                base,
-            )? {
-                "improved"
+                    CmpOrder::Greater
+                }
             } else {
-                "regressed"
+                comparison::order(head, base_val)?
+            };
+            Prior::Existing {
+                base_pass: bp,
+                order: ord,
             }
-        } else if Some(absolute) != base_pass {
-            if absolute {
-                "improved"
-            } else {
-                "regressed"
-            }
-        } else {
-            "unchanged"
         }
-    } else {
-        "new"
+        _ => Prior::New,
     };
-    let debt = if absolute {
-        if base_pass == Some(false) {
-            "resolved"
-        } else {
-            "none"
-        }
-    } else if base_pass == Some(false) {
-        trend
-    } else {
-        "new"
-    };
-    let regression = trend == "regressed";
-    let legacy = !absolute
-        && base_pass == Some(false)
-        && !regression
-        && rule["ratchet"]["allow_legacy_debt"] == true;
-    let violated =
-        (!absolute && !legacy) || (regression && rule["ratchet"]["deny_regression"] == true);
-    let state = if violated {
-        string(&rule["on_violation"])
-    } else if legacy {
-        "informational"
-    } else {
-        "pass"
+    let decision = ratchet_decision(
+        op,
+        absolute,
+        prior,
+        rule["ratchet"]["allow_legacy_debt"] == true,
+        rule["ratchet"]["deny_regression"] == true,
+    );
+    let state = match decision.action {
+        RatchetAction::Violation => string(&rule["on_violation"]),
+        RatchetAction::LegacyInfo => "informational",
+        RatchetAction::Pass => "pass",
     };
     Ok((
         state.into(),
-        json!({"absolute_compliant":absolute,"base_absolute_compliant":base_pass,"trend":trend,"debt":debt,"remaining_debt":!absolute,"regression":regression,"legacy_debt_allowed":legacy}),
+        json!({
+            "absolute_compliant": absolute,
+            "base_absolute_compliant": base_pass,
+            "trend": trend_str(decision.trend),
+            "debt": debt_str(decision.debt),
+            "remaining_debt": decision.remaining_debt,
+            "regression": decision.regression,
+            "legacy_debt_allowed": decision.legacy_debt_allowed,
+        }),
     ))
 }
 

@@ -2,7 +2,7 @@ use crate::project::resolve_repo_path;
 use anyhow::{bail, Context, Result};
 use regex::Regex;
 use serde::Deserialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 pub(super) const AUDIT_CONFIG_VERSION: u32 = 2;
@@ -28,6 +28,8 @@ pub(super) struct Config {
     pub(super) hard_rules: Vec<HardRule>,
     #[serde(default)]
     pub(super) arch_rules: Vec<ArchRule>,
+    #[serde(default)]
+    pub(super) dependency_rules: Vec<DependencyRule>,
 }
 
 fn contains_legacy_string_allowlist(config: &toml::Value) -> bool {
@@ -77,6 +79,16 @@ pub(super) fn parse_audit_config(source: &str) -> Result<Config> {
             "audit config schema v{AUDIT_CONFIG_VERSION} no longer accepts string allowlist \
              entries; replace each string with `{{ kind = \"path-prefix\", path = \"...\" }}` or \
              `{{ kind = \"regex\", pattern = \"...\" }}`; see {AUDIT_MIGRATION_GUIDE}"
+        );
+    }
+    if table
+        .get("dependency_rules")
+        .and_then(toml::Value::as_array)
+        .is_some_and(Vec::is_empty)
+    {
+        bail!(
+            "audit config declares empty `dependency_rules = []`; omit `dependency_rules` \
+             when unused or declare at least one required dependency rule"
         );
     }
 
@@ -164,6 +176,75 @@ pub(super) struct ArchRule {
     pub(super) allowlist: Vec<AllowlistEntry>,
 }
 
+fn default_true() -> bool {
+    true
+}
+
+fn default_max_graph_bytes() -> usize {
+    super::graph::DEFAULT_MAX_GRAPH_BYTES
+}
+
+fn default_max_nodes() -> usize {
+    super::graph::DEFAULT_MAX_NODES
+}
+
+fn default_max_edges() -> usize {
+    super::graph::DEFAULT_MAX_EDGES
+}
+
+fn default_max_eval_ms() -> u64 {
+    super::graph::DEFAULT_MAX_EVAL_MS
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DependencyResolutionConfig {
+    pub(crate) target: String,
+    #[serde(default)]
+    pub(crate) features: Vec<String>,
+    #[serde(default)]
+    pub(crate) no_default_features: bool,
+    #[serde(default)]
+    pub(crate) all_features: bool,
+    pub(crate) dependency_kind: String,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct AllowedLayerEdge {
+    pub(super) from: String,
+    pub(super) to: String,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DependencyRule {
+    pub(super) id: String,
+    pub(super) relation: String,
+    pub(super) graph_path: String,
+    pub(super) expected_graph_sha256: String,
+    pub(super) workspace_manifest: String,
+    pub(super) lockfile: String,
+    pub(super) source_inputs: Vec<String>,
+    pub(super) resolution: DependencyResolutionConfig,
+    pub(super) member_layers: BTreeMap<String, String>,
+    #[serde(default)]
+    pub(super) allowed_edges: Vec<AllowedLayerEdge>,
+    #[serde(default)]
+    pub(super) allow_same_layer: bool,
+    #[serde(default = "default_true")]
+    pub(super) forbid_cycles: bool,
+    pub(super) suggestion: String,
+    #[serde(default = "default_max_graph_bytes")]
+    pub(super) max_graph_bytes: usize,
+    #[serde(default = "default_max_nodes")]
+    pub(super) max_nodes: usize,
+    #[serde(default = "default_max_edges")]
+    pub(super) max_edges: usize,
+    #[serde(default = "default_max_eval_ms")]
+    pub(super) max_eval_ms: u64,
+}
+
 fn validate_filename(value: &str, field: &str) -> Result<()> {
     let path = Path::new(value);
     if value.trim().is_empty() || path.components().count() != 1 || path.file_name().is_none() {
@@ -230,6 +311,84 @@ fn validate_rule_extensions(
     Ok(())
 }
 
+fn validate_unique_rule_name<'a>(name: &'a str, names: &mut HashSet<&'a str>) -> Result<()> {
+    if name.trim().is_empty() || !names.insert(name) {
+        bail!("audit rule names must be non-empty and unique: {:?}", name);
+    }
+    Ok(())
+}
+
+fn validate_hard_rule(project_root: &Path, config: &Config, rule: &HardRule) -> Result<()> {
+    if !matches!(rule.severity.as_str(), "blocker" | "error" | "warning") {
+        bail!(
+            "audit rule {:?} has unsupported severity {:?}",
+            rule.name,
+            rule.severity
+        );
+    }
+    if rule.extensions.is_empty() || rule.patterns.is_empty() {
+        bail!(
+            "audit rule {:?} requires extensions and patterns",
+            rule.name
+        );
+    }
+    validate_rule_extensions(&config.engine, &rule.extensions, &rule.name)?;
+    super::scanner::resolve_rule_roots(
+        project_root,
+        &rule.paths,
+        &config.paths.aliases,
+        &rule.name,
+    )?;
+    super::scanner::compile_regexes(&rule.patterns)?;
+    super::scanner::compile_regexes(&rule.exclude_patterns)?;
+    validate_allowlist(project_root, &rule.allowlist, &rule.name)
+}
+
+fn validate_arch_rule(project_root: &Path, config: &Config, rule: &ArchRule) -> Result<()> {
+    if rule.layer.trim().is_empty()
+        || rule.suggestion.trim().is_empty()
+        || rule.extensions.is_empty()
+        || rule.forbidden_patterns.is_empty()
+    {
+        bail!(
+            "architecture rule {:?} requires layer, suggestion, extensions, and forbidden_patterns",
+            rule.name
+        );
+    }
+    validate_rule_extensions(&config.engine, &rule.extensions, &rule.name)?;
+    super::scanner::resolve_rule_roots(
+        project_root,
+        &rule.paths,
+        &config.paths.aliases,
+        &rule.name,
+    )?;
+    super::scanner::compile_regexes(&rule.forbidden_patterns)?;
+    super::scanner::compile_regexes(&rule.allowed_patterns)?;
+    super::scanner::compile_regexes(&rule.exclude_patterns)?;
+    validate_allowlist(project_root, &rule.allowlist, &rule.name)
+}
+
+fn validate_all_rules(
+    project_root: &Path,
+    config: &Config,
+    exclude_dirs: &[PathBuf],
+) -> Result<()> {
+    let mut names = HashSet::new();
+    for rule in &config.hard_rules {
+        validate_unique_rule_name(&rule.name, &mut names)?;
+        validate_hard_rule(project_root, config, rule)?;
+    }
+    for rule in &config.arch_rules {
+        validate_unique_rule_name(&rule.name, &mut names)?;
+        validate_arch_rule(project_root, config, rule)?;
+    }
+    for rule in &config.dependency_rules {
+        validate_unique_rule_name(&rule.id, &mut names)?;
+        super::graph::validate_dependency_rule(project_root, rule, exclude_dirs)?;
+    }
+    Ok(())
+}
+
 pub(super) fn validate_audit_config(project_root: &Path, config: &Config) -> Result<Vec<PathBuf>> {
     if config.version != AUDIT_CONFIG_VERSION {
         bail!(
@@ -248,68 +407,7 @@ pub(super) fn validate_audit_config(project_root: &Path, config: &Config) -> Res
         )?;
     }
     let exclude_dirs = super::scanner::resolve_excludes(project_root, &config.paths.exclude)?;
-    let mut names = HashSet::new();
-
-    for rule in &config.hard_rules {
-        if rule.name.trim().is_empty() || !names.insert(rule.name.as_str()) {
-            bail!(
-                "audit rule names must be non-empty and unique: {:?}",
-                rule.name
-            );
-        }
-        if !matches!(rule.severity.as_str(), "blocker" | "error" | "warning") {
-            bail!(
-                "audit rule {:?} has unsupported severity {:?}",
-                rule.name,
-                rule.severity
-            );
-        }
-        if rule.extensions.is_empty() || rule.patterns.is_empty() {
-            bail!(
-                "audit rule {:?} requires extensions and patterns",
-                rule.name
-            );
-        }
-        validate_rule_extensions(&config.engine, &rule.extensions, &rule.name)?;
-        super::scanner::resolve_rule_roots(
-            project_root,
-            &rule.paths,
-            &config.paths.aliases,
-            &rule.name,
-        )?;
-        super::scanner::compile_regexes(&rule.patterns)?;
-        super::scanner::compile_regexes(&rule.exclude_patterns)?;
-        validate_allowlist(project_root, &rule.allowlist, &rule.name)?;
-    }
-    for rule in &config.arch_rules {
-        if rule.name.trim().is_empty() || !names.insert(rule.name.as_str()) {
-            bail!(
-                "audit rule names must be non-empty and unique: {:?}",
-                rule.name
-            );
-        }
-        if rule.layer.trim().is_empty()
-            || rule.suggestion.trim().is_empty()
-            || rule.extensions.is_empty()
-            || rule.forbidden_patterns.is_empty()
-        {
-            bail!(
-                "architecture rule {:?} requires layer, suggestion, extensions, and forbidden_patterns",
-                rule.name
-            );
-        }
-        validate_rule_extensions(&config.engine, &rule.extensions, &rule.name)?;
-        super::scanner::resolve_rule_roots(
-            project_root,
-            &rule.paths,
-            &config.paths.aliases,
-            &rule.name,
-        )?;
-        super::scanner::compile_regexes(&rule.forbidden_patterns)?;
-        super::scanner::compile_regexes(&rule.allowed_patterns)?;
-        super::scanner::compile_regexes(&rule.exclude_patterns)?;
-        validate_allowlist(project_root, &rule.allowlist, &rule.name)?;
-    }
+    validate_all_rules(project_root, config, &exclude_dirs)?;
     Ok(exclude_dirs)
 }
 

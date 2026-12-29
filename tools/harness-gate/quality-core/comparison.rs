@@ -4,8 +4,8 @@
 //! verified `gatehouse_verified_kernels::comparison` crate.
 use super::{error, json, require, schema, string, Result};
 use gatehouse_verified_kernels::comparison::{
-    check_fraction_threshold, eval_cmp_op, order_from_len_and_lex, ratio_within_total, CmpOp,
-    CmpOrder,
+    check_fraction_threshold, compare_fraction_u64, eval_cmp_op, order_from_len_and_lex,
+    ratio_within_total, CmpOp, CmpOrder,
 };
 use serde_json::Value;
 
@@ -70,7 +70,7 @@ pub(super) fn validate(v: &Value) -> Result<()> {
     Ok(())
 }
 
-fn parse_cmp_op(operator: &str) -> Option<CmpOp> {
+pub(super) fn parse_cmp_op(operator: &str) -> Option<CmpOp> {
     match operator {
         "lt" => Some(CmpOp::Lt),
         "le" => Some(CmpOp::Le),
@@ -88,6 +88,31 @@ fn cmp_order_from_std(order: std::cmp::Ordering) -> CmpOrder {
         std::cmp::Ordering::Equal => CmpOrder::Equal,
         std::cmp::Ordering::Greater => CmpOrder::Greater,
     }
+}
+
+pub(super) fn order(lhs: &Value, rhs: &Value) -> Result<CmpOrder> {
+    validate(lhs)?;
+    validate(rhs)?;
+    require(lhs["type"] == rhs["type"], "comparison type mismatch")?;
+    require(lhs["type"] != "boolean", "boolean requires eq or ne")?;
+    let (a, b) = fraction(lhs);
+    let (c, d) = fraction(rhs);
+    if let (Ok(obs_num), Ok(obs_den), Ok(lim_num), Ok(lim_den)) = (
+        a.parse::<u64>(),
+        b.parse::<u64>(),
+        c.parse::<u64>(),
+        d.parse::<u64>(),
+    ) {
+        return compare_fraction_u64(obs_num, obs_den, lim_num, lim_den)
+            .ok_or_else(|| error("fraction denominator must be positive"));
+    }
+    let left = multiply(&a, &d);
+    let right = multiply(&c, &b);
+    Ok(order_from_len_and_lex(
+        left.len() as u64,
+        right.len() as u64,
+        cmp_order_from_std(left.cmp(&right)),
+    ))
 }
 
 pub fn compare(observed: &Value, operator: &str, limit: &Value) -> Result<bool> {
