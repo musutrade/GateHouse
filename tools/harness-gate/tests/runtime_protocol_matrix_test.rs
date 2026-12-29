@@ -1,115 +1,50 @@
-//! Runtime protocol generation inventory synchronization, cross-generation
-//! non-downgrade, read-only capture/probe mutation refusal, and recovery
-//! boundary integration tests (#216).
+//! Runtime protocol cross-generation non-downgrade, read-only capture/probe
+//! mutation refusal, and recovery boundary CLI integration tests (#216).
+//!
+//! Inventory-to-source synchronization for `docs/runtime-protocol-inventory.json`
+//! is enforced by `tools/quality/docs_consistency.py` (`runtime_protocol_inventory_failures`)
+//! so Rust tests remain self-contained inside trimmed `SNAPSHOT_PATHS` archives.
 
-use serde_json::{json, Value};
-use std::collections::BTreeSet;
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf()
-}
+use serde_json::json;
 
 #[test]
-fn runtime_protocol_inventory_matches_live_crate_constants_and_repo_files() {
-    let root = repo_root();
-    let inventory_path = root.join("docs/runtime-protocol-inventory.json");
-    let inventory: Value =
-        serde_json::from_slice(&fs::read(&inventory_path).expect("read inventory json"))
-            .expect("valid inventory json");
-
+fn runtime_protocol_live_constants_preserve_generation_separation() {
+    let v1 = serde_json::to_value(gatehouse_runtime_protocol::Protocol::V1).unwrap();
+    let v2 = serde_json::to_value(gatehouse_runtime_protocol::v2::Protocol::V2).unwrap();
+    let v3 = serde_json::to_value(gatehouse_runtime_protocol::v3::Protocol::V3).unwrap();
+    assert_eq!(v1, json!("gate-runtime/v1"));
+    assert_eq!(v2, json!("gate-runtime/v2"));
+    assert_eq!(v3, json!("gate-runtime/v3"));
     assert_eq!(
-        inventory["schema"],
-        json!("gatehouse-runtime-protocol-inventory/v1")
+        gatehouse_runtime_protocol::lifecycle::wire::PROTOCOL,
+        "gate-runtime/lifecycle-v1"
     );
     assert_eq!(
-        inventory["engineering_policy_semantics"],
-        json!("unchanged")
+        gatehouse_runtime_protocol::lifecycle_v2::profile::PROTOCOL,
+        "gate-runtime/lifecycle-v2"
     );
     assert_eq!(
-        inventory["global_invariants"]["silent_version_downgrade"],
-        json!("forbidden")
+        gatehouse_runtime_protocol::lifecycle_v2::profile::PRODUCT,
+        "podman-lifecycle"
     );
     assert_eq!(
-        inventory["global_invariants"]["readonly_capture_mutation_escalation"],
-        json!("forbidden")
+        gatehouse_runtime_protocol::lifecycle_v2::profile::VERSION,
+        "0.2.0"
     );
-    assert_eq!(
-        inventory["global_invariants"]["implicit_legacy_lease_migration"],
-        json!("forbidden")
+    assert_ne!(
+        gatehouse_runtime_protocol::lifecycle::wire::PROTOCOL,
+        gatehouse_runtime_protocol::lifecycle_v2::profile::PROTOCOL
     );
-    assert_eq!(inventory["core_version"], json!(env!("CARGO_PKG_VERSION")));
-
-    let generations = inventory["generations"]
-        .as_array()
-        .expect("generations array");
-    let ids: BTreeSet<&str> = generations
-        .iter()
-        .map(|g| g["id"].as_str().expect("generation id"))
-        .collect();
-    assert_eq!(
-        ids,
-        BTreeSet::from([
-            "legacy-cli-lease-v2",
-            "runtime-v1",
-            "runtime-v2",
-            "runtime-v3",
-            "lifecycle-v1",
-            "lifecycle-v2",
-        ])
-    );
-
-    // Verify protocol strings in the inventory match live gatehouse-runtime-protocol constants.
-    let by_id = |target: &str| {
-        generations
-            .iter()
-            .find(|g| g["id"] == target)
-            .expect("generation present")
-    };
-    assert_eq!(by_id("runtime-v1")["protocol"], json!("gate-runtime/v1"));
-    assert_eq!(by_id("runtime-v2")["protocol"], json!("gate-runtime/v2"));
-    assert_eq!(by_id("runtime-v3")["protocol"], json!("gate-runtime/v3"));
-    assert_eq!(
-        by_id("lifecycle-v1")["protocol"],
-        json!(gatehouse_runtime_protocol::lifecycle::wire::PROTOCOL)
-    );
-    assert_eq!(
-        by_id("lifecycle-v2")["protocol"],
-        json!(gatehouse_runtime_protocol::lifecycle_v2::profile::PROTOCOL)
-    );
-    assert_eq!(
-        by_id("lifecycle-v2")["authority"],
-        json!("read-only-runtime-facts")
-    );
-    assert_eq!(
-        by_id("lifecycle-v1")["authority"],
-        json!("container-lifecycle/mutate")
-    );
-
-    // Verify every Core module listed in the inventory actually exists in the repo.
-    for gen in generations {
-        for module in gen["core_modules"].as_array().expect("core_modules array") {
-            let rel = module.as_str().expect("module path");
-            assert!(
-                root.join(rel).is_file(),
-                "inventory references missing Core module: {rel}"
-            );
-        }
-    }
 }
 
 #[cfg(target_os = "linux")]
 mod linux_cli_matrix {
     use super::*;
     use sha2::{Digest, Sha256};
+    use std::fs;
     use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
 
     fn sha256(bytes: &[u8]) -> String {
         format!("{:x}", Sha256::digest(bytes))
