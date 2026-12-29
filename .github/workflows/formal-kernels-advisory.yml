@@ -5,26 +5,17 @@ name: Formal Kernels Advisory
 #
 # Per Engineering Policy §10, extraction currently relies on cargo-hax /
 # charon-driver linked against a nightly librustc_driver, so this workflow is
-# strictly isolated from `ci.yml` / `quality-required`, uses read-only
-# permissions with no publish credentials, separates the independently approved
-# compatible verification runner from the base SHA contract checkout, and fails
-# closed (red) if the verified external toolchain or compatible trusted runner
-# is absent (never falling back to PR-authored scripts).
+# strictly isolated from `ci.yml` / `quality-required`, triggered manually via
+# `workflow_dispatch` only (no self-hosted runner is required for ordinary PRs
+# or pushes; local dual-kernel verification covers `verified-kernels` changes),
+# uses read-only permissions with no publish credentials, separates the
+# independently approved compatible verification runner from the base SHA
+# contract checkout, and fails closed (red) if the verified external toolchain
+# or compatible trusted runner is absent (never falling back to PR-authored
+# scripts).
 
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'tools/harness-gate/quality-core/verified-kernels/**'
-      - 'tools/formal/**'
-      - '.github/workflows/formal-kernels-advisory.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'tools/harness-gate/quality-core/verified-kernels/**'
-      - 'tools/formal/**'
-      - '.github/workflows/formal-kernels-advisory.yml'
 
 permissions:
   contents: read
