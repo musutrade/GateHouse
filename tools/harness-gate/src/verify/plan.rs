@@ -2,9 +2,11 @@ use crate::config::{BuiltinGateType, StepConfig, StepKind};
 use crate::project::Project;
 use crate::scope::ScopeResult;
 use anyhow::{bail, Result};
-#[cfg(test)]
-use std::collections::HashMap;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use gatehouse_verified_kernels::plan::{
+    check_plan_certificate, check_plan_edge, check_plan_node, combine_plan_check,
+    plan_cert_is_valid, PlanCertVerdict, PlanNodeClass,
+};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum BuiltinGate {
@@ -161,8 +163,101 @@ impl<'a> VerificationPlan<'a> {
         for id in &node_order {
             visit(id, &nodes, &mut visiting, &mut emitted, &mut ordered)?;
         }
+        verify_plan_certificate(&ordered)?;
         Ok(Self { nodes: ordered })
     }
+}
+
+fn plan_node_class(kind: PlanNodeKind) -> PlanNodeClass {
+    match kind {
+        PlanNodeKind::Builtin(BuiltinGate::SecretScan) => PlanNodeClass::SecretScan,
+        PlanNodeKind::Builtin(BuiltinGate::ArchitectureAudit) => PlanNodeClass::ArchitectureAudit,
+        PlanNodeKind::External => PlanNodeClass::External,
+    }
+}
+
+fn plan_cert_error_detail(verdict: &PlanCertVerdict) -> &'static str {
+    match verdict {
+        PlanCertVerdict::Valid => "valid",
+        PlanCertVerdict::EmptyOrMissingBuiltins => "plan is missing mandatory built-in gates",
+        PlanCertVerdict::InvalidBuiltinPosition => "built-in or external node position is invalid",
+        PlanCertVerdict::InvalidBuiltinDependencies => "built-in gate dependencies are invalid",
+        PlanCertVerdict::MissingMandatoryAuditDependency => {
+            "external step is missing mandatory architecture-audit dependency"
+        }
+        PlanCertVerdict::MissingDependency => "plan references a missing dependency",
+        PlanCertVerdict::OutOfBoundsNode => "plan node or dependency position is out of bounds",
+        PlanCertVerdict::NonAcyclicEdge => "plan dependency edge violates topological acyclicity",
+        PlanCertVerdict::DuplicateNodeId => "plan contains duplicate node ids",
+        PlanCertVerdict::InvalidNodeCheck => "plan node certificate check failed",
+        PlanCertVerdict::InvalidEdgeCheck => "plan edge certificate check failed",
+    }
+}
+
+/// Validates a finite topologically ordered execution plan through the
+/// Lean 4 verified certificate checker (`gatehouse_verified_kernels::plan`).
+pub(super) fn verify_plan_certificate(nodes: &[PlanNode<'_>]) -> Result<()> {
+    let plan_len = nodes.len() as u64;
+    let mut pos_by_id = HashMap::with_capacity(nodes.len());
+    let mut secret_count = 0_u64;
+    let mut audit_count = 0_u64;
+    for (idx, node) in nodes.iter().enumerate() {
+        pos_by_id.entry(node.id.as_str()).or_insert(idx as u64);
+        match node.kind {
+            PlanNodeKind::Builtin(BuiltinGate::SecretScan) => secret_count += 1,
+            PlanNodeKind::Builtin(BuiltinGate::ArchitectureAudit) => audit_count += 1,
+            PlanNodeKind::External => {}
+        }
+    }
+
+    let mut nodes_verdict = PlanCertVerdict::Valid;
+    let mut edges_verdict = PlanCertVerdict::Valid;
+    for (idx, node) in nodes.iter().enumerate() {
+        let pos = idx as u64;
+        let has_secret_dep = node
+            .depends_on
+            .iter()
+            .any(|dep| dep == "builtin.secret-scan");
+        let has_audit_dep = node
+            .depends_on
+            .iter()
+            .any(|dep| dep == "builtin.architecture-audit");
+        nodes_verdict = combine_plan_check(
+            nodes_verdict,
+            check_plan_node(
+                pos,
+                plan_len,
+                plan_node_class(node.kind),
+                node.depends_on.len() as u64,
+                has_secret_dep,
+                has_audit_dep,
+            ),
+        );
+        for dep in &node.depends_on {
+            let dep_pos = pos_by_id.get(dep.as_str()).copied();
+            edges_verdict =
+                combine_plan_check(edges_verdict, check_plan_edge(pos, dep_pos, plan_len));
+        }
+    }
+
+    let nodes_detail = (!matches!(nodes_verdict, PlanCertVerdict::Valid))
+        .then(|| plan_cert_error_detail(&nodes_verdict));
+    let edges_detail = (!matches!(edges_verdict, PlanCertVerdict::Valid))
+        .then(|| plan_cert_error_detail(&edges_verdict));
+    let cert = check_plan_certificate(
+        plan_len,
+        secret_count,
+        audit_count,
+        pos_by_id.len() as u64,
+        nodes_verdict,
+        edges_verdict,
+    );
+    let cert_detail = plan_cert_error_detail(&cert);
+    if !plan_cert_is_valid(cert) {
+        let detail = nodes_detail.or(edges_detail).unwrap_or(cert_detail);
+        bail!("verification plan certificate rejected: {detail}");
+    }
+    Ok(())
 }
 
 /// Validate the plan-facing portion of configuration again at the execution
@@ -375,5 +470,62 @@ mod tests {
         let error = VerificationPlan::build(&project, &ScopeResult::all(&project), "full", None)
             .expect_err("duplicate logs must fail before execution");
         assert!(error.to_string().contains("duplicate log"));
+    }
+
+    #[test]
+    fn plan_certificate_checker_rejects_dominance_cycle_missing_and_duplicate_violations() {
+        use super::{verify_plan_certificate, PlanNode};
+
+        let secret = PlanNode {
+            id: "builtin.secret-scan".into(),
+            label: "secret scan".into(),
+            kind: PlanNodeKind::Builtin(BuiltinGate::SecretScan),
+            depends_on: vec![],
+            step: None,
+        };
+        let audit = PlanNode {
+            id: "builtin.architecture-audit".into(),
+            label: "architecture audit".into(),
+            kind: PlanNodeKind::Builtin(BuiltinGate::ArchitectureAudit),
+            depends_on: vec!["builtin.secret-scan".into()],
+            step: None,
+        };
+        let ext = PlanNode {
+            id: "unit".into(),
+            label: "unit".into(),
+            kind: PlanNodeKind::External,
+            depends_on: vec!["builtin.architecture-audit".into()],
+            step: None,
+        };
+
+        verify_plan_certificate(&[secret.clone(), audit.clone(), ext.clone()])
+            .expect("valid plan certificate must pass");
+
+        // Swapped built-in order fails closed.
+        assert!(verify_plan_certificate(&[audit.clone(), secret.clone(), ext.clone()]).is_err());
+
+        // External step without architecture-audit dependency fails closed.
+        let mut ext_no_audit = ext.clone();
+        ext_no_audit.depends_on = vec!["builtin.secret-scan".into()];
+        assert!(verify_plan_certificate(&[secret.clone(), audit.clone(), ext_no_audit]).is_err());
+
+        // Backward/cyclic edge fails closed.
+        let mut ext_a = ext.clone();
+        ext_a.id = "a".into();
+        ext_a.depends_on = vec!["builtin.architecture-audit".into(), "b".into()];
+        let mut ext_b = ext.clone();
+        ext_b.id = "b".into();
+        ext_b.depends_on = vec!["builtin.architecture-audit".into(), "a".into()];
+        assert!(verify_plan_certificate(&[secret.clone(), audit.clone(), ext_a, ext_b]).is_err());
+
+        // Missing dependency fails closed.
+        let mut ext_missing = ext.clone();
+        ext_missing.depends_on.push("does-not-exist".into());
+        assert!(verify_plan_certificate(&[secret.clone(), audit.clone(), ext_missing]).is_err());
+
+        // Duplicate node ID fails closed.
+        assert!(
+            verify_plan_certificate(&[secret.clone(), audit.clone(), ext.clone(), ext]).is_err()
+        );
     }
 }

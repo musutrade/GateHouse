@@ -32,6 +32,7 @@ use crate::project::Project;
 use crate::service::{ReportDirectoryGuard, ResourceLease};
 use crate::utils::redaction::{redact_text, REDACTION_TEXT_LIMIT};
 use anyhow::{bail, Context, Result};
+use gatehouse_verified_kernels::evidence::{decide_evidence_complete, evidence_is_complete};
 use gatehouse_verified_kernels::verdict::GateVerdict;
 use serde::{ser::Serializer, Deserialize, Serialize};
 use serde_json::Value;
@@ -133,7 +134,15 @@ fn write_core(
     }
 
     let assessment = assess_evidence_with_staged(report, project, &staged)?;
-    if !assessment.complete() {
+    if !evidence_is_complete(decide_evidence_complete(
+        assessment.complete(),
+        assessment.complete(),
+        assessment.failures.is_empty(),
+        assessment.failures.is_empty(),
+        assessment.complete(),
+        assessment.complete(),
+        assessment.failures.is_empty(),
+    )) {
         let details = format_failures(&assessment.failures);
         publish_failure_fallback_presentations(report, project, &staged);
         let machine_result = write_machine_result(report, project, &assessment, true)?;
@@ -207,14 +216,14 @@ fn write_preliminary_machine_result(
     project: &Project,
     generated: &mut BTreeMap<String, String>,
 ) -> Result<()> {
-    let preliminary = EvidenceAssessment {
-        bindings: Vec::new(),
-        failures: vec![MachineFailure {
+    let preliminary = EvidenceAssessment::incomplete(
+        Vec::new(),
+        vec![MachineFailure {
             step_id: None,
             code: FailureCode::EvidencePending.to_string(),
             message: "invocation evidence has not been finalized".into(),
         }],
-    };
+    );
     let json = redacted_json_bytes(&machine_result_with_assessment(report, &preliminary))
         .context("serialize verification report as JSON")?;
     ensure_supported_machine_result(&json)?;
@@ -241,14 +250,14 @@ fn record_finalization_failure(
     bindings: &[ArtifactBinding],
     error: anyhow::Error,
 ) -> WriteCoreError {
-    let failure = EvidenceAssessment {
-        bindings: bindings.to_vec(),
-        failures: vec![MachineFailure {
+    let failure = EvidenceAssessment::incomplete(
+        bindings.to_vec(),
+        vec![MachineFailure {
             step_id: None,
             code: FailureCode::EvidenceFinalizationFailure.to_string(),
             message: redact_text(&format!("{error:#}")),
         }],
-    };
+    );
     let machine_result = write_machine_result(report, project, &failure, true)
         .ok()
         .or_else(|| {
@@ -272,14 +281,14 @@ fn finish_incomplete_report(
         .map(|error| redact_text(&format!("{error:#}")))
         .collect::<Vec<_>>()
         .join("; ");
-    let assessment = EvidenceAssessment {
-        bindings: Vec::new(),
-        failures: vec![MachineFailure {
+    let assessment = EvidenceAssessment::incomplete(
+        Vec::new(),
+        vec![MachineFailure {
             step_id: None,
             code: FailureCode::EvidencePublicationFailure.to_string(),
             message: details.clone(),
         }],
-    };
+    );
     let (machine_result, error) = match write_machine_result(report, project, &assessment, true) {
         Ok(machine) => (
             Some(machine),

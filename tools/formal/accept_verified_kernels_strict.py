@@ -741,77 +741,80 @@ def scenario_1_normal_pass(
     expected_theorems: int,
     expected_functions: int,
 ) -> dict[str, Any]:
-    # 1a. critical mode (Lean default + nanoda_bin + bwrap + independent baseline)
-    rc_crit, rep_crit, stderr_crit = run_plugin(
-        plugin_bin,
-        tools_dir,
-        crate_dir,
-        [
-            "--contract",
-            "proofs/formal-contract.toml",
-            "--baseline-contract",
-            str(baseline_contract),
-            "--require-baseline",
-        ],
-    )
-    require(rc_crit == 0, f"1a critical failed (rc={rc_crit}): {rep_crit}\n{stderr_crit}")
-    require(rep_crit["passed"] is True, f"1a passed=false: {rep_crit}")
-    require(rep_crit["mode"] == "critical", f"1a mode={rep_crit['mode']}")
-    require(
-        rep_crit["summary"]["verified_theorems"] == expected_theorems,
-        f"1a expected {expected_theorems} theorems, got {rep_crit['summary']}",
-    )
-    require(rep_crit["summary"].get("pending_obligation_count", 0) == 0, "1a pending obligations != 0")
-    assert_all_theorem_axioms_allowed(rep_crit)
-    require(rep_crit["comparator"]["lean_kernel_accepted"] is True, "1a lean kernel not accepted")
-    require(rep_crit["comparator"]["nanoda_kernel_accepted"] is True, "1a nanoda not accepted")
-    require(rep_crit["comparator"].get("sandbox") == "bwrap", f"1a sandbox={rep_crit['comparator'].get('sandbox')}")
-    require(rep_crit["coverage"]["passed"] is True, f"1a coverage failed: {rep_crit['coverage']}")
-    require(
-        rep_crit["coverage"]["summary"]["discovered_syn_functions"] == expected_functions,
-        f"1a expected {expected_functions} syn functions: {rep_crit['coverage']['summary']}",
-    )
-    require(
-        rep_crit["coverage"]["summary"]["discovered_llbc_functions"] == expected_functions,
-        f"1a expected {expected_functions} llbc functions: {rep_crit['coverage']['summary']}",
-    )
-    require(
-        rep_crit["coverage"]["summary"]["contract_covered_theorems_verified_functions"] == expected_functions,
-        f"1a expected {expected_functions} contract-covered verified fns: {rep_crit['coverage']['summary']}",
-    )
-    require(rep_crit["baseline_audit"]["passed"] is True, f"1a baseline audit failed: {rep_crit['baseline_audit']}")
+    with tempfile.TemporaryDirectory(prefix="gh-acc-pass-") as tmp:
+        work = Path(tmp) / "verified-kernels"
+        copy_kernel_crate(crate_dir, work)
+        # 1a. critical mode (Lean default + nanoda_bin + bwrap + independent baseline)
+        rc_crit, rep_crit, stderr_crit = run_plugin(
+            plugin_bin,
+            tools_dir,
+            work,
+            [
+                "--contract",
+                "proofs/formal-contract.toml",
+                "--baseline-contract",
+                str(baseline_contract),
+                "--require-baseline",
+            ],
+        )
+        require(rc_crit == 0, f"1a critical failed (rc={rc_crit}): {rep_crit}\n{stderr_crit}")
+        require(rep_crit["passed"] is True, f"1a passed=false: {rep_crit}")
+        require(rep_crit["mode"] == "critical", f"1a mode={rep_crit['mode']}")
+        require(
+            rep_crit["summary"]["verified_theorems"] == expected_theorems,
+            f"1a expected {expected_theorems} theorems, got {rep_crit['summary']}",
+        )
+        require(rep_crit["summary"].get("pending_obligation_count", 0) == 0, "1a pending obligations != 0")
+        assert_all_theorem_axioms_allowed(rep_crit)
+        require(rep_crit["comparator"]["lean_kernel_accepted"] is True, "1a lean kernel not accepted")
+        require(rep_crit["comparator"]["nanoda_kernel_accepted"] is True, "1a nanoda not accepted")
+        require(rep_crit["comparator"].get("sandbox") == "bwrap", f"1a sandbox={rep_crit['comparator'].get('sandbox')}")
+        require(rep_crit["coverage"]["passed"] is True, f"1a coverage failed: {rep_crit['coverage']}")
+        require(
+            rep_crit["coverage"]["summary"]["discovered_syn_functions"] == expected_functions,
+            f"1a expected {expected_functions} syn functions: {rep_crit['coverage']['summary']}",
+        )
+        require(
+            rep_crit["coverage"]["summary"]["discovered_llbc_functions"] == expected_functions,
+            f"1a expected {expected_functions} llbc functions: {rep_crit['coverage']['summary']}",
+        )
+        require(
+            rep_crit["coverage"]["summary"]["contract_covered_theorems_verified_functions"] == expected_functions,
+            f"1a expected {expected_functions} contract-covered verified fns: {rep_crit['coverage']['summary']}",
+        )
+        require(rep_crit["baseline_audit"]["passed"] is True, f"1a baseline audit failed: {rep_crit['baseline_audit']}")
 
-    # 1b. strict mode (standalone comparator check)
-    rc_strict, rep_strict, stderr_strict = run_plugin(
-        plugin_bin,
-        tools_dir,
-        crate_dir,
-        [
-            "--mode",
-            "strict",
-            "--contract",
-            "proofs/formal-contract.toml",
-        ],
-    )
-    require(rc_strict == 0, f"1b strict failed (rc={rc_strict}): {rep_strict}\n{stderr_strict}")
-    require(rep_strict["passed"] is True and rep_strict["mode"] == "strict", "1b strict mismatch")
-    require(
-        rep_strict["summary"]["verified_theorems"] == expected_theorems,
-        f"1b strict theorem count mismatch: {rep_strict['summary']}",
-    )
+        # 1b. strict mode (standalone comparator check)
+        rc_strict, rep_strict, stderr_strict = run_plugin(
+            plugin_bin,
+            tools_dir,
+            work,
+            [
+                "--mode",
+                "strict",
+                "--contract",
+                "proofs/formal-contract.toml",
+            ],
+        )
+        require(rc_strict == 0, f"1b strict failed (rc={rc_strict}): {rep_strict}\n{stderr_strict}")
+        require(rep_strict["passed"] is True and rep_strict["mode"] == "strict", "1b strict mismatch")
+        require(
+            rep_strict["summary"]["verified_theorems"] == expected_theorems,
+            f"1b strict theorem count mismatch: {rep_strict['summary']}",
+        )
 
-    return {
-        "scenario": "1-normal-pass",
-        "passed": True,
-        "critical_verified_theorems": rep_crit["summary"]["verified_theorems"],
-        "strict_verified_theorems": rep_strict["summary"]["verified_theorems"],
-        "syn_functions": rep_crit["coverage"]["summary"]["discovered_syn_functions"],
-        "llbc_functions": rep_crit["coverage"]["summary"]["discovered_llbc_functions"],
-        "lean_kernel_accepted": rep_crit["comparator"]["lean_kernel_accepted"],
-        "nanoda_accepted": rep_crit["comparator"]["nanoda_kernel_accepted"],
-        "sandbox": rep_crit["comparator"].get("sandbox"),
-        "baseline_audit_passed": rep_crit["baseline_audit"]["passed"],
-    }
+        return {
+            "scenario": "1-normal-pass",
+            "passed": True,
+            "critical_verified_theorems": rep_crit["summary"]["verified_theorems"],
+            "strict_verified_theorems": rep_strict["summary"]["verified_theorems"],
+            "syn_functions": rep_crit["coverage"]["summary"]["discovered_syn_functions"],
+            "llbc_functions": rep_crit["coverage"]["summary"]["discovered_llbc_functions"],
+            "lean_kernel_accepted": rep_crit["comparator"]["lean_kernel_accepted"],
+            "nanoda_accepted": rep_crit["comparator"]["nanoda_kernel_accepted"],
+            "sandbox": rep_crit["comparator"].get("sandbox"),
+            "baseline_audit_passed": rep_crit["baseline_audit"]["passed"],
+        }
 
 
 def scenario_2_same_name_weakened(

@@ -1,4 +1,9 @@
 use super::*;
+use gatehouse_verified_kernels::evidence::{
+    classify_declaration_merge, classify_path_membership, combine_evidence_verdict,
+    decide_evidence_complete, evidence_is_complete, path_membership_ok, verify_artifact_binding,
+    verify_manifest_consistency, BindingVerdict, DeclarationMerge, EvidenceVerdict, PathMembership,
+};
 
 pub(super) fn write_registry(
     report: &VerificationReport,
@@ -54,14 +59,6 @@ pub(super) fn manifest_kind(path: &str) -> String {
     }
 }
 
-fn has_conflicting_artifact_kind(old_kind: &str, kind: &str) -> bool {
-    old_kind != kind && old_kind != "step-log" && kind != "step-log"
-}
-
-fn has_conflicting_step_binding(old_step: &Option<String>, step_id: &Option<String>) -> bool {
-    old_step.is_some() && step_id.is_some() && old_step != step_id
-}
-
 fn merge_existing_artifact_declaration(
     declarations: &mut BTreeMap<String, (String, Option<String>, bool)>,
     failures: &mut Vec<MachineFailure>,
@@ -71,22 +68,39 @@ fn merge_existing_artifact_declaration(
     required: bool,
 ) {
     let (old_kind, old_step, old_required) = declarations[&relative].clone();
-    if has_conflicting_artifact_kind(&old_kind, kind) {
-        failures.push(MachineFailure {
-            step_id,
-            code: FailureCode::EvidenceDuplicatePath.to_string(),
-            message: format!("artifact path has conflicting declarations: {relative}"),
-        });
-    } else if kind == "step-log" && old_kind != "step-log" {
-        declarations.insert(relative, (kind.into(), step_id, required || old_required));
-    } else if old_step.is_none() && step_id.is_some() {
-        declarations.insert(relative, (old_kind, step_id, required || old_required));
-    } else if has_conflicting_step_binding(&old_step, &step_id) {
-        failures.push(MachineFailure {
-            step_id,
-            code: FailureCode::EvidenceDuplicatePath.to_string(),
-            message: format!("artifact path has conflicting step bindings: {relative}"),
-        });
+    match classify_declaration_merge(
+        old_kind == kind,
+        old_kind == "step-log",
+        kind == "step-log",
+        old_step.is_some(),
+        step_id.is_some(),
+        old_step == step_id,
+    ) {
+        DeclarationMerge::ConflictKind => {
+            failures.push(MachineFailure {
+                step_id,
+                code: FailureCode::EvidenceDuplicatePath.to_string(),
+                message: format!("artifact path has conflicting declarations: {relative}"),
+            });
+        }
+        DeclarationMerge::ConflictStepBinding => {
+            failures.push(MachineFailure {
+                step_id,
+                code: FailureCode::EvidenceDuplicatePath.to_string(),
+                message: format!("artifact path has conflicting step bindings: {relative}"),
+            });
+        }
+        DeclarationMerge::PromoteToStepLog => {
+            declarations.insert(relative, (kind.into(), step_id, required || old_required));
+        }
+        DeclarationMerge::BindStep => {
+            declarations.insert(relative, (old_kind, step_id, required || old_required));
+        }
+        DeclarationMerge::KeepExisting => {
+            if required && !old_required {
+                declarations.insert(relative, (old_kind, old_step, true));
+            }
+        }
     }
 }
 
@@ -328,27 +342,52 @@ pub(super) fn assess_evidence_with_staged(
     let staged_paths = staged.keys().cloned().collect::<BTreeSet<_>>();
     let available = disk.union(&staged_paths).cloned().collect::<BTreeSet<_>>();
     let declared_paths = declarations.keys().cloned().collect::<BTreeSet<_>>();
-    for path in declared_paths.difference(&available) {
-        if declarations
+    let universe = declared_paths
+        .union(&available)
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    let mut required_subset_actual = true;
+    let mut actual_subset_declared = true;
+    let mut universe_verdict = EvidenceVerdict::Complete;
+    for path in &universe {
+        let in_allowed = declared_paths.contains(path);
+        let in_required = declarations
             .get(path)
-            .is_some_and(|(_, _, required)| *required)
-        {
-            failures.push(MachineFailure {
-                step_id: declarations.get(path).and_then(|(_, step, _)| step.clone()),
-                code: FailureCode::EvidenceMissing.to_string(),
-                message: format!("declared artifact is missing: {path}"),
-            });
+            .is_some_and(|(_, _, required)| *required);
+        let in_actual = available.contains(path);
+        let membership = classify_path_membership(in_required, in_allowed, in_actual);
+        let step_verdict = if path_membership_ok(in_required, in_allowed, in_actual) {
+            EvidenceVerdict::Complete
+        } else {
+            EvidenceVerdict::Incomplete
+        };
+        universe_verdict = combine_evidence_verdict(universe_verdict, step_verdict);
+        match membership {
+            PathMembership::MissingRequired | PathMembership::InvalidDeclaration => {
+                required_subset_actual = false;
+                failures.push(MachineFailure {
+                    step_id: declarations.get(path).and_then(|(_, step, _)| step.clone()),
+                    code: FailureCode::EvidenceMissing.to_string(),
+                    message: format!("declared artifact is missing: {path}"),
+                });
+            }
+            PathMembership::UndeclaredActual => {
+                actual_subset_declared = false;
+                failures.push(MachineFailure {
+                    step_id: None,
+                    code: FailureCode::EvidenceUndeclaredFile.to_string(),
+                    message: format!("publishable file has no declaration: {path}"),
+                });
+            }
+            PathMembership::CompleteRequired
+            | PathMembership::CompleteOptional
+            | PathMembership::AbsentOptional
+            | PathMembership::NotInUniverse => {}
         }
-    }
-    for path in disk.difference(&declared_paths) {
-        failures.push(MachineFailure {
-            step_id: None,
-            code: FailureCode::EvidenceUndeclaredFile.to_string(),
-            message: format!("publishable file has no declaration: {path}"),
-        });
     }
 
     let mut bindings = Vec::new();
+    let mut digests_match = true;
     for (path, (kind, step_id, _required)) in declarations {
         if let Some(bytes) = staged.get(&path) {
             match binding_for_staged(
@@ -360,7 +399,10 @@ pub(super) fn assess_evidence_with_staged(
                 bytes,
             ) {
                 Ok(binding) => bindings.push(binding),
-                Err(failure) => failures.push(failure),
+                Err(failure) => {
+                    digests_match = false;
+                    failures.push(failure);
+                }
             }
             continue;
         }
@@ -369,11 +411,38 @@ pub(super) fn assess_evidence_with_staged(
         }
         match binding_for(&root, &path, &kind, step_id.clone(), &report.invocation_id) {
             Ok(binding) => bindings.push(binding),
-            Err(failure) => failures.push(failure),
+            Err(failure) => {
+                digests_match = false;
+                failures.push(failure);
+            }
         }
     }
     bindings.sort_by(|left, right| left.path.cmp(&right.path));
-    Ok(EvidenceAssessment { bindings, failures })
+    let no_binding_conflict = !failures
+        .iter()
+        .any(|f| f.code == FailureCode::EvidenceDuplicatePath.to_string());
+    let identity_consistent = !failures.iter().any(|f| {
+        f.code == FailureCode::EvidenceInvocationMismatch.to_string()
+            || f.code == FailureCode::EvidenceStepUnbound.to_string()
+    });
+    let paths_in_bounds = !failures
+        .iter()
+        .any(|f| f.code == FailureCode::EvidencePathEscape.to_string());
+    let decided = combine_evidence_verdict(
+        universe_verdict,
+        decide_evidence_complete(
+            required_subset_actual,
+            actual_subset_declared,
+            no_binding_conflict,
+            identity_consistent,
+            paths_in_bounds,
+            digests_match,
+            failures.is_empty(),
+        ),
+    );
+    Ok(EvidenceAssessment::from_verdict(
+        bindings, failures, decided,
+    ))
 }
 
 pub(super) fn audit_report_names(project: &Project) -> Vec<String> {
@@ -761,9 +830,9 @@ pub(super) fn verify_manifest_without_result_at(reports: &Path) -> Result<()> {
             .ok_or_else(|| {
                 anyhow::anyhow!("artifact registry entry is missing: {}", artifact.path)
             })?;
-        if binding.invocation_id != manifest.invocation_id {
-            bail!("artifact invocation binding differs: {}", artifact.path);
-        }
+        let invocation_matches = binding.invocation_id == manifest.invocation_id;
+        let path_in_bounds =
+            invocation_relative_path(&report_root.to_string_lossy(), &artifact.path).is_some();
         let actual = binding_for(
             &report_root,
             &artifact.path,
@@ -772,9 +841,41 @@ pub(super) fn verify_manifest_without_result_at(reports: &Path) -> Result<()> {
             &manifest.invocation_id,
         )
         .map_err(|failure| anyhow::anyhow!("{}: {}", failure.code, failure.message))?;
-        if actual.size_bytes != artifact.size_bytes || actual.sha256 != artifact.sha256 {
-            bail!("artifact digest or size changed: {}", artifact.path);
+        match verify_artifact_binding(
+            invocation_matches,
+            path_in_bounds,
+            true,
+            true,
+            actual.size_bytes == artifact.size_bytes,
+            actual.sha256 == artifact.sha256,
+        ) {
+            BindingVerdict::Valid => {}
+            BindingVerdict::IdentityMismatch => {
+                bail!("artifact invocation binding differs: {}", artifact.path);
+            }
+            BindingVerdict::PathOutOfBounds => {
+                bail!("artifact path escapes invocation root: {}", artifact.path);
+            }
+            BindingVerdict::SymlinkRejected | BindingVerdict::InvalidFileType => {
+                bail!("artifact filesystem type is invalid: {}", artifact.path);
+            }
+            BindingVerdict::DigestOrSizeMismatch => {
+                bail!("artifact digest or size changed: {}", artifact.path);
+            }
         }
+    }
+    let manifest_verdict = verify_manifest_consistency(
+        manifest.schema_version == ARTIFACT_MANIFEST_SCHEMA_VERSION
+            && registry.schema_version == ARTIFACT_REGISTRY_SCHEMA_VERSION,
+        registry.invocation_id == manifest.invocation_id,
+        !manifest.artifacts.is_empty(),
+        true,
+        true,
+        true,
+        true,
+    );
+    if !evidence_is_complete(manifest_verdict) {
+        bail!("manifest consistency verification failed closed");
     }
     Ok(())
 }

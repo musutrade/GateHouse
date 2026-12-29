@@ -118,7 +118,7 @@ path = "src/verify/tests.rs"
 symbol = "non_zero_step_retains_exit_detail_and_log"
 start = 302
 end = 319
-sha256 = "ee18537b912c62ca056d784ad90ec0896397b0d35854981ca1f9221219134364"
+sha256 = "b4e2e8edbbfdf65a50f3f0170fe8d0d23e7bdc294a2c42b5b1f6d4b9b1dba7cc"
 
 [[paths.probes]]
 line = 558
@@ -149,7 +149,7 @@ path = "src/verify/tests.rs"
 symbol = "service_failure_does_not_skip_unrelated_steps"
 start = 45
 end = 88
-sha256 = "ee18537b912c62ca056d784ad90ec0896397b0d35854981ca1f9221219134364"
+sha256 = "b4e2e8edbbfdf65a50f3f0170fe8d0d23e7bdc294a2c42b5b1f6d4b9b1dba7cc"
 
 [[paths.probes]]
 line = 103
@@ -180,7 +180,7 @@ path = "src/verify/tests.rs"
 symbol = "gate_failure_writes_compatible_report"
 start = 553
 end = 575
-sha256 = "ee18537b912c62ca056d784ad90ec0896397b0d35854981ca1f9221219134364"
+sha256 = "b4e2e8edbbfdf65a50f3f0170fe8d0d23e7bdc294a2c42b5b1f6d4b9b1dba7cc"
 
 [[paths.probes]]
 line = 611
@@ -242,7 +242,7 @@ path = "src/verify/tests.rs"
 symbol = "parser_failure_marks_step_failed"
 start = 348
 end = 381
-sha256 = "ee18537b912c62ca056d784ad90ec0896397b0d35854981ca1f9221219134364"
+sha256 = "b4e2e8edbbfdf65a50f3f0170fe8d0d23e7bdc294a2c42b5b1f6d4b9b1dba7cc"
 
 [[paths.probes]]
 line = 485
@@ -273,7 +273,7 @@ path = "src/verify/tests.rs"
 symbol = "report_write_failure_returns_error"
 start = 605
 end = 614
-sha256 = "ee18537b912c62ca056d784ad90ec0896397b0d35854981ca1f9221219134364"
+sha256 = "b4e2e8edbbfdf65a50f3f0170fe8d0d23e7bdc294a2c42b5b1f6d4b9b1dba7cc"
 
 [[paths.probes]]
 line = 219
@@ -295,20 +295,20 @@ assertions = ["assert!(verify_manifest(&invocation_project).is_err());"]
 [paths.source]
 path = "src/verify/report/evidence.rs"
 symbol = "verify_manifest_without_result_at"
-start = 750
-end = 780
-sha256 = "2e421a06586cea99707fc49dbb9b5cab736b6e6429ee39e71038a383dc3b4c42"
+start = 819
+end = 881
+sha256 = "804e41214353716767f0990b4c69ddfe0985d09fb6442f9c27761dbf69048ba6"
 
 [paths.test_source]
 path = "src/verify/report.rs"
 symbol = "manifest_records_digests_and_detects_tampering"
-start = 1123
-end = 1195
-sha256 = "f973cd2bdcc9dd14f7f9dbf28ee99d68766661e5abcaa86d40461fd9959fac3a"
+start = 1132
+end = 1204
+sha256 = "c52a461cdb57afbced9c36d25d1dfba5746e9d4eef9086e26298dad258b7f278"
 
 [[paths.probes]]
-line = 776
-column = 13
+line = 863
+column = 17
 text = "bail!(\"artifact digest or size changed: {}\", artifact.path);"
 
 [[paths]]

@@ -266,6 +266,208 @@ end RatchetDenyWitnessReplay
         "expected_unmutated": "Violation",
         "expected_mutated": "Pass",
     },
+    {
+        "id": "evidence_missing_required_passes",
+        "rust_rel": "src/evidence.rs",
+        "target": (
+            "        } else if !in_actual {\n"
+            "            PathMembership::MissingRequired"
+        ),
+        "replacement": (
+            "        } else if !in_actual {\n"
+            "            PathMembership::CompleteRequired"
+        ),
+        "extracted_def": "evidence.classify_path_membership",
+        "spec_rel": "proofs/EvidenceSpec.lean",
+        "target_theorem": "path_membership_ok_iff",
+        "witness_input": {"in_required": True, "in_allowed": True, "in_actual": False},
+        "witness_snippet": """
+section EvidenceMissingWitnessReplay
+open gatehouse_verified_kernels
+
+def evidenceMissingWitnessLabel : RustM Bool → String
+  | .ok true => "true"
+  | .ok false => "false"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ evidenceMissingWitnessLabel
+  (evidence.path_membership_ok true true false))
+
+end EvidenceMissingWitnessReplay
+""",
+        "expected_unmutated": "false",
+        "expected_mutated": "true",
+    },
+    {
+        "id": "evidence_digest_mismatch_passes",
+        "rust_rel": "src/evidence.rs",
+        "target": "} else if !size_matches || !digest_matches {",
+        "replacement": "} else if !size_matches && !digest_matches {",
+        "extracted_def": "evidence.verify_artifact_binding",
+        "spec_rel": "proofs/EvidenceSpec.lean",
+        "target_theorem": "verify_artifact_binding_valid_iff",
+        "witness_input": {
+            "invocation_matches": True,
+            "path_in_bounds": True,
+            "no_symlink": True,
+            "regular_file": True,
+            "size_matches": True,
+            "digest_matches": False,
+        },
+        "witness_snippet": """
+section EvidenceDigestWitnessReplay
+open gatehouse_verified_kernels
+
+def evidenceDigestWitnessLabel : RustM evidence.BindingVerdict → String
+  | .ok evidence.BindingVerdict.Valid => "Valid"
+  | .ok evidence.BindingVerdict.IdentityMismatch => "IdentityMismatch"
+  | .ok evidence.BindingVerdict.PathOutOfBounds => "PathOutOfBounds"
+  | .ok evidence.BindingVerdict.SymlinkRejected => "SymlinkRejected"
+  | .ok evidence.BindingVerdict.InvalidFileType => "InvalidFileType"
+  | .ok evidence.BindingVerdict.DigestOrSizeMismatch => "DigestOrSizeMismatch"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ evidenceDigestWitnessLabel
+  (evidence.verify_artifact_binding true true true true true false))
+
+end EvidenceDigestWitnessReplay
+""",
+        "expected_unmutated": "DigestOrSizeMismatch",
+        "expected_mutated": "Valid",
+    },
+    {
+        "id": "plan_self_loop_accepted",
+        "rust_rel": "src/plan.rs",
+        "target": "else if dep >= node_pos {",
+        "replacement": "else if dep > node_pos {",
+        "extracted_def": "plan.check_plan_edge",
+        "spec_rel": "proofs/PlanSpec.lean",
+        "target_theorem": "check_plan_edge_valid_iff",
+        "witness_input": {"node_pos": 2, "dep_pos": 2, "plan_len": 3},
+        "witness_snippet": """
+section PlanSelfLoopWitnessReplay
+open gatehouse_verified_kernels
+
+def planSelfLoopWitnessLabel : RustM plan.PlanCertVerdict → String
+  | .ok plan.PlanCertVerdict.Valid => "Valid"
+  | .ok plan.PlanCertVerdict.NonAcyclicEdge => "NonAcyclicEdge"
+  | .ok _ => "OtherError"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ planSelfLoopWitnessLabel
+  (plan.check_plan_edge 2#u64 (core.option.Option.Some 2#u64) 3#u64))
+
+end PlanSelfLoopWitnessReplay
+""",
+        "expected_unmutated": "NonAcyclicEdge",
+        "expected_mutated": "Valid",
+    },
+    {
+        "id": "plan_external_skip_audit_dep",
+        "rust_rel": "src/plan.rs",
+        "target": "else if !has_audit_dep || dep_count == 0 {",
+        "replacement": "else if dep_count == 0 {",
+        "extracted_def": "plan.check_plan_node",
+        "spec_rel": "proofs/PlanSpec.lean",
+        "target_theorem": "check_plan_node_valid_iff",
+        "witness_input": {
+            "pos": 2,
+            "plan_len": 3,
+            "kind": "External",
+            "dep_count": 1,
+            "has_secret_dep": False,
+            "has_audit_dep": False,
+        },
+        "witness_snippet": """
+section PlanAuditDepWitnessReplay
+open gatehouse_verified_kernels
+
+def planAuditDepWitnessLabel : RustM plan.PlanCertVerdict → String
+  | .ok plan.PlanCertVerdict.Valid => "Valid"
+  | .ok plan.PlanCertVerdict.MissingMandatoryAuditDependency => "MissingMandatoryAuditDependency"
+  | .ok _ => "OtherError"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ planAuditDepWitnessLabel
+  (plan.check_plan_node 2#u64 3#u64 plan.PlanNodeClass.External 1#u64 false false))
+
+end PlanAuditDepWitnessReplay
+""",
+        "expected_unmutated": "MissingMandatoryAuditDependency",
+        "expected_mutated": "Valid",
+    },
+    {
+        "id": "scheduler_concurrency_off_by_one",
+        "rust_rel": "src/scheduler.rs",
+        "target": "} else if max_parallel == 0 || running_count >= max_parallel {",
+        "replacement": "} else if max_parallel == 0 || running_count > max_parallel {",
+        "extracted_def": "scheduler.evaluate_dispatch",
+        "spec_rel": "proofs/SchedulerSpec.lean",
+        "target_theorem": "evaluate_dispatch_allow_iff",
+        "witness_input": {
+            "state": "Pending",
+            "unmet_deps": 0,
+            "cancelled": False,
+            "running_count": 2,
+            "max_parallel": 2,
+        },
+        "witness_snippet": """
+section SchedConcWitnessReplay
+open gatehouse_verified_kernels
+
+def schedConcWitnessLabel : RustM scheduler.DispatchVerdict → String
+  | .ok scheduler.DispatchVerdict.AllowDispatch => "AllowDispatch"
+  | .ok scheduler.DispatchVerdict.RejectConcurrencyLimit => "RejectConcurrencyLimit"
+  | .ok _ => "OtherReject"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ schedConcWitnessLabel
+  (scheduler.evaluate_dispatch scheduler.SchedulerNodeState.Pending 0#u64 false 2#u64 2#u64))
+
+end SchedConcWitnessReplay
+""",
+        "expected_unmutated": "RejectConcurrencyLimit",
+        "expected_mutated": "AllowDispatch",
+    },
+    {
+        "id": "scheduler_builtin_waiver_bypass",
+        "rust_rel": "src/scheduler.rs",
+        "target": (
+            "        if total_step_waivers != 0 {\n"
+            "            NodeWaiverPolicy::BuiltinWaiverForbidden"
+        ),
+        "replacement": (
+            "        if total_step_waivers != 0 {\n"
+            "            NodeWaiverPolicy::ApplyUniqueWaiver"
+        ),
+        "extracted_def": "scheduler.evaluate_node_waiver_policy",
+        "spec_rel": "proofs/SchedulerSpec.lean",
+        "target_theorem": "evaluate_node_waiver_policy_exact",
+        "witness_input": {
+            "is_builtin": True,
+            "total_step_waivers": 1,
+            "valid_step_waivers": 1,
+        },
+        "witness_snippet": """
+section SchedWaiverWitnessReplay
+open gatehouse_verified_kernels
+
+def schedWaiverWitnessLabel : RustM scheduler.NodeWaiverPolicy → String
+  | .ok scheduler.NodeWaiverPolicy.NoWaiver => "NoWaiver"
+  | .ok scheduler.NodeWaiverPolicy.ApplyUniqueWaiver => "ApplyUniqueWaiver"
+  | .ok scheduler.NodeWaiverPolicy.InvalidWaiver => "InvalidWaiver"
+  | .ok scheduler.NodeWaiverPolicy.BuiltinWaiverForbidden => "BuiltinWaiverForbidden"
+  | .ok scheduler.NodeWaiverPolicy.AmbiguousMultipleWaivers => "AmbiguousMultipleWaivers"
+  | .error () => "Error"
+
+#eval IO.println ("WITNESS_VALUE=" ++ schedWaiverWitnessLabel
+  (scheduler.evaluate_node_waiver_policy true 1#u64 1#u64))
+
+end SchedWaiverWitnessReplay
+""",
+        "expected_unmutated": "BuiltinWaiverForbidden",
+        "expected_mutated": "ApplyUniqueWaiver",
+    },
 )
 
 EXPECTED_MUTANT_IDS_BY_SPEC: dict[str, tuple[str, ...]] = {
@@ -279,6 +481,18 @@ EXPECTED_MUTANT_IDS_BY_SPEC: dict[str, tuple[str, ...]] = {
         "ratchet_trend_direction_flip",
         "ratchet_legacy_regression",
         "ratchet_deny_regression",
+    ),
+    "proofs/EvidenceSpec.lean": (
+        "evidence_missing_required_passes",
+        "evidence_digest_mismatch_passes",
+    ),
+    "proofs/PlanSpec.lean": (
+        "plan_self_loop_accepted",
+        "plan_external_skip_audit_dep",
+    ),
+    "proofs/SchedulerSpec.lean": (
+        "scheduler_concurrency_off_by_one",
+        "scheduler_builtin_waiver_bypass",
     ),
 }
 

@@ -16,6 +16,9 @@ specs = [
   "proofs/VerdictSpec.lean",
   "proofs/PolicySpec.lean",
   "proofs/RatchetSpec.lean",
+  "proofs/EvidenceSpec.lean",
+  "proofs/PlanSpec.lean",
+  "proofs/SchedulerSpec.lean",
 ]
 keep_trait_impls = false
 extract_defs = []
@@ -1086,3 +1089,638 @@ theorems = [
   "no_rebound_step",
   "accepted_chain_monotone",
 ]
+
+# ---------------------------------------------------------------------------
+# Phase 2: Evidence completeness kernel theorems (10)
+# ---------------------------------------------------------------------------
+
+[[theorems]]
+name = "classify_path_membership_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem classify_path_membership_exact
+    (in_required in_allowed in_actual : Bool) :
+    evidence.classify_path_membership in_required in_allowed in_actual =
+      ok (if in_required = true then
+            if in_allowed = false then evidence.PathMembership.InvalidDeclaration
+            else if in_actual = false then evidence.PathMembership.MissingRequired
+            else evidence.PathMembership.CompleteRequired
+          else if in_allowed = true then
+            if in_actual = true then evidence.PathMembership.CompleteOptional
+            else evidence.PathMembership.AbsentOptional
+          else if in_actual = true then
+            evidence.PathMembership.UndeclaredActual
+          else
+            evidence.PathMembership.NotInUniverse)
+"""
+
+[[theorems]]
+name = "path_membership_ok_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem path_membership_ok_iff
+    (in_required in_allowed in_actual : Bool) :
+    evidence.path_membership_ok in_required in_allowed in_actual = ok true ↔
+      ((in_required = true → in_actual = true) ∧
+       (in_actual = true → in_allowed = true) ∧
+       (in_required = true → in_allowed = true))
+"""
+
+[[theorems]]
+name = "classify_declaration_merge_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem classify_declaration_merge_exact
+    (same_kind old_is_step_log new_is_step_log old_has_step new_has_step same_step : Bool) :
+    evidence.classify_declaration_merge
+      same_kind old_is_step_log new_is_step_log old_has_step new_has_step same_step =
+      ok (if same_kind = false ∧ old_is_step_log = false ∧ new_is_step_log = false then
+            evidence.DeclarationMerge.ConflictKind
+          else if old_has_step = true ∧ new_has_step = true ∧ same_step = false then
+            evidence.DeclarationMerge.ConflictStepBinding
+          else if new_is_step_log = true ∧ old_is_step_log = false then
+            evidence.DeclarationMerge.PromoteToStepLog
+          else if old_has_step = false ∧ new_has_step = true then
+            evidence.DeclarationMerge.BindStep
+          else
+            evidence.DeclarationMerge.KeepExisting)
+"""
+
+[[theorems]]
+name = "verify_artifact_binding_valid_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem verify_artifact_binding_valid_iff
+    (invocation_matches path_in_bounds no_symlink regular_file size_matches digest_matches : Bool) :
+    evidence.verify_artifact_binding
+      invocation_matches path_in_bounds no_symlink regular_file size_matches digest_matches =
+      ok evidence.BindingVerdict.Valid ↔
+      (invocation_matches = true ∧
+       path_in_bounds = true ∧
+       no_symlink = true ∧
+       regular_file = true ∧
+       size_matches = true ∧
+       digest_matches = true)
+"""
+
+[[theorems]]
+name = "decide_evidence_complete_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem decide_evidence_complete_iff
+    (required_subset_actual actual_subset_declared no_binding_conflict
+     identity_consistent paths_in_bounds digests_match no_storage_or_format_error : Bool) :
+    evidence.decide_evidence_complete
+      required_subset_actual actual_subset_declared no_binding_conflict
+      identity_consistent paths_in_bounds digests_match no_storage_or_format_error =
+      ok evidence.EvidenceVerdict.Complete ↔
+      (required_subset_actual = true ∧
+       actual_subset_declared = true ∧
+       no_binding_conflict = true ∧
+       identity_consistent = true ∧
+       paths_in_bounds = true ∧
+       digests_match = true ∧
+       no_storage_or_format_error = true)
+"""
+
+[[theorems]]
+name = "evidence_is_complete_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem evidence_is_complete_iff
+    (v : evidence.EvidenceVerdict) :
+    evidence.evidence_is_complete v = ok true ↔ v = evidence.EvidenceVerdict.Complete
+"""
+
+[[theorems]]
+name = "combine_evidence_verdict_algebra"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem combine_evidence_verdict_algebra
+    (a b c : evidence.EvidenceVerdict) :
+    (evidence.combine_evidence_verdict a b = ok evidence.EvidenceVerdict.Complete ↔
+      a = evidence.EvidenceVerdict.Complete ∧ b = evidence.EvidenceVerdict.Complete) ∧
+    (evidence.combine_evidence_verdict a b = evidence.combine_evidence_verdict b a) ∧
+    ((do let ab ← evidence.combine_evidence_verdict a b; evidence.combine_evidence_verdict ab c) =
+     (do let bc ← evidence.combine_evidence_verdict b c; evidence.combine_evidence_verdict a bc)) ∧
+    (evidence.combine_evidence_verdict a a = ok a)
+"""
+
+[[theorems]]
+name = "verify_manifest_consistency_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem verify_manifest_consistency_iff
+    (schema_valid invocation_matches non_empty registry_matches_manifest
+     no_duplicate_paths manifest_equals_disk all_bindings_valid : Bool) :
+    evidence.verify_manifest_consistency
+      schema_valid invocation_matches non_empty registry_matches_manifest
+      no_duplicate_paths manifest_equals_disk all_bindings_valid =
+      ok evidence.EvidenceVerdict.Complete ↔
+      (schema_valid = true ∧
+       invocation_matches = true ∧
+       non_empty = true ∧
+       registry_matches_manifest = true ∧
+       no_duplicate_paths = true ∧
+       manifest_equals_disk = true ∧
+       all_bindings_valid = true)
+"""
+
+[[theorems]]
+name = "incomplete_evidence_forces_gate_fail"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem incomplete_evidence_forces_gate_fail
+    (required_subset_actual actual_subset_declared no_binding_conflict
+     identity_consistent paths_in_bounds digests_match no_storage_or_format_error
+     all_required_satisfied any_waived any_cancelled : Bool)
+    (hfail :
+      required_subset_actual = false ∨
+      actual_subset_declared = false ∨
+      no_binding_conflict = false ∨
+      identity_consistent = false ∨
+      paths_in_bounds = false ∨
+      digests_match = false ∨
+      no_storage_or_format_error = false) :
+    (do
+      let ev ← evidence.decide_evidence_complete
+        required_subset_actual actual_subset_declared no_binding_conflict
+        identity_consistent paths_in_bounds digests_match no_storage_or_format_error
+      let ec ← evidence.evidence_is_complete ev
+      verdict.decide_gate_verdict ec all_required_satisfied any_waived any_cancelled) =
+      ok verdict.GateVerdict.Fail
+"""
+
+[[theorems]]
+name = "evidence_universe_fold_complete_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem evidence_universe_fold_complete_iff
+    (entries : List (Bool × Bool × Bool)) :
+    (entries.foldlM
+      (fun acc entry => do
+        let okPath ← evidence.path_membership_ok entry.1 entry.2.1 entry.2.2
+        evidence.combine_evidence_verdict acc
+          (if okPath then evidence.EvidenceVerdict.Complete else evidence.EvidenceVerdict.Incomplete))
+      evidence.EvidenceVerdict.Complete = ok evidence.EvidenceVerdict.Complete) ↔
+    (∀ e ∈ entries,
+      (e.1 = true → e.2.2 = true) ∧
+      (e.2.2 = true → e.2.1 = true) ∧
+      (e.1 = true → e.2.1 = true))
+"""
+
+# ---------------------------------------------------------------------------
+# Phase 2: Plan certificate checker theorems (9)
+# ---------------------------------------------------------------------------
+
+[[theorems]]
+name = "check_plan_node_valid_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem check_plan_node_valid_iff
+    (pos plan_len : Std.U64) (kind : plan.PlanNodeClass)
+    (dep_count : Std.U64) (has_secret_dep has_audit_dep : Bool) :
+    plan.check_plan_node pos plan_len kind dep_count has_secret_dep has_audit_dep =
+      ok plan.PlanCertVerdict.Valid ↔
+      (pos.toNat < plan_len.toNat ∧
+       match kind with
+       | plan.PlanNodeClass.SecretScan =>
+           pos = 0#u64 ∧ dep_count = 0#u64
+       | plan.PlanNodeClass.ArchitectureAudit =>
+           pos = 1#u64 ∧ dep_count = 1#u64 ∧ has_secret_dep = true
+       | plan.PlanNodeClass.External =>
+           2 ≤ pos.toNat ∧ has_audit_dep = true ∧ dep_count ≠ 0#u64)
+"""
+
+[[theorems]]
+name = "check_plan_edge_valid_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem check_plan_edge_valid_iff
+    (node_pos : Std.U64) (dep_pos : core.option.Option Std.U64) (plan_len : Std.U64) :
+    plan.check_plan_edge node_pos dep_pos plan_len = ok plan.PlanCertVerdict.Valid ↔
+      (∃ dep, dep_pos = core.option.Option.Some dep ∧
+        dep.toNat < node_pos.toNat ∧ node_pos.toNat < plan_len.toNat)
+"""
+
+[[theorems]]
+name = "combine_plan_check_valid_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem combine_plan_check_valid_iff
+    (a b : plan.PlanCertVerdict) :
+    plan.combine_plan_check a b = ok plan.PlanCertVerdict.Valid ↔
+      (a = plan.PlanCertVerdict.Valid ∧ b = plan.PlanCertVerdict.Valid)
+"""
+
+[[theorems]]
+name = "combine_plan_check_assoc"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem combine_plan_check_assoc
+    (a b c : plan.PlanCertVerdict) :
+    (do let ab ← plan.combine_plan_check a b; plan.combine_plan_check ab c) =
+      (do let bc ← plan.combine_plan_check b c; plan.combine_plan_check a bc)
+"""
+
+[[theorems]]
+name = "check_plan_certificate_valid_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem check_plan_certificate_valid_iff
+    (plan_len secret_count audit_count unique_id_count : Std.U64)
+    (nodes_verdict edges_verdict : plan.PlanCertVerdict) :
+    plan.check_plan_certificate
+      plan_len secret_count audit_count unique_id_count nodes_verdict edges_verdict =
+      ok plan.PlanCertVerdict.Valid ↔
+      (2 ≤ plan_len.toNat ∧
+       secret_count = 1#u64 ∧
+       audit_count = 1#u64 ∧
+       unique_id_count = plan_len ∧
+       nodes_verdict = plan.PlanCertVerdict.Valid ∧
+       edges_verdict = plan.PlanCertVerdict.Valid)
+"""
+
+[[theorems]]
+name = "plan_cert_is_valid_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem plan_cert_is_valid_iff
+    (v : plan.PlanCertVerdict) :
+    plan.plan_cert_is_valid v = ok true ↔ v = plan.PlanCertVerdict.Valid
+"""
+
+[[theorems]]
+name = "plan_edges_acyclic"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem plan_edges_acyclic
+    (plan_len : Std.U64) (chain : List Std.U64)
+    (hsteps : ∀ (i : Nat) (hi : i < chain.length) (hi1 : i + 1 < chain.length),
+      plan.check_plan_edge (chain[i + 1]'hi1)
+        (core.option.Option.Some (chain[i]'hi)) plan_len =
+        ok plan.PlanCertVerdict.Valid) :
+    ∀ (i j : Nat) (hi : i < chain.length) (hj : j < chain.length), i < j →
+      (chain[i]'hi).toNat < (chain[j]'hj).toNat ∧
+      chain[i]'hi ≠ chain[j]'hj
+"""
+
+[[theorems]]
+name = "plan_builtin_dominance"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem plan_builtin_dominance
+    (plan_len secret_pos audit_pos ext_pos secret_deps audit_deps ext_deps : Std.U64)
+    (secret_hs secret_ha audit_hs audit_ha ext_hs ext_ha : Bool)
+    (hsecret : plan.check_plan_node secret_pos plan_len
+      plan.PlanNodeClass.SecretScan secret_deps secret_hs secret_ha = ok plan.PlanCertVerdict.Valid)
+    (haudit : plan.check_plan_node audit_pos plan_len
+      plan.PlanNodeClass.ArchitectureAudit audit_deps audit_hs audit_ha = ok plan.PlanCertVerdict.Valid)
+    (hext : plan.check_plan_node ext_pos plan_len
+      plan.PlanNodeClass.External ext_deps ext_hs ext_ha = ok plan.PlanCertVerdict.Valid) :
+    secret_pos = 0#u64 ∧
+    audit_pos = 1#u64 ∧
+    secret_pos.toNat < audit_pos.toNat ∧
+    audit_pos.toNat < ext_pos.toNat ∧
+    secret_deps = 0#u64 ∧
+    audit_deps = 1#u64 ∧
+    audit_hs = true ∧
+    ext_ha = true ∧
+    plan.check_plan_edge audit_pos (core.option.Option.Some secret_pos) plan_len =
+      ok plan.PlanCertVerdict.Valid ∧
+    plan.check_plan_edge ext_pos (core.option.Option.Some audit_pos) plan_len =
+      ok plan.PlanCertVerdict.Valid
+"""
+
+[[theorems]]
+name = "plan_fold_valid_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem plan_fold_valid_iff
+    (xs : List plan.PlanCertVerdict) :
+    xs.foldlM plan.combine_plan_check plan.PlanCertVerdict.Valid = ok plan.PlanCertVerdict.Valid ↔
+      (∀ v ∈ xs, v = plan.PlanCertVerdict.Valid)
+"""
+
+# ---------------------------------------------------------------------------
+# Phase 2: Scheduler state transition & waiver boundary theorems (11)
+# ---------------------------------------------------------------------------
+
+[[theorems]]
+name = "evaluate_dispatch_allow_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem evaluate_dispatch_allow_iff
+    (state : scheduler.SchedulerNodeState) (unmet_deps : Std.U64)
+    (cancelled : Bool) (running_count max_parallel : Std.U64) :
+    scheduler.evaluate_dispatch state unmet_deps cancelled running_count max_parallel =
+      ok scheduler.DispatchVerdict.AllowDispatch ↔
+      (cancelled = false ∧
+       state = scheduler.SchedulerNodeState.Pending ∧
+       unmet_deps = 0#u64 ∧
+       0 < max_parallel.toNat ∧
+       running_count.toNat < max_parallel.toNat)
+"""
+
+[[theorems]]
+name = "can_dispatch_node_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem can_dispatch_node_iff
+    (state : scheduler.SchedulerNodeState) (unmet_deps : Std.U64)
+    (cancelled : Bool) (running_count max_parallel : Std.U64) :
+    scheduler.can_dispatch_node state unmet_deps cancelled running_count max_parallel = ok true ↔
+      (cancelled = false ∧
+       state = scheduler.SchedulerNodeState.Pending ∧
+       unmet_deps = 0#u64 ∧
+       0 < max_parallel.toNat ∧
+       running_count.toNat < max_parallel.toNat)
+"""
+
+[[theorems]]
+name = "dispatch_concurrency_upper_bound"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem dispatch_concurrency_upper_bound
+    (state : scheduler.SchedulerNodeState) (unmet_deps : Std.U64)
+    (cancelled : Bool) (running_count max_parallel : Std.U64)
+    (hallow : scheduler.can_dispatch_node state unmet_deps cancelled running_count max_parallel = ok true) :
+    running_count.toNat + 1 ≤ max_parallel.toNat ∧
+    unmet_deps = 0#u64 ∧
+    cancelled = false ∧
+    state = scheduler.SchedulerNodeState.Pending
+"""
+
+[[theorems]]
+name = "transition_on_dispatch_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem transition_on_dispatch_exact
+    (state : scheduler.SchedulerNodeState) (unmet_deps : Std.U64)
+    (cancelled : Bool) (running_count max_parallel : Std.U64) :
+    (scheduler.transition_on_dispatch state unmet_deps cancelled running_count max_parallel =
+      ok scheduler.SchedulerNodeState.Running ∧
+      state = scheduler.SchedulerNodeState.Pending →
+      scheduler.can_dispatch_node state unmet_deps cancelled running_count max_parallel = ok true) ∧
+    (state ≠ scheduler.SchedulerNodeState.Pending →
+      scheduler.transition_on_dispatch state unmet_deps cancelled running_count max_parallel = ok state)
+"""
+
+[[theorems]]
+name = "transition_on_completion_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem transition_on_completion_exact
+    (state : scheduler.SchedulerNodeState) (outcome : scheduler.CompletionInput)
+    (waiver_applied : Bool) :
+    scheduler.transition_on_completion state outcome waiver_applied =
+      ok (match state with
+          | scheduler.SchedulerNodeState.Running =>
+            match outcome with
+            | scheduler.CompletionInput.Passed => scheduler.SchedulerNodeState.Passed
+            | scheduler.CompletionInput.Failed =>
+                if waiver_applied = true then scheduler.SchedulerNodeState.Passed
+                else scheduler.SchedulerNodeState.Failed
+            | scheduler.CompletionInput.Cancelled => scheduler.SchedulerNodeState.Cancelled
+          | other => other)
+"""
+
+[[theorems]]
+name = "should_block_descendant_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem should_block_descendant_iff
+    (ancestor_state descendant_state : scheduler.SchedulerNodeState) :
+    scheduler.should_block_descendant ancestor_state descendant_state = ok true ↔
+      (descendant_state = scheduler.SchedulerNodeState.Pending ∧
+       (ancestor_state = scheduler.SchedulerNodeState.Failed ∨
+        ancestor_state = scheduler.SchedulerNodeState.Cancelled ∨
+        ancestor_state = scheduler.SchedulerNodeState.Skipped))
+"""
+
+[[theorems]]
+name = "transition_descendant_blocks_on_failure"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem transition_descendant_blocks_on_failure
+    (ancestor_state descendant_state : scheduler.SchedulerNodeState) :
+    scheduler.transition_descendant_on_ancestor ancestor_state descendant_state =
+      ok (match descendant_state with
+          | scheduler.SchedulerNodeState.Pending =>
+            match ancestor_state with
+            | scheduler.SchedulerNodeState.Failed
+            | scheduler.SchedulerNodeState.Cancelled
+            | scheduler.SchedulerNodeState.Skipped => scheduler.SchedulerNodeState.Skipped
+            | _ => scheduler.SchedulerNodeState.Pending
+          | other => other)
+"""
+
+[[theorems]]
+name = "transition_on_cancel_stops_pending"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem transition_on_cancel_stops_pending
+    (state : scheduler.SchedulerNodeState) :
+    scheduler.transition_on_cancel state =
+      ok (match state with
+          | scheduler.SchedulerNodeState.Pending => scheduler.SchedulerNodeState.Cancelled
+          | other => other) ∧
+    (∀ unmet running max_p,
+      scheduler.can_dispatch_node state unmet true running max_p = ok false)
+"""
+
+[[theorems]]
+name = "scheduler_trace_at_most_once_dispatch"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem scheduler_trace_at_most_once_dispatch
+    (states : List scheduler.SchedulerNodeState)
+    (hstep : ∀ (i : Nat) (hi : i < states.length) (hi1 : i + 1 < states.length),
+      (∃ unmet cancelled running max_p,
+        scheduler.transition_on_dispatch (states[i]'hi) unmet cancelled running max_p =
+          ok (states[i + 1]'hi1)) ∨
+      (∃ outcome waived,
+        scheduler.transition_on_completion (states[i]'hi) outcome waived =
+          ok (states[i + 1]'hi1)) ∨
+      (∃ anc,
+        scheduler.transition_descendant_on_ancestor anc (states[i]'hi) =
+          ok (states[i + 1]'hi1)) ∨
+      (scheduler.transition_on_cancel (states[i]'hi) =
+        ok (states[i + 1]'hi1))) :
+    ∀ (i j : Nat) (hi : i < states.length) (hi1 : i + 1 < states.length)
+      (hj : j < states.length) (hj1 : j + 1 < states.length),
+      states[i]'hi = scheduler.SchedulerNodeState.Pending →
+      states[i + 1]'hi1 = scheduler.SchedulerNodeState.Running →
+      i < j →
+      ¬ (states[j]'hj = scheduler.SchedulerNodeState.Pending ∧
+         states[j + 1]'hj1 = scheduler.SchedulerNodeState.Running)
+"""
+
+[[theorems]]
+name = "evaluate_node_waiver_policy_exact"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem evaluate_node_waiver_policy_exact
+    (is_builtin : Bool) (total_step_waivers valid_step_waivers : Std.U64) :
+    scheduler.evaluate_node_waiver_policy is_builtin total_step_waivers valid_step_waivers =
+      ok (if is_builtin = true then
+            if total_step_waivers ≠ 0#u64 then
+              scheduler.NodeWaiverPolicy.BuiltinWaiverForbidden
+            else
+              scheduler.NodeWaiverPolicy.NoWaiver
+          else if total_step_waivers = 0#u64 then
+            scheduler.NodeWaiverPolicy.NoWaiver
+          else if 1 < total_step_waivers.toNat then
+            scheduler.NodeWaiverPolicy.AmbiguousMultipleWaivers
+          else if valid_step_waivers = 1#u64 then
+            scheduler.NodeWaiverPolicy.ApplyUniqueWaiver
+          else
+            scheduler.NodeWaiverPolicy.InvalidWaiver)
+"""
+
+[[theorems]]
+name = "waiver_policy_allows_apply_iff"
+open_namespaces = ["gatehouse_verified_kernels"]
+statement = """
+theorem waiver_policy_allows_apply_iff
+    (is_builtin step_passed step_cancelled : Bool)
+    (total_step_waivers valid_step_waivers : Std.U64) :
+    scheduler.waiver_policy_allows_apply
+      is_builtin step_passed step_cancelled total_step_waivers valid_step_waivers = ok true ↔
+      (is_builtin = false ∧
+       step_passed = false ∧
+       step_cancelled = false ∧
+       total_step_waivers = 1#u64 ∧
+       valid_step_waivers = 1#u64)
+"""
+
+# ---------------------------------------------------------------------------
+# Phase 2 function -> theorem obligations (+22 functions = 40 total)
+# ---------------------------------------------------------------------------
+
+[[obligations]]
+function = "gatehouse_verified_kernels::evidence::classify_path_membership"
+theorems = ["classify_path_membership_exact"]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::evidence::path_membership_ok"
+theorems = [
+  "path_membership_ok_iff",
+  "evidence_universe_fold_complete_iff",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::evidence::classify_declaration_merge"
+theorems = ["classify_declaration_merge_exact"]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::evidence::verify_artifact_binding"
+theorems = ["verify_artifact_binding_valid_iff"]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::evidence::decide_evidence_complete"
+theorems = [
+  "decide_evidence_complete_iff",
+  "incomplete_evidence_forces_gate_fail",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::evidence::evidence_is_complete"
+theorems = [
+  "evidence_is_complete_iff",
+  "incomplete_evidence_forces_gate_fail",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::evidence::combine_evidence_verdict"
+theorems = [
+  "combine_evidence_verdict_algebra",
+  "evidence_universe_fold_complete_iff",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::evidence::verify_manifest_consistency"
+theorems = ["verify_manifest_consistency_iff"]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::plan::check_plan_node"
+theorems = [
+  "check_plan_node_valid_iff",
+  "plan_builtin_dominance",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::plan::check_plan_edge"
+theorems = [
+  "check_plan_edge_valid_iff",
+  "plan_edges_acyclic",
+  "plan_builtin_dominance",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::plan::combine_plan_check"
+theorems = [
+  "combine_plan_check_valid_iff",
+  "combine_plan_check_assoc",
+  "plan_fold_valid_iff",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::plan::check_plan_certificate"
+theorems = ["check_plan_certificate_valid_iff"]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::plan::plan_cert_is_valid"
+theorems = ["plan_cert_is_valid_iff"]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::scheduler::evaluate_dispatch"
+theorems = ["evaluate_dispatch_allow_iff"]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::scheduler::can_dispatch_node"
+theorems = [
+  "can_dispatch_node_iff",
+  "dispatch_concurrency_upper_bound",
+  "transition_on_cancel_stops_pending",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::scheduler::transition_on_dispatch"
+theorems = [
+  "transition_on_dispatch_exact",
+  "scheduler_trace_at_most_once_dispatch",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::scheduler::transition_on_completion"
+theorems = [
+  "transition_on_completion_exact",
+  "scheduler_trace_at_most_once_dispatch",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::scheduler::should_block_descendant"
+theorems = ["should_block_descendant_iff"]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::scheduler::transition_descendant_on_ancestor"
+theorems = [
+  "transition_descendant_blocks_on_failure",
+  "scheduler_trace_at_most_once_dispatch",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::scheduler::transition_on_cancel"
+theorems = [
+  "transition_on_cancel_stops_pending",
+  "scheduler_trace_at_most_once_dispatch",
+]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::scheduler::evaluate_node_waiver_policy"
+theorems = ["evaluate_node_waiver_policy_exact"]
+
+[[obligations]]
+function = "gatehouse_verified_kernels::scheduler::waiver_policy_allows_apply"
+theorems = ["waiver_policy_allows_apply_iff"]

@@ -716,6 +716,9 @@ class FormalGatesUnitTests(unittest.TestCase):
             "proofs/VerdictSpec.lean",
             "proofs/PolicySpec.lean",
             "proofs/RatchetSpec.lean",
+            "proofs/EvidenceSpec.lean",
+            "proofs/PlanSpec.lean",
+            "proofs/SchedulerSpec.lean",
         )
         expected = verify_k.expected_mutant_ids_for_specs(specs)
         self.assertEqual(
@@ -728,20 +731,29 @@ class FormalGatesUnitTests(unittest.TestCase):
                 "ratchet_trend_direction_flip",
                 "ratchet_legacy_regression",
                 "ratchet_deny_regression",
+                "evidence_missing_required_passes",
+                "evidence_digest_mismatch_passes",
+                "plan_self_loop_accepted",
+                "plan_external_skip_audit_dep",
+                "scheduler_concurrency_off_by_one",
+                "scheduler_builtin_waiver_bypass",
             ],
         )
 
-        # Having only waiver_expiry pass must NOT satisfy reconciliation when Policy/Ratchet specs are present.
+        # Having only waiver_expiry pass must NOT satisfy reconciliation when Phase 1/2 specs are present.
         exp_out, missing, errors = verify_k.reconcile_mutant_coverage(
             specs, [{"id": "waiver_expiry", "passed": True, "errors": []}]
         )
         self.assertEqual(exp_out, expected)
-        self.assertEqual(len(missing), 6)
+        self.assertEqual(len(missing), 12)
         self.assertIn("policy_required_warning_nonblocking", missing)
         self.assertIn("ratchet_trend_direction_flip", missing)
+        self.assertIn("evidence_missing_required_passes", missing)
+        self.assertIn("plan_self_loop_accepted", missing)
+        self.assertIn("scheduler_builtin_waiver_bypass", missing)
         self.assertTrue(any("missing required targeted mutant check" in e for e in errors))
 
-        # Full set of 7 mutants reconciles cleanly with zero missing IDs.
+        # Full set of 13 mutants reconciles cleanly with zero missing IDs.
         all_ok = [{"id": mid, "passed": True, "errors": []} for mid in expected]
         _, missing_ok, errors_ok = verify_k.reconcile_mutant_coverage(specs, all_ok)
         self.assertEqual(missing_ok, [])

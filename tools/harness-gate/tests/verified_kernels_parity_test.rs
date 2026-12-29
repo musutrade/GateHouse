@@ -5,12 +5,27 @@ use gatehouse_verified_kernels::comparison::{
     check_fraction_threshold, compare_fraction_u64, eval_cmp_op, order_from_len_and_lex,
     ratio_within_total, CmpOp, CmpOrder,
 };
+use gatehouse_verified_kernels::evidence::{
+    classify_declaration_merge, classify_path_membership, combine_evidence_verdict,
+    decide_evidence_complete, evidence_is_complete, path_membership_ok, verify_artifact_binding,
+    verify_manifest_consistency, BindingVerdict, DeclarationMerge, EvidenceVerdict, PathMembership,
+};
+use gatehouse_verified_kernels::plan::{
+    check_plan_certificate, check_plan_edge, check_plan_node, combine_plan_check,
+    plan_cert_is_valid, PlanCertVerdict, PlanNodeClass,
+};
 use gatehouse_verified_kernels::policy::{
     contribution, join_blockers, policy_combination_valid, BlockerContribution, PolicyGate,
     Violation,
 };
 use gatehouse_verified_kernels::ratchet::{
     ratchet_decision, ratchet_trend, Prior, RatchetAction, RatchetDebt, RatchetTrend,
+};
+use gatehouse_verified_kernels::scheduler::{
+    can_dispatch_node, evaluate_dispatch, evaluate_node_waiver_policy, should_block_descendant,
+    transition_descendant_on_ancestor, transition_on_cancel, transition_on_completion,
+    transition_on_dispatch, waiver_policy_allows_apply, CompletionInput, DispatchVerdict,
+    NodeWaiverPolicy, SchedulerNodeState,
 };
 use gatehouse_verified_kernels::verdict::{
     can_apply_waiver, combine_step_verdict, decide_gate_verdict, evaluate_required_step,
@@ -1045,4 +1060,125 @@ fn ratchet_three_commit_no_rebound_and_full_matrix() {
     );
     assert!(matches!(dec.action, RatchetAction::LegacyInfo));
     assert!(matches!(dec.debt, RatchetDebt::Improved));
+}
+
+#[test]
+fn phase2_evidence_plan_and_scheduler_kernels_enforce_fail_closed_invariants() {
+    // Evidence closed-set R ⊆ F ⊆ D, merge conflicts, bindings, and gate composition.
+    for r in [false, true] {
+        for d in [false, true] {
+            for f in [false, true] {
+                assert_eq!(
+                    path_membership_ok(r, d, f),
+                    (!r || f) && (!f || d) && (!r || d)
+                );
+            }
+        }
+    }
+    assert!(matches!(
+        classify_path_membership(true, true, false),
+        PathMembership::MissingRequired
+    ));
+    assert!(matches!(
+        classify_path_membership(false, false, true),
+        PathMembership::UndeclaredActual
+    ));
+    assert!(matches!(
+        classify_declaration_merge(false, false, false, false, false, false),
+        DeclarationMerge::ConflictKind
+    ));
+    assert!(matches!(
+        classify_declaration_merge(true, true, true, true, true, false),
+        DeclarationMerge::ConflictStepBinding
+    ));
+    assert!(matches!(
+        verify_artifact_binding(true, true, true, true, true, false),
+        BindingVerdict::DigestOrSizeMismatch
+    ));
+    let incomplete = decide_evidence_complete(true, true, true, true, true, false, true);
+    assert!(!evidence_is_complete(incomplete));
+    assert_eq!(
+        verdict_name(decide_gate_verdict(
+            evidence_is_complete(decide_evidence_complete(
+                true, true, true, true, true, false, true
+            )),
+            true,
+            false,
+            false
+        )),
+        "FAIL"
+    );
+    assert!(matches!(
+        combine_evidence_verdict(EvidenceVerdict::Complete, EvidenceVerdict::Incomplete),
+        EvidenceVerdict::Incomplete
+    ));
+    assert!(evidence_is_complete(verify_manifest_consistency(
+        true, true, true, true, true, true, true
+    )));
+    assert!(!evidence_is_complete(verify_manifest_consistency(
+        true, true, true, true, false, true, true
+    )));
+
+    // Plan certificate checker: mandatory built-in dominance, acyclicity, closure, unique IDs.
+    let nodes_ok = combine_plan_check(
+        combine_plan_check(
+            check_plan_node(0, 3, PlanNodeClass::SecretScan, 0, false, false),
+            check_plan_node(1, 3, PlanNodeClass::ArchitectureAudit, 1, true, false),
+        ),
+        check_plan_node(2, 3, PlanNodeClass::External, 1, false, true),
+    );
+    let edges_ok = combine_plan_check(
+        check_plan_edge(1, Some(0), 3),
+        check_plan_edge(2, Some(1), 3),
+    );
+    assert!(plan_cert_is_valid(check_plan_certificate(
+        3, 1, 1, 3, nodes_ok, edges_ok
+    )));
+    assert!(matches!(
+        check_plan_edge(2, Some(2), 3),
+        PlanCertVerdict::NonAcyclicEdge
+    ));
+    assert!(matches!(
+        check_plan_edge(2, None, 3),
+        PlanCertVerdict::MissingDependency
+    ));
+    assert!(matches!(
+        check_plan_node(2, 3, PlanNodeClass::External, 1, false, false),
+        PlanCertVerdict::MissingMandatoryAuditDependency
+    ));
+
+    // Scheduler transitions: at-most-once dispatch, prereqs, concurrency, cancel, blocking, waivers.
+    assert!(matches!(
+        evaluate_dispatch(SchedulerNodeState::Pending, 0, false, 1, 2),
+        DispatchVerdict::AllowDispatch
+    ));
+    assert!(matches!(
+        evaluate_dispatch(SchedulerNodeState::Pending, 0, false, 2, 2),
+        DispatchVerdict::RejectConcurrencyLimit
+    ));
+    let running = transition_on_dispatch(SchedulerNodeState::Pending, 0, false, 0, 2);
+    assert!(!can_dispatch_node(running, 0, false, 0, 2));
+    let failed =
+        transition_on_completion(SchedulerNodeState::Running, CompletionInput::Failed, false);
+    assert!(should_block_descendant(
+        SchedulerNodeState::Failed,
+        SchedulerNodeState::Pending
+    ));
+    let blocked = transition_descendant_on_ancestor(failed, SchedulerNodeState::Pending);
+    assert!(matches!(blocked, SchedulerNodeState::Skipped));
+    assert!(matches!(
+        transition_on_cancel(SchedulerNodeState::Pending),
+        SchedulerNodeState::Cancelled
+    ));
+    assert!(matches!(
+        evaluate_node_waiver_policy(true, 1, 1),
+        NodeWaiverPolicy::BuiltinWaiverForbidden
+    ));
+    assert!(matches!(
+        evaluate_node_waiver_policy(false, 2, 1),
+        NodeWaiverPolicy::AmbiguousMultipleWaivers
+    ));
+    assert!(!waiver_policy_allows_apply(true, false, false, 1, 1));
+    assert!(!waiver_policy_allows_apply(false, false, false, 2, 1));
+    assert!(waiver_policy_allows_apply(false, false, false, 1, 1));
 }

@@ -122,6 +122,17 @@ pinned analyzer and expanded selection; prior series reports (including
 `gh198-verified-kernels/1`) cannot be mixed with these results. Thresholds,
 selected hotspots and debt/ratchet rules remain unchanged.
 
+GH-202 Phase 2 extends risk selection to `gh202-phase2/1`, adding the new
+Lean 4 verified evidence/plan/scheduler kernels
+(`quality-core/verified-kernels/src/{evidence,plan,scheduler}.rs`) and
+`src/verify/plan.rs` to the prior inventory and registering the new kernel
+sources under the blocking `quality-core` boundary in `production-source-2`
+(with updated `quality-core/verified-kernels/src/lib.rs` hash pin in
+`unmapped_sources`). Both commits are recollected with the same pinned
+analyzer and expanded selection; prior series reports (including
+`gh202-gh208-wave4/1`) cannot be mixed with these results. Thresholds,
+selected hotspots and debt/ratchet rules remain unchanged.
+
 Individual diagnostic commands use the same report formats:
 
 ```bash

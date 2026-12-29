@@ -65,6 +65,14 @@ keeping all prior sources, thresholds, requiredness, debt, and ratchet rules
 unchanged and requiring fresh paired base/head recollection under the same
 selection.
 
+GH-202 Phase 2 extends the selection to `gh202-phase2/1`, adding
+`quality-core/verified-kernels/src/{evidence,plan,scheduler}.rs` and
+`verify/plan.rs` while keeping all prior sources, thresholds, requiredness,
+debt, and ratchet rules unchanged and requiring fresh paired base/head
+recollection under the same selection. Built-in gates (`builtin.secret-scan`
+and `builtin.architecture-audit`) may never be waived, and at most one waiver
+per verification step is permitted (multi-waiver ambiguity fails closed).
+
 ### Normative policy deltas (GH-202 Phase 1 & GH-208 Track B)
 
 1. **Required-rule violation combination tightening (`GH-202 Phase 1`)**:

@@ -293,7 +293,7 @@ pub fn plain() {}
                                          byte_span(source, original['span']))
 
     def test_plan_selection_refuses_previous_or_mixed_series(self):
-        for selection in ('gh315-review-low/1', 'gh33-findings/1', 'gh196-audit-exclusions/1', 'gh198-verified-kernels/1'):
+        for selection in ('gh315-review-low/1', 'gh33-findings/1', 'gh196-audit-exclusions/1', 'gh198-verified-kernels/1', 'gh202-gh208-wave4/1'):
             previous = dict(SERIES, selection=selection)
             for old, new in ((previous, SERIES), (SERIES, previous)):
                 with self.assertRaisesRegex(ValueError, 'incompatible base/head series'):
@@ -302,7 +302,7 @@ pub fn plain() {}
     def test_audit_filter_inventory_and_instrumentation_across_targets(self):
         path = 'audit/scanner/filter.rs'
         self.assertIn(path, SOURCE_FILES)
-        self.assertEqual(SERIES['selection'], 'gh202-gh208-wave4/1')
+        self.assertEqual(SERIES['selection'], 'gh202-phase2/1')
         source = (ROOT / 'tools/harness-gate/src' / path).read_text(encoding='utf-8')
         for target in ('x86_64-unknown-linux-gnu', 'aarch64-apple-darwin', 'x86_64-pc-windows-msvc'):
             with self.subTest(target=target):
@@ -325,9 +325,13 @@ pub fn plain() {}
                                          byte_span(source, original[field]))
 
     def test_waiver_and_verified_kernels_inventory_and_instrumentation_across_targets(self):
-        self.assertEqual(SERIES['selection'], 'gh202-gh208-wave4/1')
+        self.assertEqual(SERIES['selection'], 'gh202-phase2/1')
         cases = (
-            ('verify/waiver.rs', {'validate_plan_waivers', 'apply', 'scope_matches'}, False),
+            ('verify/waiver.rs', {
+                'is_builtin_id', 'evaluate_single_waiver', 'fail_for_waiver_decision',
+                'validate_plan_waivers', 'apply_for_node', 'apply_with_boundary',
+                'scope_matches',
+            }, True),
             ('../quality-core/verified-kernels/src/comparison.rs',
              {'eval_cmp_op', 'order_from_len_and_lex', 'compare_fraction_u64',
               'check_fraction_threshold', 'ratio_within_total'}, True),
@@ -335,6 +339,18 @@ pub fn plain() {}
              {'parser_count_meets_minimum', 'evaluate_waiver', 'waiver_is_valid',
               'can_apply_waiver', 'evaluate_required_step', 'decide_gate_verdict',
               'combine_step_verdict', 'finalize_gate_verdict'}, True),
+            ('../quality-core/verified-kernels/src/evidence.rs',
+             {'classify_path_membership', 'path_membership_ok', 'classify_declaration_merge',
+              'verify_artifact_binding', 'decide_evidence_complete', 'evidence_is_complete',
+              'combine_evidence_verdict', 'verify_manifest_consistency'}, True),
+            ('../quality-core/verified-kernels/src/plan.rs',
+             {'check_plan_node', 'check_plan_edge', 'combine_plan_check',
+              'check_plan_certificate', 'plan_cert_is_valid'}, True),
+            ('../quality-core/verified-kernels/src/scheduler.rs',
+             {'evaluate_dispatch', 'can_dispatch_node', 'transition_on_dispatch',
+              'transition_on_completion', 'should_block_descendant',
+              'transition_descendant_on_ancestor', 'transition_on_cancel',
+              'evaluate_node_waiver_policy', 'waiver_policy_allows_apply'}, True),
         )
         for path, expected_names, has_tests in cases:
             self.assertIn(path, SOURCE_FILES)
@@ -634,7 +650,7 @@ pub fn plain() {}
         self.assertEqual(SERIES, {
             'analyzer': 'harness-gate-rust-measure/0.4.0', 'rule': 'mccabe-rust-3/1',
             'instrumentation': 'closure-black-box/1', 'mapping': 'insertions-utf8/1',
-            'selection': 'gh202-gh208-wave4/1', 'configuration': 'compiler-target-production/4',
+            'selection': 'gh202-phase2/1', 'configuration': 'compiler-target-production/4',
         })
         path = 'utils/redaction.rs'
         self.assertIn(path, SOURCE_FILES)
@@ -881,7 +897,7 @@ fn main() {
         self.assertEqual(SERIES, {
             'analyzer': 'harness-gate-rust-measure/0.4.0', 'rule': 'mccabe-rust-3/1',
             'instrumentation': 'closure-black-box/1', 'mapping': 'insertions-utf8/1',
-            'selection': 'gh202-gh208-wave4/1', 'configuration': 'compiler-target-production/4',
+            'selection': 'gh202-phase2/1', 'configuration': 'compiler-target-production/4',
         })
         for label, source in self.process_command_sources().items():
             for target in ('x86_64-unknown-linux-gnu', 'aarch64-apple-darwin', 'x86_64-pc-windows-msvc'):
@@ -2132,7 +2148,7 @@ class StepCacheRiskSelectionTests(unittest.TestCase):
         required = {"verify/cache/mod.rs", "verify/cache/identity.rs", "verify/cache/store.rs",
                     "process/task.rs", "verify/scheduler.rs"}
         self.assertTrue(required <= set(SOURCE_FILES))
-        self.assertEqual(SERIES['selection'], 'gh202-gh208-wave4/1')
+        self.assertEqual(SERIES['selection'], 'gh202-phase2/1')
         self.assertTrue(set(HOTSPOTS) <= set(SOURCE_FILES))
         self.assertTrue({f"findings/{name}.rs" for name in ("mod", "model", "history", "sarif")} <= set(SOURCE_FILES))
 
@@ -2161,7 +2177,7 @@ class RetiredSourceLinksSelectionTests(unittest.TestCase):
         self.assertFalse((ROOT / 'tools/harness-gate/src/source_links.rs').exists())
         self.assertNotIn('mod source_links;', (ROOT / 'tools/harness-gate/src/main.rs').read_text(encoding='utf-8'))
         self.assertEqual(inventory['threshold'], 80)
-        self.assertEqual(SERIES['selection'], 'gh202-gh208-wave4/1')
+        self.assertEqual(SERIES['selection'], 'gh202-phase2/1')
 
 
 if __name__ == "__main__":

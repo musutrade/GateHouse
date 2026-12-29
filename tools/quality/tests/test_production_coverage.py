@@ -81,6 +81,9 @@ class ProductionCoverageTests(unittest.TestCase):
         self.assertEqual(owners["runtime-protocol/src/wire.rs"], "process")
         self.assertEqual(owners["quality-core/verified-kernels/src/lib.rs"], "quality-core")
         self.assertEqual(owners["quality-core/verified-kernels/src/comparison.rs"], "quality-core")
+        self.assertEqual(owners["quality-core/verified-kernels/src/evidence.rs"], "quality-core")
+        self.assertEqual(owners["quality-core/verified-kernels/src/plan.rs"], "quality-core")
+        self.assertEqual(owners["quality-core/verified-kernels/src/scheduler.rs"], "quality-core")
         self.assertEqual(owners["quality-core/verified-kernels/src/verdict.rs"], "quality-core")
 
     def test_exact_threshold_passes_and_keeps_separate_raw_metrics(self):

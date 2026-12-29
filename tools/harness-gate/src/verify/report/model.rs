@@ -1,4 +1,7 @@
 use super::*;
+use gatehouse_verified_kernels::evidence::{
+    combine_evidence_verdict, evidence_is_complete, EvidenceVerdict,
+};
 
 #[derive(Debug, Serialize)]
 pub(super) struct MachineResult {
@@ -147,11 +150,41 @@ pub(super) struct ArtifactBinding {
 pub(super) struct EvidenceAssessment {
     pub(super) bindings: Vec<ArtifactBinding>,
     pub(super) failures: Vec<MachineFailure>,
+    pub(super) complete_verdict: bool,
 }
 
 impl EvidenceAssessment {
+    pub(super) fn from_verdict(
+        bindings: Vec<ArtifactBinding>,
+        failures: Vec<MachineFailure>,
+        verdict: EvidenceVerdict,
+    ) -> Self {
+        Self {
+            bindings,
+            failures,
+            complete_verdict: evidence_is_complete(verdict),
+        }
+    }
+
+    pub(super) fn incomplete(
+        bindings: Vec<ArtifactBinding>,
+        failures: Vec<MachineFailure>,
+    ) -> Self {
+        Self::from_verdict(bindings, failures, EvidenceVerdict::Incomplete)
+    }
+
     pub(super) fn complete(&self) -> bool {
-        self.failures.is_empty()
+        let assessed = if self.complete_verdict {
+            EvidenceVerdict::Complete
+        } else {
+            EvidenceVerdict::Incomplete
+        };
+        let failures_verdict = if self.failures.is_empty() {
+            EvidenceVerdict::Complete
+        } else {
+            EvidenceVerdict::Incomplete
+        };
+        evidence_is_complete(combine_evidence_verdict(assessed, failures_verdict))
     }
 }
 
