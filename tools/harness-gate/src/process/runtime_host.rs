@@ -95,11 +95,10 @@ fn run(host: &TrustedHost, request: &Request, cancelled: impl Fn() -> bool) -> R
         bail!("runtime probe does not authorize removal");
     }
     let response = execute(host, request, cancelled)?;
-    if matches!(
-        &response.outcome,
-        Outcome::Capabilities { supported } if supported.contains(&Capability::Remove)
-    ) {
-        bail!("runtime probe does not authorize removal capability");
+    if let Outcome::Capabilities { supported } = &response.outcome {
+        if supported.contains(&Capability::Remove) {
+            bail!("runtime probe does not authorize removal capability");
+        }
     }
     Ok(response)
 }

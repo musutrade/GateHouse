@@ -46,7 +46,7 @@ The GateProbes audit verified that the following active plugins do **not** link 
 
 ## 3. Non-Downgrade & Least-Privilege Security Invariants
 
-Every supported generation enforces fail-closed isolation enforced by Rust unit and integration tests (`runtime-protocol/tests/generation_matrix_test.rs` and `tests/runtime_protocol_matrix_test.rs`):
+Every supported generation enforces fail-closed isolation enforced by Rust unit and integration tests (`runtime-protocol/src/contract.rs` `generation_matrix_tests` and `tests/runtime_protocol_matrix_test.rs`):
 
 1. **Zero silent version downgrade**:
    - Wire parsers (`parse_request` in `v1`, `v2`, `v3`, `lifecycle::wire`, `lifecycle_v2::capture_wire::CaptureRequest::decode`) strictly match a single exact protocol/schema string and reject every other generation.

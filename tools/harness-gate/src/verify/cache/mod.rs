@@ -70,37 +70,25 @@ pub(super) fn run(
         return execute();
     }
     let started = Instant::now();
-    let bypass_reason = match platform_bypass_reason(cfg!(unix), project.step_cache_dir.is_some()) {
-        Some(reason) => reason,
-        None => {
-            #[cfg(unix)]
-            match prepare(
-                project,
-                step,
-                project
-                    .step_cache_dir
-                    .as_deref()
-                    .expect("host cache directory present"),
-            ) {
-                Ok((store, identity)) => {
-                    return cached_run(
-                        project,
-                        step,
-                        execute,
-                        store,
-                        identity,
-                        started,
-                        bypass_evidence(REASON_HOST_DISABLED, 0),
-                    )
-                }
-                Err(reason) => reason,
+    let mut bypass_reason = platform_bypass_reason(cfg!(unix), project.step_cache_dir.is_some())
+        .unwrap_or(REASON_HOST_DISABLED);
+    #[cfg(unix)]
+    if let Some(path) = &project.step_cache_dir {
+        match prepare(project, step, path) {
+            Ok((store, identity)) => {
+                return cached_run(
+                    project,
+                    step,
+                    execute,
+                    store,
+                    identity,
+                    started,
+                    bypass_evidence(REASON_HOST_DISABLED, 0),
+                )
             }
-            #[cfg(not(unix))]
-            {
-                REASON_PLATFORM_UNSUPPORTED
-            }
+            Err(reason) => bypass_reason = reason,
         }
-    };
+    }
     let evidence = bypass_evidence(bypass_reason, started.elapsed().as_millis());
     let mut result = execute()?;
     result.cache = Some(evidence);
