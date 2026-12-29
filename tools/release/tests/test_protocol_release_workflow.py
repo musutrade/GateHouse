@@ -26,18 +26,21 @@ class ProtocolReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}", protocol)
         self.assertIn("tools/release/check-registry-credentials.sh", protocol)
         self.assertIn("publish_runtime_protocol.py", protocol)
+        self.assertIn("publish_verified_kernels.py", protocol)
         self.assertNotIn("--token", protocol)
         self.assertIn("needs: [policy, protocol-publish]", quality)
         self.assertIn("cargo publish --manifest-path tools/harness-gate/Cargo.toml --package harness-gate --locked --dry-run", quality)
         self.assertIn("needs: [policy, build, quality]", publish)
         self.assertIn("needs: publish", crate)
         self.assertNotIn("publish_runtime_protocol.py", quality + publish + crate)
+        self.assertNotIn("publish_verified_kernels.py", quality + publish + crate)
 
     def test_protocol_publish_has_exact_tag_eligibility_path(self):
         protocol = self.block("protocol-publish", "quality")
         self.assertIn("actions/checkout", protocol)
         self.assertNotIn("--allow-dirty", protocol)
         self.assertIn("python3 tools/release/publish_runtime_protocol.py", protocol)
+        self.assertIn("python3 tools/release/publish_verified_kernels.py", protocol)
 
     def test_standalone_protocol_release_is_policy_gated(self):
         source = WORKFLOW.with_name("protocol-release.yml").read_text()
@@ -50,6 +53,7 @@ class ProtocolReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("needs: policy", source)
         self.assertIn("environment: release", source)
         self.assertIn("publish_runtime_protocol.py", source)
+        self.assertNotIn("publish_verified_kernels.py", source)
         self.assertNotIn("cargo publish --manifest-path tools/harness-gate/Cargo.toml", source)
         self.assertNotIn("--allow-dirty", source)
 

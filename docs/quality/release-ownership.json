@@ -7,7 +7,8 @@
       "install.sh",
       "tools/release/check-registry-credentials.sh",
       "tools/release/frozen_legacy.py",
-      "tools/release/publish_runtime_protocol.py"
+      "tools/release/publish_runtime_protocol.py",
+      "tools/release/publish_verified_kernels.py"
     ],
     "gateprobes": []
   },
