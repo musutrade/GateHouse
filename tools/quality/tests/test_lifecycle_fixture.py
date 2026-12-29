@@ -108,11 +108,12 @@ class LifecycleFixtureTests(unittest.TestCase):
         protocol = self.crate / 'runtime-protocol'
         protocol.mkdir()
         manifest = protocol / 'Cargo.toml'
-        for version in ('0.4.0', '0.4.1', '0.5.0', '0.6.0'):
+        for version in ('0.4.0', '0.4.1', '0.5.0', '0.6.0', '0.6.1'):
             with self.subTest(version=version):
                 manifest.write_text(f'[package]\nname = "protocol"\nversion = "{version}"\n')
                 self.assertIs(fixture.podman_fixture(self.crate), fixture.PODMAN_FIXTURES[version])
         self.assertEqual(fixture.PODMAN_FIXTURES['0.6.0']['source'], 'remote-archive')
+        self.assertEqual(fixture.PODMAN_FIXTURES['0.6.1']['source'], 'remote-archive')
         self.assertEqual(fixture.PODMAN_FIXTURES['0.6.0']['archive_size'], 1045332)
         self.assertTrue(fixture.PODMAN_FIXTURES['0.6.0']['prefix'].startswith('musutrade-GateProbes-d69c597/'))
         manifest.write_text('[package]\nname = "protocol"\nversion = "0.4.2"\n')
@@ -266,3 +267,27 @@ class LocalPodmanFixtureLockTests(unittest.TestCase):
         self.assertNotIn("source", entries[0])
         self.assertNotIn("checksum", entries[0])
         self.assertEqual(checksum, fixture.digest(native / 'Cargo.lock'))
+
+    def test_local_path_override_supports_061_lock(self):
+        import os
+        temporary = tempfile.TemporaryDirectory(prefix='.fixture-local061-', dir=Path.home())
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        root.chmod(0o700)
+        protocol = root / 'runtime-protocol'
+        (protocol / 'src').mkdir(parents=True)
+        (protocol / 'Cargo.toml').write_text(
+            '[package]\nname = "gatehouse-runtime-protocol"\nversion = "0.6.1"\nedition = "2021"\n')
+        (protocol / 'src/lib.rs').write_text('pub fn fixture() {}\n')
+        native = root / 'native'
+        (native / 'src').mkdir(parents=True)
+        (native / 'Cargo.toml').write_text(
+            '[package]\nname = "gateprobes-podman-lifecycle"\nversion = "0.3.0"\nedition = "2021"\n'
+            '[dependencies]\ngatehouse-runtime-protocol = "=0.6.0"\n')
+        (native / 'src/main.rs').write_text('fn main() {}\n')
+        (native / 'Cargo.lock').write_text('version = 4\n')
+        env = os.environ.copy()
+        checksum = fixture.pin_podman_local_protocol(native, root, env, protocol_version='0.6.1')
+        self.assertIn('version = "=0.6.1"', (native / 'Cargo.toml').read_text())
+        self.assertIn('version = "0.6.1"', (native / 'Cargo.lock').read_text())
+        self.assertEqual(checksum, fixture.PODMAN_061_LOCK_SHA256)

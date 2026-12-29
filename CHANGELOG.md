@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-## 0.15.0 (candidate)
+## 0.15.1 (candidate)
+
+- Bump `gatehouse-runtime-protocol` to `0.6.1` to publish the Rust 1.101 / RustSec manifest and lockfile updates from `55e9d79` cleanly (zero wire-protocol semantic changes), and add the corresponding prepared `0.6.1` lifecycle fixture lock while retaining `0.6.0` unchanged.
+- Retain failed immutable tag `v0.15.0` (`ac626570`, release run `52437406048` stopped fail-closed before any upload).
+- Pin published `onboarding-presets` `1.0.12` for exact Core `0.15.1` compatibility. See [0.15.1 release notes](docs/releases/0.15.1.zh-CN.md).
+
+## 0.15.0 (tagged; publication failed)
 
 - **Formal verification & authoritative verdicts (#202 Phase 0–1, #203, #219):** Unify `verify`/`step`/`hook` verdicts and two-phase report publication; add `gatehouse-verified-kernels 0.1.0` with 54 Lean 4 theorems (comparison, verdict/waiver, policy aggregation rejecting `required=true && on_violation=informational`, debt ratchet) and 7 targeted mutants; add isolated non-authoritative `formal-kernels-advisory.yml` and safe `publish_verified_kernels.py` release wiring.
 - **Machine-readable JSON & failure excerpts (#204):** Support `verify`/`step`/`hook --json` (`verification-result-summary/v1`) and opt-in bounded, secret-redacted `--failure-tail-lines`; add structured `details` alongside `findings` in `secrets --json`.
