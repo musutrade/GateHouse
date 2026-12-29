@@ -6,7 +6,9 @@
 [质量配置参考](quality-configuration.md)。没有该文件时保留原有 flow 行为；可用
 `harness-gate init --preset <name> --execution-only` 显式初始化纯执行配置（遇到已有
 `quality.toml` 即使带 `--force` 也会拒绝降级）。面向 AI Agent 集成，Core 还提供严格
-只读无副作用的 `harness-gate mcp` stdio 服务、可预览幂等受管块守则生成
+只读无副作用的 `harness-gate mcp` stdio 服务（以及默认关闭、需显式宿主授权的
+执行型 MCP 工具和白名单非交互 `config suggest --apply --non-interactive --approval`，
+威胁模型与设计规范见 [mcp-execution-and-suggest-apply.md](mcp-execution-and-suggest-apply.md)）、可预览幂等受管块守则生成
 `harness-gate agent-guidance --target AGENTS.md|CLAUDE.md`，以及非权威文件级局部诊断
 `harness-gate diagnose --file <rel-path> --json`（`file-diagnostic/v1`，严禁替代正式 CI）。
 

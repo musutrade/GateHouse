@@ -16,6 +16,9 @@ pub(super) struct McpContext {
     pub root: PathBuf,
     pub config: Option<PathBuf>,
     pub plugins: crate::plugins::HostOptions,
+    pub replay_state_dir: Option<PathBuf>,
+    pub step_cache_dir: Option<PathBuf>,
+    pub exec_auth: Option<super::exec::ExecutionAuth>,
 }
 
 #[derive(Debug)]
@@ -34,89 +37,91 @@ const MAX_PATH_LEN: usize = 512;
 const MAX_COMPONENTS: usize = 64;
 const MAX_FILES: usize = 128;
 
-pub(super) fn tool_definitions() -> Value {
-    json!({
-        "tools": [
-            {
-                "name": "explain",
-                "description": "Explain a registered Harness-Gate failure, CLI, or configuration code (read-only; no project required).",
-                "inputSchema": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {
-                        "code": { "type": "string", "minLength": 1, "maxLength": MAX_STR_LEN },
-                        "list": { "type": "boolean" },
-                        "search": { "type": "string", "minLength": 1, "maxLength": MAX_STR_LEN }
-                    }
+pub(super) fn tool_definitions(ctx: &McpContext) -> Value {
+    let mut tools = vec![
+        json!({
+            "name": "explain",
+            "description": "Explain a registered Harness-Gate failure, CLI, or configuration code (read-only; no project required).",
+            "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "code": { "type": "string", "minLength": 1, "maxLength": MAX_STR_LEN },
+                    "list": { "type": "boolean" },
+                    "search": { "type": "string", "minLength": 1, "maxLength": MAX_STR_LEN }
                 }
-            },
-            {
-                "name": "config_check",
-                "description": "Validate pinned project flow, impact inputs, locked plugins (in-memory), and optional quality.toml without writes or subprocesses.",
-                "inputSchema": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {}
+            }
+        }),
+        json!({
+            "name": "config_check",
+            "description": "Validate pinned project flow, impact inputs, locked plugins (in-memory), and optional quality.toml without writes or subprocesses.",
+            "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {}
+            }
+        }),
+        json!({
+            "name": "verify_plan",
+            "description": "Inspect the execution plan for pure in-memory scope modes (all, components, files) without running commands, Git, or collectors.",
+            "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "mode": { "type": "string", "enum": ["all", "components", "files"] },
+                    "components": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": MAX_COMPONENTS,
+                        "items": { "type": "string", "minLength": 1, "maxLength": MAX_STR_LEN }
+                    },
+                    "files": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": MAX_FILES,
+                        "items": { "type": "string", "minLength": 1, "maxLength": MAX_PATH_LEN }
+                    },
+                    "profile": { "type": "string", "minLength": 1, "maxLength": MAX_STR_LEN }
                 }
-            },
-            {
-                "name": "verify_plan",
-                "description": "Inspect the execution plan for pure in-memory scope modes (all, components, files) without running commands, Git, or collectors.",
-                "inputSchema": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {
-                        "mode": { "type": "string", "enum": ["all", "components", "files"] },
-                        "components": {
-                            "type": "array",
-                            "minItems": 1,
-                            "maxItems": MAX_COMPONENTS,
-                            "items": { "type": "string", "minLength": 1, "maxLength": MAX_STR_LEN }
-                        },
-                        "files": {
-                            "type": "array",
-                            "minItems": 1,
-                            "maxItems": MAX_FILES,
-                            "items": { "type": "string", "minLength": 1, "maxLength": MAX_PATH_LEN }
-                        },
-                        "profile": { "type": "string", "minLength": 1, "maxLength": MAX_STR_LEN }
-                    }
-                }
-            },
-            {
-                "name": "config_suggest",
-                "description": "Compute read-only workflow repair suggestions bound to current flow.toml bytes without applying edits or acquiring locks.",
-                "inputSchema": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {}
-                }
-            },
-            {
-                "name": "scope_readonly",
-                "description": "Classify pure in-memory scope selections (all, components, files) without invoking Git or writing scope reports.",
-                "inputSchema": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {
-                        "mode": { "type": "string", "enum": ["all", "components", "files"] },
-                        "components": {
-                            "type": "array",
-                            "minItems": 1,
-                            "maxItems": MAX_COMPONENTS,
-                            "items": { "type": "string", "minLength": 1, "maxLength": MAX_STR_LEN }
-                        },
-                        "files": {
-                            "type": "array",
-                            "minItems": 1,
-                            "maxItems": MAX_FILES,
-                            "items": { "type": "string", "minLength": 1, "maxLength": MAX_PATH_LEN }
-                        }
+            }
+        }),
+        json!({
+            "name": "config_suggest",
+            "description": "Compute read-only workflow repair suggestions bound to current flow.toml bytes without applying edits or acquiring locks.",
+            "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {}
+            }
+        }),
+        json!({
+            "name": "scope_readonly",
+            "description": "Classify pure in-memory scope selections (all, components, files) without invoking Git or writing scope reports.",
+            "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "mode": { "type": "string", "enum": ["all", "components", "files"] },
+                    "components": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": MAX_COMPONENTS,
+                        "items": { "type": "string", "minLength": 1, "maxLength": MAX_STR_LEN }
+                    },
+                    "files": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": MAX_FILES,
+                        "items": { "type": "string", "minLength": 1, "maxLength": MAX_PATH_LEN }
                     }
                 }
             }
-        ]
-    })
+        }),
+    ];
+    if let Some(auth) = &ctx.exec_auth {
+        tools.extend(super::exec::exec_tool_definitions(auth));
+    }
+    json!({ "tools": tools })
 }
 
 pub(super) fn call_tool(
@@ -135,6 +140,13 @@ pub(super) fn call_tool(
         "verify_plan" => call_verify_plan(ctx, arguments),
         "config_suggest" => call_config_suggest(ctx, arguments),
         "scope_readonly" => call_scope_readonly(ctx, arguments),
+        "exec_verify" | "exec_step" | "exec_secrets" | "exec_audit" => match &ctx.exec_auth {
+            Some(auth) => super::exec::call_exec_tool(ctx, auth, name, arguments),
+            None => Err(ToolCallError::UnknownTool(format!(
+                "execution tool {} is disabled by default; requires explicit host --allow-authorized-exec --execution-grant",
+                sanitize_text(name)
+            ))),
+        },
         _ => Err(ToolCallError::UnknownTool(format!(
             "unknown tool: {}",
             sanitize_text(name)
@@ -180,7 +192,7 @@ fn contains_null(value: &Value) -> bool {
     }
 }
 
-fn decode_args<T: serde::de::DeserializeOwned>(
+pub(super) fn decode_args<T: serde::de::DeserializeOwned>(
     arguments: Value,
 ) -> std::result::Result<T, ToolCallError> {
     if contains_null(&arguments) {
@@ -611,7 +623,7 @@ fn project_safe_quality(quality: &Value) -> Value {
     })
 }
 
-fn sanitize_json_value(value: &Value) -> Value {
+pub(super) fn sanitize_json_value(value: &Value) -> Value {
     match value {
         Value::String(text) => Value::String(sanitize_text(text)),
         Value::Array(items) => Value::Array(items.iter().map(sanitize_json_value).collect()),

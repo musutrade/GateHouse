@@ -151,7 +151,10 @@ SOURCE_FILES = sorted({"report_history/dashboard.rs", "report_history/dashboard/
     # kernels on BOTH commits under a distinct selection; prior series cannot be
     # mixed and thresholds/hotspots are unchanged.
     {"../quality-core/verified-kernels/src/adapter.rs",
-     "../quality-core/verified-kernels/src/lease.rs"})
+     "../quality-core/verified-kernels/src/lease.rs"} |
+    # GH-214 (#205 Milestone 3): measure opt-in host-authorized MCP execution
+    # module on BOTH commits; thresholds and hotspots are unchanged.
+    {"app/mcp/exec.rs"})
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()

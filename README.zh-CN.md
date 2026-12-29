@@ -130,7 +130,7 @@ Git 变更文件
 | 配置与诊断（Configuration & Diagnostics） | `harness-gate explain <code>` | 查询任意失败码、CLI 错误码或 `HGCFG-*` 配置诊断码（`--list`、`--search`、`--json`）。 |
 | 配置与诊断（Configuration & Diagnostics） | `harness-gate schema export` | 导出 `flow.schema.json` 或 `quality.schema.json`。 |
 | 配置与诊断（Configuration & Diagnostics） | `harness-gate agent-guidance` | 预览（`--dry-run`）并交互式写入 `AGENTS.md` / `CLAUDE.md` 受管守则块。 |
-| 配置与诊断（Configuration & Diagnostics） | `harness-gate mcp` | 严格只读 5 工具 MCP stdio 服务（`explain`、`config_check`、`verify_plan`、`config_suggest`、`scope_readonly`）。 |
+| 配置与诊断（Configuration & Diagnostics） | `harness-gate mcp` | 默认严格只读 5 工具 MCP stdio 服务（`explain`、`config_check`、`verify_plan`、`config_suggest`、`scope_readonly`）；执行型工具默认关闭，需显式 `--allow-authorized-exec --execution-grant`（见[威胁模型与设计规范](docs/mcp-execution-and-suggest-apply.md)）。 |
 | 报告与问题（Reports & Findings） | `harness-gate report <verify\|dashboard\|history\|export>` | 校验、查询、生成离线 HTML 看板或导出本地报告归档（完整保留顶层 `report-verify` / `report-dashboard` / `report-history` / `report-export`）。 |
 | 报告与问题（Reports & Findings） | `harness-gate findings` / `parse-logs` | 将已完成报告转换为结构化 findings 或 SARIF（不重算策略），或提取 JSONL 追踪错误上下文。 |
 | 高级与运维（Advanced & Operations） | `harness-gate cache clear` / `cache-clear` | 清理已认证的本地步骤缓存，保留未知或已修改文件。 |

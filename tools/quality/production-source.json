@@ -11,6 +11,7 @@
         "src/app/commands.rs",
         "src/app/diagnose.rs",
         "src/app/mcp.rs",
+        "src/app/mcp/exec.rs",
         "src/app/mcp/tools.rs",
         "src/app/mod.rs",
         "src/app/output.rs",

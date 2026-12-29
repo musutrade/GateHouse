@@ -1,11 +1,18 @@
-//! Explicit interactive application of a freshly generated repair plan.
-use super::{plan, safe_text, Plan};
+//! Explicit interactive and whitelisted non-interactive application of a freshly generated repair plan.
+use super::{
+    is_allowlisted_log_diagnostic, parse_allowed_log_field, plan, relative_repo_file, safe_text,
+    sha256_hex, verify_semantics_preserved, ApprovedEdit, NonInteractiveApproval, Plan,
+    ALLOWLIST_RULE_LOG_FILENAME, APPROVAL_SCHEMA,
+};
 use crate::config::{read_config_source, FlowConfig, DEFAULT_CONFIG_PATH, MAX_CONFIG_BYTES};
 use anyhow::{ensure, Context, Result};
+use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+const MAX_APPROVAL_BYTES: u64 = 64 * 1024;
 
 pub(super) fn run(root: &Path, override_path: Option<PathBuf>) -> Result<bool> {
     ensure!(
@@ -49,6 +56,208 @@ pub(super) fn run(root: &Path, override_path: Option<PathBuf>) -> Result<bool> {
     publish(&root, &path, &source, &replacement)?;
     eprintln!("Applied workflow repairs. Run config check for complete project validation.");
     Ok(true)
+}
+
+pub(super) fn run_non_interactive(
+    root: &Path,
+    override_path: Option<PathBuf>,
+    approval_path: &Path,
+    json: bool,
+) -> Result<bool> {
+    let (root, path, rel_file) = prepare_repair_target(root, override_path)?;
+    let (approval, allowed_steps) = load_bound_approval(approval_path, &root, &rel_file)?;
+    let _lock = RepairLock::acquire(&path)?;
+    let (source, replacement) = verify_fresh_plan_for_approval(&root, &path, &approval)?;
+    validate_and_publish_non_interactive(&root, &path, &source, &replacement, &allowed_steps)?;
+    emit_non_interactive_result(&rel_file, &approval, json)?;
+    Ok(true)
+}
+
+fn prepare_repair_target(
+    root: &Path,
+    override_path: Option<PathBuf>,
+) -> Result<(PathBuf, PathBuf, String)> {
+    let root = normalize_prefix(&root.canonicalize().context("resolve project root")?);
+    let input = override_path.unwrap_or_else(|| PathBuf::from(DEFAULT_CONFIG_PATH));
+    let path = resolve_path(&root, input)?;
+    validate_path(&root, &path)?;
+    let rel_file =
+        relative_repo_file(&root, &path).context("repair file must be repository-relative")?;
+    Ok((root, path, rel_file))
+}
+
+fn validate_and_publish_non_interactive(
+    root: &Path,
+    path: &Path,
+    source: &str,
+    replacement: &str,
+    allowed_steps: &BTreeSet<usize>,
+) -> Result<()> {
+    validate_replacement(replacement, path, root)?;
+    verify_semantics_preserved(source, replacement, allowed_steps)?;
+    publish(root, path, source, replacement)
+}
+
+fn load_bound_approval(
+    approval_path: &Path,
+    root: &Path,
+    rel_file: &str,
+) -> Result<(NonInteractiveApproval, BTreeSet<usize>)> {
+    let approval = read_approval_file(approval_path)?;
+    let allowed_steps = validate_approval_allowlist(&approval)?;
+    ensure!(
+        normalize_prefix(Path::new(&approval.root)) == root,
+        "approval root binding does not match canonical project root"
+    );
+    ensure!(
+        approval.file == rel_file,
+        "approval file binding does not match target workflow configuration"
+    );
+    Ok((approval, allowed_steps))
+}
+
+fn verify_fresh_plan_for_approval(
+    root: &Path,
+    path: &Path,
+    approval: &NonInteractiveApproval,
+) -> Result<(String, String)> {
+    let source = read_config_source(path)?;
+    ensure!(
+        sha256_hex(source.as_bytes()) == approval.source_sha256,
+        "configuration source_sha256 drifted since approval was generated; re-run config suggest"
+    );
+    let fresh_plan = plan(&source, path, root);
+    let expected = fresh_plan
+        .non_interactive_approval
+        .as_ref()
+        .context("fresh workflow re-plan has no semantics-preserving allowlisted edits; resolve manual diagnostics interactively")?;
+    ensure!(
+        expected.edits == approval.edits,
+        "approval edits do not exactly match the fresh allowlisted repair plan"
+    );
+    let replacement = apply_text_edits(&source, &approval.edits)?;
+    let observed_target_sha = sha256_hex(replacement.as_bytes());
+    ensure!(
+        observed_target_sha == approval.target_sha256
+            && expected.target_sha256 == approval.target_sha256,
+        "candidate target_sha256 does not match approved digest"
+    );
+    Ok((source, replacement))
+}
+
+fn emit_non_interactive_result(
+    rel_file: &str,
+    approval: &NonInteractiveApproval,
+    json: bool,
+) -> Result<()> {
+    if json {
+        let payload = serde_json::json!({
+            "schema": "config-suggest-apply/v1",
+            "mode": "non_interactive",
+            "applied": true,
+            "file": rel_file,
+            "source_sha256": approval.source_sha256,
+            "target_sha256": approval.target_sha256,
+            "edits_applied": approval.edits.len(),
+        });
+        println!("{}", serde_json::to_string_pretty(&payload)?);
+    } else {
+        println!(
+            "Applied {} allowlisted workflow repair(s) to {}. Run config check for complete project validation.",
+            approval.edits.len(),
+            safe_text(rel_file),
+        );
+    }
+    Ok(())
+}
+
+fn read_approval_file(approval_path: &Path) -> Result<NonInteractiveApproval> {
+    let metadata = fs::symlink_metadata(approval_path)
+        .with_context(|| format!("inspect approval file {}", approval_path.display()))?;
+    ensure!(
+        metadata.is_file() && !metadata.file_type().is_symlink(),
+        "approval file must be a regular file, not a symbolic link"
+    );
+    ensure!(
+        metadata.len() <= MAX_APPROVAL_BYTES,
+        "approval file exceeds {MAX_APPROVAL_BYTES} byte limit"
+    );
+    let mut raw = String::new();
+    fs::File::open(approval_path)?
+        .take(MAX_APPROVAL_BYTES + 1)
+        .read_to_string(&mut raw)
+        .context("read UTF-8 approval file")?;
+    ensure!(
+        raw.len() as u64 <= MAX_APPROVAL_BYTES,
+        "approval file exceeds {MAX_APPROVAL_BYTES} byte limit"
+    );
+    let parsed = harness_gate::quality::parse(&raw).map_err(|_| {
+        anyhow::anyhow!("approval file is not valid strict JSON (duplicate keys are forbidden)")
+    })?;
+    serde_json::from_value(parsed)
+        .context("approval file failed strict config-suggest-approval/v1 schema validation")
+}
+
+fn is_hex_sha256(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn validate_approval_allowlist(approval: &NonInteractiveApproval) -> Result<BTreeSet<usize>> {
+    ensure!(
+        approval.schema == APPROVAL_SCHEMA,
+        "unsupported approval schema; expected {APPROVAL_SCHEMA}"
+    );
+    ensure!(
+        !approval.edits.is_empty(),
+        "non-interactive approval must contain at least one allowlisted edit"
+    );
+    ensure!(
+        is_hex_sha256(&approval.source_sha256) && is_hex_sha256(&approval.target_sha256),
+        "approval digests must be 64-character lowercase SHA-256 hex strings"
+    );
+    let mut allowed_steps = BTreeSet::new();
+    for edit in &approval.edits {
+        ensure!(
+            edit.rule == ALLOWLIST_RULE_LOG_FILENAME,
+            "edit rule is not in the semantics-preserving non-interactive allowlist"
+        );
+        ensure!(
+            is_allowlisted_log_diagnostic(&edit.diagnostic_id),
+            "diagnostic is forbidden in non-interactive mode; heuristic rewrites of parsers, steps, required_steps, or environment names are prohibited"
+        );
+        let idx = parse_allowed_log_field(&edit.field).with_context(|| {
+            format!(
+                "field {} is forbidden in non-interactive mode; only external steps[i].log repairs are allowlisted",
+                safe_text(&edit.field)
+            )
+        })?;
+        ensure!(
+            allowed_steps.insert(idx),
+            "duplicate step log edit in non-interactive approval"
+        );
+    }
+    Ok(allowed_steps)
+}
+
+pub(super) fn apply_text_edits(source: &str, edits: &[ApprovedEdit]) -> Result<String> {
+    let mut ordered = edits.iter().collect::<Vec<_>>();
+    ordered.sort_by_key(|edit| edit.start);
+    let mut previous_end = 0;
+    for edit in &ordered {
+        ensure!(
+            edit.start >= previous_end && source.get(edit.start..edit.end).is_some(),
+            "repair ranges overlap or do not address original UTF-8 text"
+        );
+        previous_end = edit.end;
+    }
+    let mut result = source.to_string();
+    for edit in ordered.into_iter().rev() {
+        result.replace_range(edit.start..edit.end, &edit.replacement);
+    }
+    Ok(result)
 }
 
 fn confirm(reader: &mut impl BufRead) -> Result<bool> {
@@ -99,7 +308,7 @@ fn resolve_path(root: &Path, input: PathBuf) -> Result<PathBuf> {
 }
 
 #[cfg(windows)]
-fn normalize_prefix(path: &Path) -> PathBuf {
+pub(super) fn normalize_prefix(path: &Path) -> PathBuf {
     use std::path::{Component, Prefix};
     let mut components = path.components();
     let prefix = match components.next() {
@@ -145,7 +354,7 @@ fn normalize_prefix(path: &Path) -> PathBuf {
 }
 
 #[cfg(not(windows))]
-fn normalize_prefix(path: &Path) -> PathBuf {
+pub(super) fn normalize_prefix(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 

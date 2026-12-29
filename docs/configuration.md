@@ -135,6 +135,26 @@ it is removed on normal exit. Inspect an abandoned lock before removing it.
 Do not edit the configuration concurrently: the lock does not coordinate external
 editors, and content checks are not a filesystem compare-and-swap operation.
 
+### Whitelisted non-interactive application
+
+For reviewed offline automation, `config suggest --format json` includes a
+`non_interactive_approval` binding (`config-suggest-approval/v1`) when all
+diagnostics are satisfied by the closed semantics-preserving allowlist
+(`external-step-log-filename` for external non-interpolated `steps[i].log`
+repairs only) and pass both full `FlowConfig` validation and structural TOML
+equivalence verification. Apply an offline approval file with:
+
+```bash
+harness-gate --project-root /path/to/project config suggest \
+  --apply --non-interactive --approval /path/to/approval.json
+```
+
+Non-interactive mode retains cooperative locking, re-read/re-plan, full config
+validation, and atomic publication while binding `(root, file, source_sha256,
+exact edits, target_sha256)`. Heuristic or Levenshtein-1 rewrites of parsers,
+steps, `policy.required_steps`, or environment names are strictly forbidden.
+See [mcp-execution-and-suggest-apply.md](mcp-execution-and-suggest-apply.md).
+
 ## 2. Editor schema association
 
 schema/flow.schema.json is the local schema for .harness-gate/flow.toml.

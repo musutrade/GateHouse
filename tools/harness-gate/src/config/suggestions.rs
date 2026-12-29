@@ -2,11 +2,14 @@
 mod apply;
 use super::diagnostic::{ConfigCheckReport, ConfigDiagnostic, ConfigDiagnostics};
 use super::{read_config_source, resolve_config_path, FlowConfig};
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+
+pub(super) const APPROVAL_SCHEMA: &str = "config-suggest-approval/v1";
+pub(super) const ALLOWLIST_RULE_LOG_FILENAME: &str = "external-step-log-filename";
 
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -32,6 +35,28 @@ struct Suggestion {
     edit: Option<TextEdit>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ApprovedEdit {
+    pub rule: String,
+    pub diagnostic_id: String,
+    pub field: String,
+    pub start: usize,
+    pub end: usize,
+    pub replacement: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct NonInteractiveApproval {
+    pub schema: String,
+    pub root: String,
+    pub file: String,
+    pub source_sha256: String,
+    pub edits: Vec<ApprovedEdit>,
+    pub target_sha256: String,
+}
+
 #[derive(Serialize)]
 struct Plan {
     schema: &'static str,
@@ -39,6 +64,8 @@ struct Plan {
     source_sha256: String,
     configuration: ConfigCheckReport,
     suggestions: Vec<Suggestion>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    non_interactive_approval: Option<NonInteractiveApproval>,
 }
 
 #[derive(Default, Deserialize)]
@@ -72,8 +99,15 @@ pub(crate) fn run(
     override_path: Option<PathBuf>,
     json: bool,
     apply: bool,
+    non_interactive: bool,
+    approval: Option<&Path>,
 ) -> Result<bool> {
     if apply {
+        if non_interactive {
+            let approval_path = approval
+                .context("non-interactive repairs require --approval PATH bound to exact edits")?;
+            return self::apply::run_non_interactive(root, override_path, approval_path, json);
+        }
         anyhow::ensure!(!json, "interactive repairs cannot use JSON output");
         return self::apply::run(root, override_path);
     }
@@ -112,18 +146,147 @@ fn plan(source: &str, path: &Path, root: &Path) -> Plan {
             Err(diagnostics) => diagnostics.report(),
         };
     let view = toml::from_str::<SourceView>(source).unwrap_or_default();
-    let suggestions = configuration
+    let suggestions: Vec<Suggestion> = configuration
         .diagnostics
         .iter()
         .map(|diagnostic| suggest(diagnostic, &view, source))
         .collect();
+    let source_sha256 = sha256_hex(source.as_bytes());
+    let non_interactive_approval =
+        build_non_interactive_approval(source, path, root, &source_sha256, &suggestions);
     Plan {
         schema: "configuration-suggestions/v1",
         scope: "workflow-only",
-        source_sha256: format!("{:x}", Sha256::digest(source.as_bytes())),
+        source_sha256,
         configuration,
         suggestions,
+        non_interactive_approval,
     }
+}
+
+pub(super) fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+pub(super) fn parse_allowed_log_field(field: &str) -> Option<usize> {
+    let raw = field.strip_prefix("steps[")?.strip_suffix("].log")?;
+    if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse::<usize>().ok()
+}
+
+pub(super) fn is_allowlisted_log_diagnostic(id: &str) -> bool {
+    matches!(id, "HGCFG-INVALID-LOG" | "HGCFG-DUPLICATE-LOG")
+}
+
+pub(super) fn relative_repo_file(root: &Path, path: &Path) -> Option<String> {
+    let rel = path.strip_prefix(root).ok()?;
+    let mut parts = Vec::new();
+    for component in rel.components() {
+        match component {
+            std::path::Component::Normal(part) => parts.push(part.to_str()?.to_owned()),
+            _ => return None,
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// Prove that the candidate TOML is structurally identical to the original TOML
+/// in every field except `steps[idx].log` for the allowlisted step indices.
+pub(super) fn verify_semantics_preserved(
+    before: &str,
+    after: &str,
+    allowed_log_steps: &BTreeSet<usize>,
+) -> Result<()> {
+    ensure!(
+        !allowed_log_steps.is_empty(),
+        "non-interactive semantics proof requires at least one allowlisted step log edit"
+    );
+    let mut before_val: toml::Value =
+        toml::from_str(before).context("parse original workflow TOML for semantics proof")?;
+    let mut after_val: toml::Value =
+        toml::from_str(after).context("parse candidate workflow TOML for semantics proof")?;
+    normalize_allowed_step_logs(&mut before_val, allowed_log_steps)?;
+    normalize_allowed_step_logs(&mut after_val, allowed_log_steps)?;
+    ensure!(
+        before_val == after_val,
+        "candidate edit alters workflow semantics outside allowlisted step log filenames"
+    );
+    Ok(())
+}
+
+fn normalize_allowed_step_logs(
+    value: &mut toml::Value,
+    allowed_log_steps: &BTreeSet<usize>,
+) -> Result<()> {
+    let steps = value
+        .get_mut("steps")
+        .and_then(toml::Value::as_array_mut)
+        .context("workflow TOML has no steps array")?;
+    for &idx in allowed_log_steps {
+        let step = steps
+            .get_mut(idx)
+            .and_then(toml::Value::as_table_mut)
+            .with_context(|| format!("missing step[{idx}] during semantics proof"))?;
+        ensure!(
+            step.get("kind").and_then(toml::Value::as_str) != Some("builtin-gate"),
+            "built-in gate step[{idx}] is forbidden in non-interactive allowlist"
+        );
+        let log_slot = step
+            .get_mut("log")
+            .with_context(|| format!("step[{idx}] has no log field"))?;
+        ensure!(
+            log_slot.is_str(),
+            "step[{idx}].log must be a string literal"
+        );
+        *log_slot = toml::Value::String("<allowlisted-log>".into());
+    }
+    Ok(())
+}
+
+fn build_non_interactive_approval(
+    source: &str,
+    path: &Path,
+    root: &Path,
+    source_sha256: &str,
+    suggestions: &[Suggestion],
+) -> Option<NonInteractiveApproval> {
+    if suggestions.is_empty() {
+        return None;
+    }
+    let mut edits = Vec::with_capacity(suggestions.len());
+    let mut allowed_steps = BTreeSet::new();
+    for suggestion in suggestions {
+        let edit = suggestion.edit.as_ref()?;
+        if !is_allowlisted_log_diagnostic(&suggestion.diagnostic_id) {
+            return None;
+        }
+        let step_idx = parse_allowed_log_field(&suggestion.field)?;
+        allowed_steps.insert(step_idx);
+        edits.push(ApprovedEdit {
+            rule: ALLOWLIST_RULE_LOG_FILENAME.into(),
+            diagnostic_id: suggestion.diagnostic_id.clone(),
+            field: suggestion.field.clone(),
+            start: edit.start,
+            end: edit.end,
+            replacement: edit.replacement.clone(),
+        });
+    }
+    edits.sort_by_key(|edit| edit.start);
+    let replacement = apply::apply_text_edits(source, &edits).ok()?;
+    FlowConfig::from_source_with_diagnostics(&replacement, Some(path), Some(root)).ok()?;
+    verify_semantics_preserved(source, &replacement, &allowed_steps).ok()?;
+    let normalized_root = apply::normalize_prefix(root);
+    let file = relative_repo_file(&normalized_root, &apply::normalize_prefix(path))?;
+    Some(NonInteractiveApproval {
+        schema: APPROVAL_SCHEMA.into(),
+        root: normalized_root.to_string_lossy().into_owned(),
+        file,
+        source_sha256: source_sha256.to_owned(),
+        edits,
+        target_sha256: sha256_hex(replacement.as_bytes()),
+    })
 }
 
 fn safe_text(value: &str) -> String {
