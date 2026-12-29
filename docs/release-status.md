@@ -1,11 +1,15 @@
 # Published releases and acceptance
 
-## Core 0.15.0 candidate (unreleased)
+## Core 0.15.1 candidate (unreleased)
 
-Prepared on branch `release/v0.15.0` after merging PRs #201, #211, #212, #215, #218 and #219.
-Protocol remains `0.6.0` (verified reuse); `gatehouse-verified-kernels 0.1.0` is published or verified before Core preflight by `tools/release/publish_verified_kernels.py`.
-Published [onboarding-presets 1.0.11](releases/onboarding-presets-1.0.11-acceptance.md) is pinned for exact Core `0.15.0` compatibility and passed 29-step downloaded acceptance against both published Core `0.14.1` and the isolated Core `0.15.0` candidate.
-See [0.15.0 candidate scope and migration notes](releases/0.15.0.zh-CN.md). Downloaded Core `0.15.0` and crates.io acceptance remain pending until `v0.15.0` is tagged and published.
+Prepared on branch `release/v0.15.1` to supersede failed immutable tag `v0.15.0`.
+Bumps `gatehouse-runtime-protocol` to `0.6.1` (reflecting the `55e9d79` manifest and RustSec lockfile updates without wire changes), retains `gatehouse-verified-kernels 0.1.0` publication via `tools/release/publish_verified_kernels.py`, and pins published [onboarding-presets 1.0.12](releases/onboarding-presets-1.0.12-acceptance.md) (29-step downloaded acceptance passed against both published Core `0.14.1` and the isolated Core `0.15.1` candidate).
+See [0.15.1 candidate scope and repair notes](releases/0.15.1.zh-CN.md). Downloaded Core `0.15.1` and crates.io acceptance remain pending until `v0.15.1` is tagged and published.
+
+## Core 0.15.0 historical candidate (publication failed)
+
+Never published. Tagged at `ac62657080eb64d06fa4b9107fb1238778074a65` (PR #220) after exact-main CI `52436309917` passed.
+Release run `52437406048` passed policy and all four platform builds, then failed closed in `publish_runtime_protocol.py` before any crates.io or GitHub publication because commit `55e9d79` updated `runtime-protocol/Cargo.toml` and `Cargo.lock` without bumping `0.6.0`. The tag and failed run remain immutable; see [0.15.0 notes](releases/0.15.0.zh-CN.md) and [onboarding-presets 1.0.11 receipt](releases/onboarding-presets-1.0.11-acceptance.md).
 
 ## Core 0.14.1 published and accepted
 
