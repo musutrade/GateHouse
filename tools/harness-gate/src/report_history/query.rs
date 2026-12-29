@@ -159,14 +159,14 @@ mod tests {
         let cli = crate::cli::Cli::try_parse_from(&args).unwrap();
         assert!(matches!(
             cli.command,
-            crate::cli::Commands::ReportHistory {
+            crate::cli::Commands::ReportHistory(crate::cli::ReportHistoryArgs {
                 query: Query {
                     last_commits: Some(30),
                     last_days: Some(30),
                     ..
                 },
                 ..
-            }
+            })
         ));
         for extra in [
             vec!["--last-commits", "31"],

@@ -147,4 +147,14 @@ environment = []
     .unwrap();
     assert_eq!(clear["removed"], 1);
     assert_eq!(clear["retained"], 0);
+
+    // Repopulate and verify `cache clear` grouped subcommand parity (with global flag after subcommand).
+    successful(cli(&project, &command));
+    let grouped_clear: Value = serde_json::from_slice(&successful(cli(
+        &project,
+        &["cache", "clear", "--step-cache-dir", cache_name, "--json"],
+    )))
+    .unwrap();
+    assert_eq!(grouped_clear["removed"], 1);
+    assert_eq!(grouped_clear["retained"], 0);
 }

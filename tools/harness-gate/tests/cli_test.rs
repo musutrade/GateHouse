@@ -14,8 +14,32 @@ fn test_help_command() {
     let stdout = stdout_str(&output);
     assert!(stdout.contains("harness-gate"));
     assert!(stdout.contains("Usage:"));
+    assert!(stdout.contains("Daily Verification:"));
+    assert!(stdout.contains("Configuration & Diagnostics:"));
+    assert!(stdout.contains("Reports & Findings:"));
+    assert!(stdout.contains("Advanced & Operations:"));
     assert!(stdout.contains("Scan file contents for high-confidence credential patterns"));
     assert!(!stdout.contains("Scan file names for high-confidence credential patterns"));
+
+    let short_help = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .arg("-h")
+        .output()
+        .expect("Failed to execute -h");
+    assert_success(&short_help);
+    assert_eq!(stdout_str(&short_help), stdout);
+
+    let subcommand_help = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .arg("help")
+        .output()
+        .expect("Failed to execute help");
+    assert_success(&subcommand_help);
+    assert_eq!(stdout_str(&subcommand_help), stdout);
+
+    let no_args = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .output()
+        .expect("Failed to execute without args");
+    assert_eq!(no_args.status.code(), Some(2));
+    assert_eq!(stderr_str(&no_args), stdout);
 
     let secrets_help = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
         .args(["secrets", "--help"])
@@ -629,4 +653,306 @@ fn external_catalog_cli_precedence_and_missing_directory_fail_closed() {
         .unwrap();
     assert_failure(&no_catalog);
     assert!(!ctx.project_root.join(".harness-gate/flow.toml").exists());
+}
+
+#[test]
+fn grouped_report_and_cache_commands_match_top_level_counterparts_without_project() {
+    use sha2::{Digest, Sha256};
+    use std::fs;
+
+    let binary = env!("CARGO_BIN_EXE_harness-gate");
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    fs::create_dir(&project).unwrap();
+
+    assert_success(
+        &Command::new(binary)
+            .arg("--project-root")
+            .arg(&project)
+            .args(["init", "--preset", "generic"])
+            .output()
+            .unwrap(),
+    );
+    fs::create_dir(project.join("templates")).unwrap();
+    fs::write(
+        project.join("templates/verification.html"),
+        include_str!("../templates/verification.html"),
+    )
+    .unwrap();
+    let flow = fs::read_to_string(project.join(".harness-gate/flow.toml")).unwrap();
+    let updated_flow = if flow.contains("[report_templates]") {
+        flow.replacen(
+            "[report_templates]",
+            "[report_templates]\nroot = \"templates\"\ntemplate = \"templates/verification.html\"",
+            1,
+        )
+    } else {
+        format!(
+            "{flow}\n[report_templates]\nroot = \"templates\"\ntemplate = \"templates/verification.html\"\n"
+        )
+    };
+    fs::write(project.join(".harness-gate/flow.toml"), updated_flow).unwrap();
+    fs::write(project.join(".gitignore"), ".harness-gate/reports/\n").unwrap();
+
+    for git_args in [
+        &["init", "-q"][..],
+        &["config", "user.name", "Parity Test"],
+        &["config", "user.email", "parity@example.invalid"],
+        &["add", "."],
+        &["commit", "-qm", "fixture"],
+    ] {
+        assert_success(
+            &Command::new("git")
+                .current_dir(&project)
+                .args(git_args)
+                .output()
+                .unwrap(),
+        );
+    }
+    let commit = stdout_str(
+        &Command::new("git")
+            .current_dir(&project)
+            .args(["rev-parse", "HEAD"])
+            .output()
+            .unwrap(),
+    )
+    .trim()
+    .to_string();
+
+    assert_success(
+        &Command::new(binary)
+            .arg("--project-root")
+            .arg(&project)
+            .args(["verify", "--all"])
+            .output()
+            .unwrap(),
+    );
+
+    let reports_dir = project.join(".harness-gate/reports");
+    let machine_bytes = fs::read(reports_dir.join("test_result.json")).unwrap();
+    let machine: serde_json::Value = serde_json::from_slice(&machine_bytes).unwrap();
+    let invocation_dir = std::path::PathBuf::from(machine["report_directory"].as_str().unwrap());
+
+    // Copy saved evidence into an isolated project-less archive directory and delete the project.
+    let archive = workspace.path().join("archive");
+    let saved = archive.join("saved");
+    fn copy_dir(src: &std::path::Path, dst: &std::path::Path) {
+        fs::create_dir_all(dst).unwrap();
+        for entry in fs::read_dir(src).unwrap() {
+            let entry = entry.unwrap();
+            let target = dst.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy_dir(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+    copy_dir(&invocation_dir, &saved);
+    let pin = |name: &str| format!("{:x}", Sha256::digest(fs::read(saved.join(name)).unwrap()));
+    let index = archive.join("index.json");
+    fs::write(
+        &index,
+        serde_json::to_vec(&serde_json::json!({
+            "schema": "harness-report-history/v1",
+            "samples": [{
+                "directory": "saved",
+                "machine_sha256": pin("test_result.json"),
+                "manifest_sha256": pin("manifest.json"),
+            }]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    fs::remove_dir_all(&project).unwrap();
+    assert!(!project.exists());
+
+    // Run from a clean empty directory with a non-existent --project-root to verify
+    // project-less execution boundary parity for every grouped and top-level command.
+    let empty_cwd = workspace.path().join("empty");
+    fs::create_dir(&empty_cwd).unwrap();
+    let run_projectless = |args: &[&str]| {
+        Command::new(binary)
+            .current_dir(&empty_cwd)
+            .args(["--color", "never", "--project-root"])
+            .arg(&project)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let normalize_output = |text: &str, dir: &std::path::Path| {
+        let mut normalized = text.to_string();
+        for candidate in [fs::canonicalize(dir).ok(), Some(dir.to_path_buf())]
+            .into_iter()
+            .flatten()
+        {
+            let raw = candidate.display().to_string();
+            let escaped = raw.escape_debug().to_string();
+            normalized = normalized.replace(&escaped, "<OUT>").replace(&raw, "<OUT>");
+        }
+        normalized
+    };
+    let index_str = index.to_str().unwrap();
+
+    // 1. report verify vs report-verify
+    let flat_verify = run_projectless(&["report-verify", "--input", index_str]);
+    let grouped_verify = run_projectless(&["report", "verify", "--input", index_str]);
+    assert_success(&flat_verify);
+    assert_success(&grouped_verify);
+    assert_eq!(flat_verify.stdout, grouped_verify.stdout);
+    assert_eq!(flat_verify.stderr, grouped_verify.stderr);
+
+    // 2. report history vs report-history
+    let hist_flat_dir = workspace.path().join("hist-flat");
+    let hist_grouped_dir = workspace.path().join("hist-grouped");
+    let flat_hist = run_projectless(&[
+        "report-history",
+        "--input",
+        index_str,
+        "--output",
+        hist_flat_dir.to_str().unwrap(),
+        "--policy",
+        "absent",
+        "--subject",
+        "absent",
+        "--metric",
+        "coverage.line",
+    ]);
+    let grouped_hist = run_projectless(&[
+        "report",
+        "history",
+        "--input",
+        index_str,
+        "--output",
+        hist_grouped_dir.to_str().unwrap(),
+        "--policy",
+        "absent",
+        "--subject",
+        "absent",
+        "--metric",
+        "coverage.line",
+    ]);
+    assert_success(&flat_hist);
+    assert_success(&grouped_hist);
+    assert_eq!(
+        normalize_output(&stdout_str(&flat_hist), &hist_flat_dir),
+        normalize_output(&stdout_str(&grouped_hist), &hist_grouped_dir)
+    );
+    assert_eq!(
+        fs::read(hist_flat_dir.join("history.html")).unwrap(),
+        fs::read(hist_grouped_dir.join("history.html")).unwrap()
+    );
+    assert_eq!(
+        fs::read(hist_flat_dir.join("provenance.json")).unwrap(),
+        fs::read(hist_grouped_dir.join("provenance.json")).unwrap()
+    );
+
+    // 3. report dashboard vs report-dashboard (flow-only archive rejects missing quality series identically)
+    let dash_flat_dir = workspace.path().join("dash-flat");
+    let dash_grouped_dir = workspace.path().join("dash-grouped");
+    let flat_dash = run_projectless(&[
+        "report-dashboard",
+        "--input",
+        index_str,
+        "--output",
+        dash_flat_dir.to_str().unwrap(),
+        "--last-commits",
+        "5",
+    ]);
+    let grouped_dash = run_projectless(&[
+        "report",
+        "dashboard",
+        "--input",
+        index_str,
+        "--output",
+        dash_grouped_dir.to_str().unwrap(),
+        "--last-commits",
+        "5",
+    ]);
+    assert_failure(&flat_dash);
+    assert_eq!(flat_dash.status.code(), grouped_dash.status.code());
+    assert_eq!(flat_dash.stdout, grouped_dash.stdout);
+    assert_eq!(flat_dash.stderr, grouped_dash.stderr);
+    assert!(!dash_flat_dir.exists());
+    assert!(!dash_grouped_dir.exists());
+
+    // 4. report export vs report-export (success + commit mismatch failure parity)
+    let exp_flat_dir = workspace.path().join("exp-flat");
+    let exp_grouped_dir = workspace.path().join("exp-grouped");
+    let flat_exp = run_projectless(&[
+        "report-export",
+        "--input",
+        index_str,
+        "--output",
+        exp_flat_dir.to_str().unwrap(),
+        "--commit",
+        &commit,
+    ]);
+    let grouped_exp = run_projectless(&[
+        "report",
+        "export",
+        "--input",
+        index_str,
+        "--output",
+        exp_grouped_dir.to_str().unwrap(),
+        "--commit",
+        &commit,
+    ]);
+    assert_success(&flat_exp);
+    assert_success(&grouped_exp);
+    assert_eq!(
+        normalize_output(&stdout_str(&flat_exp), &exp_flat_dir),
+        normalize_output(&stdout_str(&grouped_exp), &exp_grouped_dir)
+    );
+    assert_eq!(
+        fs::read(exp_flat_dir.join("test_result.html")).unwrap(),
+        fs::read(exp_grouped_dir.join("test_result.html")).unwrap()
+    );
+    assert_eq!(
+        fs::read(exp_flat_dir.join("provenance.json")).unwrap(),
+        fs::read(exp_grouped_dir.join("provenance.json")).unwrap()
+    );
+
+    let wrong_commit = "0".repeat(40);
+    let exp_flat_fail = run_projectless(&[
+        "report-export",
+        "--input",
+        index_str,
+        "--output",
+        workspace.path().join("exp-flat-fail").to_str().unwrap(),
+        "--commit",
+        &wrong_commit,
+    ]);
+    let exp_grouped_fail = run_projectless(&[
+        "report",
+        "export",
+        "--input",
+        index_str,
+        "--output",
+        workspace.path().join("exp-grouped-fail").to_str().unwrap(),
+        "--commit",
+        &wrong_commit,
+    ]);
+    assert_failure(&exp_flat_fail);
+    assert_eq!(exp_flat_fail.status.code(), exp_grouped_fail.status.code());
+    assert_eq!(exp_flat_fail.stderr, exp_grouped_fail.stderr);
+
+    // 5. cache clear vs cache-clear missing --step-cache-dir error parity (project-less)
+    let cache_flat_fail = run_projectless(&["cache-clear", "--json"]);
+    let cache_grouped_fail = run_projectless(&["cache", "clear", "--json"]);
+    assert_failure(&cache_flat_fail);
+    assert_eq!(
+        cache_flat_fail.status.code(),
+        cache_grouped_fail.status.code()
+    );
+    assert_eq!(cache_flat_fail.stdout, cache_grouped_fail.stdout);
+    assert_eq!(cache_flat_fail.stderr, cache_grouped_fail.stderr);
+
+    // 6. Tampered saved report fails closed identically via report verify and report-verify
+    fs::write(saved.join("logs/git_diff_check.log"), "tampered").unwrap();
+    let flat_tampered = run_projectless(&["report-verify", "--input", index_str]);
+    let grouped_tampered = run_projectless(&["report", "verify", "--input", index_str]);
+    assert_failure(&flat_tampered);
+    assert_eq!(flat_tampered.status.code(), grouped_tampered.status.code());
+    assert_eq!(flat_tampered.stderr, grouped_tampered.stderr);
 }

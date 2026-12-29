@@ -1,7 +1,114 @@
 use crate::scope::ScopeMode;
 use crate::ui::ColorMode;
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
+use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::PathBuf;
+
+const COMMAND_SECTIONS: &[(&str, &[&str])] = &[
+    (
+        "Daily Verification",
+        &[
+            "verify", "hook", "step", "scope", "secrets", "audit", "diagnose",
+        ],
+    ),
+    (
+        "Configuration & Diagnostics",
+        &[
+            "init",
+            "presets",
+            "config",
+            "doctor",
+            "explain",
+            "schema",
+            "agent-guidance",
+            "mcp",
+            "help",
+        ],
+    ),
+    (
+        "Reports & Findings",
+        &[
+            "report",
+            "findings",
+            "parse-logs",
+            "report-verify",
+            "report-dashboard",
+            "report-history",
+            "report-export",
+        ],
+    ),
+    (
+        "Advanced & Operations",
+        &[
+            "cache",
+            "cache-clear",
+            "cleanup",
+            "lifecycle-cleanup",
+            "plugins",
+            "quality",
+            "adapter",
+            "compat",
+            "podman-capture",
+        ],
+    ),
+];
+
+fn format_subcommand_entry(sub: &clap::Command, width: usize) -> String {
+    let about = sub.get_about().map(ToString::to_string).unwrap_or_default();
+    let aliases: Vec<&str> = sub.get_visible_aliases().collect();
+    let suffix = match aliases.as_slice() {
+        [] => String::new(),
+        [alias] => format!(" [alias: {alias}]"),
+        many => format!(" [aliases: {}]", many.join(", ")),
+    };
+    format!("  {:<width$}  {about}{suffix}\n", sub.get_name())
+}
+
+fn render_command_sections(cmd: &clap::Command) -> String {
+    let by_name: HashMap<&str, &clap::Command> = cmd
+        .get_subcommands()
+        .filter(|sub| !sub.is_hide_set())
+        .map(|sub| (sub.get_name(), sub))
+        .collect();
+    let width = by_name.keys().map(|name| name.len()).max().unwrap_or(0);
+    let mut rendered = String::new();
+    for (heading, names) in COMMAND_SECTIONS {
+        rendered.push_str(heading);
+        rendered.push_str(":\n");
+        for sub in names.iter().filter_map(|name| by_name.get(name)) {
+            rendered.push_str(&format_subcommand_entry(sub, width));
+        }
+        rendered.push('\n');
+    }
+    rendered
+}
+
+pub(crate) fn command() -> clap::Command {
+    let mut cmd = Cli::command();
+    cmd.build();
+    let sections = render_command_sections(&cmd);
+    let template = format!(
+        "{{about-with-newline}}\n{{usage-heading}} {{usage}}\n\n{sections}Options:\n{{options}}{{after-help}}\n"
+    );
+    cmd.help_template(template)
+}
+
+pub(crate) fn parse_from<I, T>(args: I) -> Result<Cli, clap::Error>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    let mut matches = command().try_get_matches_from(args)?;
+    Cli::from_arg_matches_mut(&mut matches)
+}
+
+pub(crate) fn parse() -> Cli {
+    match parse_from(std::env::args_os()) {
+        Ok(cli) => cli,
+        Err(error) => error.exit(),
+    }
+}
 
 #[derive(Debug, Parser)]
 #[command(
@@ -45,51 +152,19 @@ pub(crate) struct Cli {
 pub(crate) enum Commands {
     /// Explicit read-only Podman evidence capture; executes the selected project's trusted host.
     PodmanCapture(PodmanCaptureArgs),
+    /// Offline report operations (verify, dashboard, history, export); never evaluate policy.
+    Report {
+        #[command(subcommand)]
+        action: ReportAction,
+    },
     /// Verify one pinned saved result and its evidence without loading a project.
-    ReportVerify {
-        /// Existing v1/v2 history index containing exactly one invocation and trusted pins.
-        #[arg(long)]
-        input: PathBuf,
-    },
+    ReportVerify(ReportVerifyArgs),
     /// Combine latest report hot spots, selected trends and observed commit changes, offline.
-    ReportDashboard {
-        #[arg(long)]
-        input: PathBuf,
-        #[arg(long)]
-        output: PathBuf,
-        #[command(flatten)]
-        selection: crate::report_history::SelectionFilter,
-        #[command(flatten)]
-        query: crate::report_history::Query,
-    },
+    ReportDashboard(ReportDashboardArgs),
     /// Render one metric's history from explicitly pinned completed reports, offline.
-    ReportHistory {
-        #[arg(long)]
-        input: PathBuf,
-        #[arg(long)]
-        output: PathBuf,
-        #[arg(long)]
-        policy: String,
-        #[arg(long)]
-        subject: String,
-        #[arg(long)]
-        metric: String,
-        #[command(flatten)]
-        query: crate::report_history::Query,
-    },
-
+    ReportHistory(ReportHistoryArgs),
     /// Export a completed, pinned HTML report for optional artifact delivery; never evaluate policy.
-    ReportExport {
-        /// Existing v1 history index containing exactly one publication.
-        #[arg(long)]
-        input: PathBuf,
-        /// New directory outside the input tree; contains only HTML and provenance.
-        #[arg(long)]
-        output: PathBuf,
-        /// Independently expected full commit identity for this report.
-        #[arg(long)]
-        commit: String,
-    },
+    ReportExport(ReportExportArgs),
 
     /// Explain a registered machine failure, CLI error or configuration diagnostic code without loading a project.
     Explain {
@@ -111,11 +186,13 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: crate::findings::Action,
     },
-    /// Clear authenticated local step-cache entries; retain unknown or modified files.
-    CacheClear {
-        #[arg(long)]
-        json: bool,
+    /// Local authenticated step-cache management (clear).
+    Cache {
+        #[command(subcommand)]
+        action: CacheAction,
     },
+    /// Clear authenticated local step-cache entries; retain unknown or modified files.
+    CacheClear(CacheClearArgs),
     /// Validate an explicit plugin lock and prepared offline artifacts without a project.
     Plugins {
         #[arg(long, value_name = "PATH")]
@@ -311,6 +388,78 @@ pub(crate) enum Commands {
         #[arg(long)]
         json: bool,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum ReportAction {
+    /// Verify one pinned saved result and its evidence without loading a project.
+    Verify(ReportVerifyArgs),
+    /// Combine latest report hot spots, selected trends and observed commit changes, offline.
+    Dashboard(ReportDashboardArgs),
+    /// Render one metric's history from explicitly pinned completed reports, offline.
+    History(ReportHistoryArgs),
+    /// Export a completed, pinned HTML report for optional artifact delivery; never evaluate policy.
+    Export(ReportExportArgs),
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct ReportVerifyArgs {
+    /// Existing v1/v2 history index containing exactly one invocation and trusted pins.
+    #[arg(long)]
+    pub(crate) input: PathBuf,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct ReportDashboardArgs {
+    #[arg(long)]
+    pub(crate) input: PathBuf,
+    #[arg(long)]
+    pub(crate) output: PathBuf,
+    #[command(flatten)]
+    pub(crate) selection: crate::report_history::SelectionFilter,
+    #[command(flatten)]
+    pub(crate) query: crate::report_history::Query,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct ReportHistoryArgs {
+    #[arg(long)]
+    pub(crate) input: PathBuf,
+    #[arg(long)]
+    pub(crate) output: PathBuf,
+    #[arg(long)]
+    pub(crate) policy: String,
+    #[arg(long)]
+    pub(crate) subject: String,
+    #[arg(long)]
+    pub(crate) metric: String,
+    #[command(flatten)]
+    pub(crate) query: crate::report_history::Query,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct ReportExportArgs {
+    /// Existing v1 history index containing exactly one publication.
+    #[arg(long)]
+    pub(crate) input: PathBuf,
+    /// New directory outside the input tree; contains only HTML and provenance.
+    #[arg(long)]
+    pub(crate) output: PathBuf,
+    /// Independently expected full commit identity for this report.
+    #[arg(long)]
+    pub(crate) commit: String,
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum CacheAction {
+    /// Clear authenticated local step-cache entries; retain unknown or modified files.
+    Clear(CacheClearArgs),
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct CacheClearArgs {
+    #[arg(long)]
+    pub(crate) json: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -646,5 +795,208 @@ mod machine_json_cli_tests {
                 failure_tail_lines: 0
             }
         ));
+    }
+}
+
+#[cfg(test)]
+mod cli_navigation_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn every_visible_subcommand_is_categorized_exactly_once() {
+        let mut cmd = Cli::command();
+        cmd.build();
+        let actual: BTreeSet<&str> = cmd
+            .get_subcommands()
+            .filter(|sub| !sub.is_hide_set())
+            .map(clap::Command::get_name)
+            .collect();
+        let mut listed = BTreeSet::new();
+        for (_, names) in COMMAND_SECTIONS {
+            for name in *names {
+                assert!(
+                    listed.insert(*name),
+                    "duplicate command in COMMAND_SECTIONS: {name}"
+                );
+            }
+        }
+        assert_eq!(listed, actual);
+    }
+
+    #[test]
+    fn format_subcommand_entry_handles_zero_one_and_multiple_aliases() {
+        let plain = clap::Command::new("plain").about("Plain command");
+        assert_eq!(
+            format_subcommand_entry(&plain, 6),
+            "  plain   Plain command\n"
+        );
+        let one = clap::Command::new("verify")
+            .about("Verify project")
+            .visible_alias("check");
+        assert_eq!(
+            format_subcommand_entry(&one, 6),
+            "  verify  Verify project [alias: check]\n"
+        );
+        let many = clap::Command::new("run")
+            .about("Run check")
+            .visible_aliases(["go", "exec"]);
+        assert_eq!(
+            format_subcommand_entry(&many, 6),
+            "  run     Run check [aliases: go, exec]\n"
+        );
+    }
+
+    #[test]
+    fn structured_help_renders_all_four_sections_in_order() {
+        let err = parse_from(["harness-gate", "--help"]).unwrap_err();
+        assert_eq!(err.kind(), clap::error::ErrorKind::DisplayHelp);
+        let rendered = err.to_string();
+        let headings = [
+            "Daily Verification:",
+            "Configuration & Diagnostics:",
+            "Reports & Findings:",
+            "Advanced & Operations:",
+            "Options:",
+        ];
+        let positions: Vec<usize> = headings
+            .iter()
+            .map(|heading| {
+                rendered
+                    .find(heading)
+                    .unwrap_or_else(|| panic!("missing heading {heading} in:\n{rendered}"))
+            })
+            .collect();
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn parse_from_accepts_grouped_and_flat_report_and_cache_commands() {
+        let grouped_verify =
+            parse_from(["harness-gate", "report", "verify", "--input", "idx.json"]).unwrap();
+        assert!(matches!(
+            grouped_verify.command,
+            Commands::Report {
+                action: ReportAction::Verify(ReportVerifyArgs { ref input })
+            } if input == std::path::Path::new("idx.json")
+        ));
+        let flat_verify =
+            parse_from(["harness-gate", "report-verify", "--input", "idx.json"]).unwrap();
+        assert!(matches!(
+            flat_verify.command,
+            Commands::ReportVerify(ReportVerifyArgs { ref input })
+                if input == std::path::Path::new("idx.json")
+        ));
+
+        let grouped_dashboard = parse_from([
+            "harness-gate",
+            "report",
+            "dashboard",
+            "--input",
+            "idx.json",
+            "--output",
+            "dash",
+            "--metric",
+            "risk.crap",
+            "--last-days",
+            "14",
+        ])
+        .unwrap();
+        assert!(matches!(
+            grouped_dashboard.command,
+            Commands::Report {
+                action: ReportAction::Dashboard(ReportDashboardArgs {
+                    ref input,
+                    ref output,
+                    ..
+                })
+            } if input == std::path::Path::new("idx.json")
+                && output == std::path::Path::new("dash")
+        ));
+
+        let grouped_history = parse_from([
+            "harness-gate",
+            "report",
+            "history",
+            "--input",
+            "idx.json",
+            "--output",
+            "hist",
+            "--policy",
+            "p",
+            "--subject",
+            "s",
+            "--metric",
+            "coverage.line",
+            "--last-commits",
+            "5",
+        ])
+        .unwrap();
+        assert!(matches!(
+            grouped_history.command,
+            Commands::Report {
+                action: ReportAction::History(ReportHistoryArgs {
+                    ref policy,
+                    ref subject,
+                    ref metric,
+                    ..
+                })
+            } if policy == "p" && subject == "s" && metric == "coverage.line"
+        ));
+
+        let sha = "a".repeat(40);
+        let grouped_export = parse_from([
+            "harness-gate",
+            "report",
+            "export",
+            "--input",
+            "idx.json",
+            "--output",
+            "exp",
+            "--commit",
+            &sha,
+        ])
+        .unwrap();
+        assert!(matches!(
+            grouped_export.command,
+            Commands::Report {
+                action: ReportAction::Export(ReportExportArgs { ref commit, .. })
+            } if commit == &sha
+        ));
+
+        let grouped_cache = parse_from([
+            "harness-gate",
+            "cache",
+            "clear",
+            "--step-cache-dir",
+            "/tmp/cache",
+            "--json",
+        ])
+        .unwrap();
+        assert_eq!(
+            grouped_cache.step_cache_dir,
+            Some(PathBuf::from("/tmp/cache"))
+        );
+        assert!(matches!(
+            grouped_cache.command,
+            Commands::Cache {
+                action: CacheAction::Clear(CacheClearArgs { json: true })
+            }
+        ));
+
+        let flat_cache = parse_from([
+            "harness-gate",
+            "--step-cache-dir",
+            "/tmp/cache",
+            "cache-clear",
+        ])
+        .unwrap();
+        assert!(matches!(
+            flat_cache.command,
+            Commands::CacheClear(CacheClearArgs { json: false })
+        ));
+
+        assert!(parse_from(["harness-gate", "report", "unknown"]).is_err());
+        assert!(parse_from(["harness-gate", "cache", "unknown"]).is_err());
     }
 }

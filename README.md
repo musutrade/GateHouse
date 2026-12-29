@@ -113,24 +113,29 @@ Git changed files
 
 ## Command Overview
 
-| Command | Description |
-| --- | --- |
-| `harness-gate init` | Initialize `.harness-gate/` config (`--execution-only`, `--preset`, `--presets-dir`, `--interactive`, `--plugin`). |
-| `harness-gate config check` | Validate `flow.toml`, `audit.toml`, `secrets.toml`, and optional `quality.toml`. |
-| `harness-gate doctor` | Check declared local toolchain and project prerequisites (`--json`, `--strict`). |
-| `harness-gate verify` (`check`) | Run mandatory gates, matched steps, and optional quality evaluation (`--all`, `--staged`, `--base`, `--profile`, `--plan`, `--json`, `--failure-tail-lines N`). |
-| `harness-gate step <id>` | Run one full-profile step after mandatory secrets and audit gates (`--json`, `--failure-tail-lines N`). |
-| `harness-gate hook` | Run the fast staged pre-commit profile (`--json`, `--failure-tail-lines N`). |
-| `harness-gate diagnose --file <p>` | Non-authoritative, partial file-level diagnostic (`--json` -> `file-diagnostic/v1`). |
-| `harness-gate mcp` | Strictly read-only 5-tool MCP stdio server (`explain`, `config_check`, `verify_plan`, `config_suggest`, `scope_readonly`). |
-| `harness-gate agent-guidance` | Preview (`--dry-run`) and interactively apply a managed block to `AGENTS.md` or `CLAUDE.md`. |
-| `harness-gate secrets` | Scan tracked/working-tree or `--staged` files for credentials without printing secrets (`--json`). |
-| `harness-gate audit` | Run deterministic architecture & optional Cargo `[[dependency_rules]]` graph checks (`--json`). |
-| `harness-gate scope` | Show changed files and matched components (`--json`). |
-| `harness-gate explain <code>` | Explain any failure, CLI, or `HGCFG-*` diagnostic code (`--list`, `--search`, `--json`). |
-| `harness-gate findings` | Consume completed reports as structured findings or SARIF (never evaluates policy). |
-| `harness-gate report-verify` / `report-export` / `report-history` / `report-dashboard` | Verify, export, query, or render offline HTML dashboards from pinned local report archives. |
-| `harness-gate cleanup` / `cache-clear` | Reclaim stale resource leases or clear authenticated local step caches. |
+`harness-gate --help` organizes commands into four sections (**Daily Verification**, **Configuration & Diagnostics**, **Reports & Findings**, and **Advanced & Operations**). Grouped `report <verify|dashboard|history|export>` and `cache clear` subcommands are equivalent to their top-level `report-*` and `cache-clear` counterparts.
+
+| Section | Command | Description |
+| --- | --- | --- |
+| Daily Verification | `harness-gate verify` (`check`) | Run mandatory gates, matched steps, and optional quality evaluation (`--all`, `--staged`, `--base`, `--profile`, `--plan`, `--json`, `--failure-tail-lines N`). |
+| Daily Verification | `harness-gate hook` | Run the fast staged pre-commit profile (`--json`, `--failure-tail-lines N`). |
+| Daily Verification | `harness-gate step <id>` | Run one full-profile step after mandatory secrets and audit gates (`--json`, `--failure-tail-lines N`). |
+| Daily Verification | `harness-gate scope` | Show changed files and matched components (`--json`). |
+| Daily Verification | `harness-gate secrets` | Scan tracked/working-tree or `--staged` files for credentials without printing secrets (`--json`). |
+| Daily Verification | `harness-gate audit` | Run deterministic architecture & optional Cargo `[[dependency_rules]]` graph checks (`--json`). |
+| Daily Verification | `harness-gate diagnose --file <p>` | Non-authoritative, partial file-level diagnostic (`--json` -> `file-diagnostic/v1`). |
+| Configuration & Diagnostics | `harness-gate init` / `presets` | Initialize `.harness-gate/` config (`--execution-only`, `--preset`, `--presets-dir`, `--interactive`, `--plugin`) or list presets. |
+| Configuration & Diagnostics | `harness-gate config check` | Validate `flow.toml`, `audit.toml`, `secrets.toml`, and optional `quality.toml` (also `print`, `suggest`, `import`, `migrate`). |
+| Configuration & Diagnostics | `harness-gate doctor` | Check declared local toolchain and project prerequisites (`--json`, `--strict`). |
+| Configuration & Diagnostics | `harness-gate explain <code>` | Explain any failure, CLI, or `HGCFG-*` diagnostic code (`--list`, `--search`, `--json`). |
+| Configuration & Diagnostics | `harness-gate schema export` | Export `flow.schema.json` or `quality.schema.json`. |
+| Configuration & Diagnostics | `harness-gate agent-guidance` | Preview (`--dry-run`) and interactively apply a managed block to `AGENTS.md` or `CLAUDE.md`. |
+| Configuration & Diagnostics | `harness-gate mcp` | Strictly read-only 5-tool MCP stdio server (`explain`, `config_check`, `verify_plan`, `config_suggest`, `scope_readonly`). |
+| Reports & Findings | `harness-gate report <verify\|dashboard\|history\|export>` | Verify, query, render offline HTML dashboards from, or export pinned local report archives (top-level `report-verify` / `report-dashboard` / `report-history` / `report-export` remain supported). |
+| Reports & Findings | `harness-gate findings` / `parse-logs` | Consume completed reports as structured findings or SARIF (never evaluates policy), or extract JSONL trace errors. |
+| Advanced & Operations | `harness-gate cache clear` / `cache-clear` | Clear authenticated local step-cache entries while retaining unknown or modified files. |
+| Advanced & Operations | `harness-gate cleanup` / `lifecycle-cleanup` | Reclaim stale resource leases or reconcile a retained lifecycle service by exact fence and invocation. |
+| Advanced & Operations | `harness-gate plugins` / `quality` / `adapter` / `compat` / `podman-capture` | Validate plugin locks, run advanced quality/adapter/compat interfaces, or capture read-only Podman evidence. |
 
 For detailed report, history archive, interactive init, and external hook instructions, see **[docs/guides/reports-and-history.md](docs/guides/reports-and-history.md)**.
 

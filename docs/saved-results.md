@@ -1,6 +1,7 @@
 # Verify saved invocation evidence
 
-`harness-gate report-verify --input index.json` checks one saved invocation using
+`harness-gate report verify --input index.json` (and the equivalent top-level
+`harness-gate report-verify --input index.json`) checks one saved invocation using
 the existing report-history input contract and artifact verifier. It does not
 discover a project, require its source directory, execute checks, contact GitHub,
 or change the historical quality result.
