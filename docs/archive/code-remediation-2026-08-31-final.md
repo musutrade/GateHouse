@@ -53,7 +53,7 @@
 
 ### R-01：hook 只有部分节点使用 staged snapshot
 
-**证据：**[`verify/scheduler.rs`](../tools/harness-gate/src/verify/scheduler.rs) 仅将 `staged` 传给 secret scan；`run_architecture_audit` 和 `run_external_step` 都使用发现时的 project root。README 却将 `hook` 定义为 staged snapshot。以 [`rust-api.flow.toml`](https://github.com/musutrade/Harness-Gate/blob/da9a1082f698f17418b9d20ed077bd1aca2adfc8/tools/harness-gate/presets/rust-api.flow.toml) 为例，hook profile 中的 fmt/clippy 也会读取 working tree；只有 generic preset 的 `git diff --cached` 因命令自身显式读取 index 而例外。
+**证据：**[`verify/scheduler.rs`](../../tools/harness-gate/src/verify/scheduler.rs) 仅将 `staged` 传给 secret scan；`run_architecture_audit` 和 `run_external_step` 都使用发现时的 project root。README 却将 `hook` 定义为 staged snapshot。以 [`rust-api.flow.toml`](https://github.com/musutrade/Harness-Gate/blob/da9a1082f698f17418b9d20ed077bd1aca2adfc8/tools/harness-gate/presets/rust-api.flow.toml) 为例，hook profile 中的 fmt/clippy 也会读取 working tree；只有 generic preset 的 `git diff --cached` 因命令自身显式读取 index 而例外。
 
 **影响：**index 中实际提交的架构违规、格式或编译问题可被 working tree 的干净版本掩盖；未暂存内容也可能造成与提交无关的失败。
 
@@ -65,7 +65,7 @@
 
 ### R-02：lease cleanup 可删除未证明归属的容器
 
-**证据：**[`service/lease.rs`](../tools/harness-gate/src/service/lease.rs) 只校验 JSON marker/schema/resource_id；`validate_record` 不检查文件名、项目 identity 或容器 label；当时的 `runtime.rs`（现已[退役](runtime-lifecycle-v1.md#legacy-cli-retirement)）最终直接执行 `rm --force <name>`。
+**证据：**[`service/lease.rs`](../../tools/harness-gate/src/service/lease.rs) 只校验 JSON marker/schema/resource_id；`validate_record` 不检查文件名、项目 identity 或容器 label；当时的 `runtime.rs`（现已[退役](../runtime-lifecycle-v1.md#legacy-cli-retirement)）最终直接执行 `rm --force <name>`。
 
 **影响：**伪造过期 lease 可诱导具有 Docker/Podman 权限的 cleanup 删除其他 `harness-gate-*` 容器。
 
@@ -77,7 +77,7 @@
 
 ### R-03：声明的步骤日志缺失仍可 PASS
 
-**证据：**[`verify/report.rs`](../tools/harness-gate/src/verify/report.rs) 只校验路径形状；manifest 只枚举现存文件，验证也只验证 manifest 已列出的条目。
+**证据：**[`verify/report.rs`](../../tools/harness-gate/src/verify/report.rs) 只校验路径形状；manifest 只枚举现存文件，验证也只验证 manifest 已列出的条目。
 
 **影响：**报告可引用不存在的日志并标记 `evidence_complete=true`，审计者无法证明成功步骤有对应证据。
 
@@ -89,7 +89,7 @@
 
 ### R-04：固定报告写入跟随 symlink
 
-**证据：**[`utils/fs.rs`](../tools/harness-gate/src/utils/fs.rs) 使用 `fs::write`；cleanup、scope、secret、audit 等命令写入可预测固定文件名。
+**证据：**[`utils/fs.rs`](../../tools/harness-gate/src/utils/fs.rs) 使用 `fs::write`；cleanup、scope、secret、audit 等命令写入可预测固定文件名。
 
 **影响：**攻击者可通过报告目标 symlink 覆盖进程权限范围内的仓库外文件。
 
@@ -101,7 +101,7 @@
 
 ### R-05：发布 SBOM 实际不在完整性保护范围
 
-**证据：**[`release.yml`](../.github/workflows/release.yml) 生成 `harness-gate.sbom.cdx.json`，但 checksum、cosign 和 attestation 使用 `harness-gate-*`，不会匹配点号文件名；最终 `dist/*` 仍上传它。README 要求验证 SBOM 签名，但工作流未生成对应文件。
+**证据：**[`release.yml`](../../.github/workflows/release.yml) 生成 `harness-gate.sbom.cdx.json`，但 checksum、cosign 和 attestation 使用 `harness-gate-*`，不会匹配点号文件名；最终 `dist/*` 仍上传它。README 要求验证 SBOM 签名，但工作流未生成对应文件。
 
 **影响：**SBOM 可脱离二进制签名和 checksum 被替换，消费者无法证明依赖清单与发布构建绑定。
 
@@ -113,7 +113,7 @@
 
 ### R-06：adapter 请求主体未签名，且缺少重放/绑定保护
 
-**证据：**[`process/adapter.rs`](../tools/harness-gate/src/process/adapter.rs) 的 `signing_payload` 只包含 adapter name/version/executable/source_digest；请求的 `args`、`input`、`environment`、`capabilities`、`invocation_id`、`timeout_ms` 和未使用的 `config_digest` 不在签名内。
+**证据：**[`process/adapter.rs`](../../tools/harness-gate/src/process/adapter.rs) 的 `signing_payload` 只包含 adapter name/version/executable/source_digest；请求的 `args`、`input`、`environment`、`capabilities`、`invocation_id`、`timeout_ms` 和未使用的 `config_digest` 不在签名内。
 
 **风险边界：**adapter CLI 是显式 opt-in，当前文档要求调用方提供 request、trusted key 和 allowlist，并明确 capability 不是 OS sandbox。因此这里是“不可信 request 文件”场景下的完整性缺口，不应描述为所有内置步骤均可被任意执行。
 
@@ -123,7 +123,7 @@
 
 ### R-07：adapter “进程隔离/权限”宣传超过实际执行保证
 
-**证据：**[`process/command.rs`](../tools/harness-gate/src/process/command.rs) Unix 只调用 `setsid()`，终止依赖进程组；[`adapter.rs`](../tools/harness-gate/src/process/adapter.rs) 只做 capability 字符串集合比对。没有 seccomp、landlock、namespace、setrlimit 或等效 OS 强制层。
+**证据：**[`process/command.rs`](../../tools/harness-gate/src/process/command.rs) Unix 只调用 `setsid()`，终止依赖进程组；[`adapter.rs`](../../tools/harness-gate/src/process/adapter.rs) 只做 capability 字符串集合比对。没有 seccomp、landlock、namespace、setrlimit 或等效 OS 强制层。
 
 **处理结论：**capability allowlist 本身不是 bug，因为 README 已写明“protocol-level boundary, not an operating-system network sandbox”；但“isolated from host”“only declared network/resource permissions”“整个进程树”属于过强或需限定的平台承诺。
 
@@ -133,7 +133,7 @@
 
 ### R-08：安装脚本下载并安装未经验证的二进制
 
-**证据：**[`install.sh`](../install.sh) 使用 grep/sed 解析 API，curl 无 `--fail`，下载后无 SHA256/Sigstore 校验，直接写固定输出名；历史 [`PROJECT_DELIVERY.md`](https://github.com/musutrade/Harness-Gate/blob/d9a932b23dcfea709175285b594ca200450a9971/PROJECT_DELIVERY.md) 推荐 `raw/main | bash`。
+**证据：**[`install.sh`](../../install.sh) 使用 grep/sed 解析 API，curl 无 `--fail`，下载后无 SHA256/Sigstore 校验，直接写固定输出名；历史 [`PROJECT_DELIVERY.md`](https://github.com/musutrade/Harness-Gate/blob/d9a932b23dcfea709175285b594ca200450a9971/PROJECT_DELIVERY.md) 推荐 `raw/main | bash`。
 
 **整改：**固定版本/不可变 tag；下载到 `mktemp -d`；用 `curl --fail --show-error --location`；校验 SHA256、cosign issuer/identity 后再安装；拒绝预置 symlink；文档移除 mutable remote script 推荐。
 
@@ -141,7 +141,7 @@
 
 ### R-09：standalone audit 与 parse-logs 可能泄露敏感内容
 
-**证据：**[`audit/report.rs`](../tools/harness-gate/src/audit/report.rs) 原样输出 `Violation.content`；[`audit/log_parser.rs`](../tools/harness-gate/src/audit/log_parser.rs) 直接写提取结果。verify 的 redaction 只覆盖另一条报告路径。
+**证据：**[`audit/report.rs`](../../tools/harness-gate/src/audit/report.rs) 原样输出 `Violation.content`；[`audit/log_parser.rs`](../../tools/harness-gate/src/audit/log_parser.rs) 直接写提取结果。verify 的 redaction 只覆盖另一条报告路径。
 
 **整改：**统一复用 redaction pipeline；默认仅输出文件、行号、规则和脱敏摘要；JSON、Markdown、stdout、parse-logs 输出和错误上下文分别做不泄露测试。SBOM 生成器也应清理依赖 source URL 中可能存在的凭据。
 
@@ -149,7 +149,7 @@
 
 ### R-10：release 触发和质量依赖边界不足
 
-**证据：**[`release.yml`](../.github/workflows/release.yml) 任意 `v*` tag 即发布，publish 只依赖 build，不依赖 test/fmt/clippy/audit/quality-required；Actions 使用可变 tag。CI 中多处 `cargo install --force` 抵消缓存，coverage 同时使用 tarpaulin 和 llvm-cov。
+**证据：**[`release.yml`](../../.github/workflows/release.yml) 任意 `v*` tag 即发布，publish 只依赖 build，不依赖 test/fmt/clippy/audit/quality-required；Actions 使用可变 tag。CI 中多处 `cargo install --force` 抵消缓存，coverage 同时使用 tarpaulin 和 llvm-cov。
 
 **整改：**release 增加受保护 tag/environment 和完整质量依赖；Actions pin 到 commit SHA；统一工具安装 action，移除不必要 `--force`；coverage 工具择一；build/工具缓存按 lockfile 和平台分 key。
 
@@ -157,29 +157,29 @@
 
 ### R-11：stdout/stderr、日志和证据资源预算不足
 
-[`process/capture.rs`](../tools/harness-gate/src/process/capture.rs)、[`process/adapter.rs`](../tools/harness-gate/src/process/adapter.rs) 使用无界 `read_to_end`；[`process/task.rs`](../tools/harness-gate/src/process/task.rs) 日志可无限增长；redaction 在 [`verify/report.rs`](../tools/harness-gate/src/verify/report.rs) 读取后才检查大小。逃逸后代若继承 adapter stdout/stderr，即使直接 child 已退出，也可能让 reader `join` 永久等待。改为有界流式读取、单步/单 invocation quota、截断状态、磁盘预算和 reader deadline。
+[`process/capture.rs`](../../tools/harness-gate/src/process/capture.rs)、[`process/adapter.rs`](../../tools/harness-gate/src/process/adapter.rs) 使用无界 `read_to_end`；[`process/task.rs`](../../tools/harness-gate/src/process/task.rs) 日志可无限增长；redaction 在 [`verify/report.rs`](../../tools/harness-gate/src/verify/report.rs) 读取后才检查大小。逃逸后代若继承 adapter stdout/stderr，即使直接 child 已退出，也可能让 reader `join` 永久等待。改为有界流式读取、单步/单 invocation quota、截断状态、磁盘预算和 reader deadline。
 
 ## 4. P2：质量、性能和可维护性改进
 
 ### R-12：XML 结果解析接受多个根元素
 
-[`verify/parser.rs`](../tools/harness-gate/src/verify/parser.rs) 只维护标签栈；`<testcase/><testcase/>` 可满足 minimum 并 PASS。要求单根 XML，并按 JUnit/TRX 允许根元素和结构校验。
+[`verify/parser.rs`](../../tools/harness-gate/src/verify/parser.rs) 只维护标签栈；`<testcase/><testcase/>` 可满足 minimum 并 PASS。要求单根 XML，并按 JUnit/TRX 允许根元素和结构校验。
 
 ### R-13：Webhook SSRF 与报告外泄边界不足（条件性）
 
-[`config/validation/mod.rs`](../tools/harness-gate/src/config/validation/mod.rs) 只验证 HTTP(S)，[`verify/report.rs`](../tools/harness-gate/src/verify/report.rs) 可访问 loopback、RFC1918、link-local 或 DNS rebinding 目标。若配置可被不可信仓库控制，存在 SSRF/外泄风险。默认 deny private/link-local，采用显式 host allowlist，并在连接后校验解析地址。
+[`config/validation/mod.rs`](../../tools/harness-gate/src/config/validation/mod.rs) 只验证 HTTP(S)，[`verify/report.rs`](../../tools/harness-gate/src/verify/report.rs) 可访问 loopback、RFC1918、link-local 或 DNS rebinding 目标。若配置可被不可信仓库控制，存在 SSRF/外泄风险。默认 deny private/link-local，采用显式 host allowlist，并在连接后校验解析地址。
 
 ### R-14：非 Linux 平台的 lease 长步骤可能过 TTL 被误回收
 
-[`service/lease.rs`](../tools/harness-gate/src/service/lease.rs) 使用 15 分钟 TTL；macOS、Windows 等非 Linux 平台无法读取 Linux `/proc` start identity，就绪后的长步骤又没有后台 heartbeat。为服务整个存续期增加 heartbeat，并按平台使用可靠进程句柄或启动时间验证。
+[`service/lease.rs`](../../tools/harness-gate/src/service/lease.rs) 使用 15 分钟 TTL；macOS、Windows 等非 Linux 平台无法读取 Linux `/proc` start identity，就绪后的长步骤又没有后台 heartbeat。为服务整个存续期增加 heartbeat，并按平台使用可靠进程句柄或启动时间验证。
 
 ### R-15：运行期错误码和配置诊断依赖字符串
 
-运行期 `SCHEDULER_FAILURE`、`RESULT_PARSE_FAILURE` 等散落为字符串，`retry_class` 通过字符串比较。配置诊断在 [`config/validation/mod.rs`](../tools/harness-gate/src/config/validation/mod.rs) 通过 `error.contains(...)` 推断路径、ID 和修复提示。引入 `FailureCode`/结构化诊断对象，禁止由展示文本反推机器契约。
+运行期 `SCHEDULER_FAILURE`、`RESULT_PARSE_FAILURE` 等散落为字符串，`retry_class` 通过字符串比较。配置诊断在 [`config/validation/mod.rs`](../../tools/harness-gate/src/config/validation/mod.rs) 通过 `error.contains(...)` 推断路径、ID 和修复提示。引入 `FailureCode`/结构化诊断对象，禁止由展示文本反推机器契约。
 
 ### R-16：调度和轮询存在低风险性能开销
 
-[`process/task.rs`](../tools/harness-gate/src/process/task.rs) 固定 100ms 轮询，快命令会额外等待；scheduler 每轮全量扫描、线性定位，规模增大后有 O(n²) 成分。使用短起始值的指数退避或平台 wait primitive；调度器使用节点索引和入度计数。`secrets/matcher.rs` 的 `HashSet<u8>` 热路径可改位图。
+[`process/task.rs`](../../tools/harness-gate/src/process/task.rs) 固定 100ms 轮询，快命令会额外等待；scheduler 每轮全量扫描、线性定位，规模增大后有 O(n²) 成分。使用短起始值的指数退避或平台 wait primitive；调度器使用节点索引和入度计数。`secrets/matcher.rs` 的 `HashSet<u8>` 热路径可改位图。
 
 ### R-17：配置与诊断可维护性
 

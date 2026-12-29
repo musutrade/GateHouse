@@ -17,7 +17,7 @@ and was pinned by Core0.7.1 CI; current candidate pins1.0.3 (receipt below).
 Its prerequisite archive passed 29-step acceptance with
 released 0.7.0 and source-built 0.7.1; the latter is candidate evidence only.
 No real daemon acceptance, engine switch, lease migration or #62 completion is
-claimed. See [the repair release plan](releases/0.7.1.zh-CN.md).
+claimed. See [the repair release plan](../releases/0.7.1.zh-CN.md).
 
 This matrix tracks the split from #98/#127 under #134. It is an implementation
 and evidence index, not an issue-closure or merge record. PR #127 remains
@@ -47,13 +47,13 @@ Issue closure still requires checking the issue's complete acceptance criteria.
 
 | Issue | Implementation and evidence | Remaining acceptance |
 | --- | --- | --- |
-| #129 | Local results no longer wait for webhook transport. `directory_input_test` checks PASS and FAIL with an unavailable consumer and no connection. [Migration boundaries](result-boundary.md) retain historical records. | The independent consumer is integrated in #146; delivery remains outside Core completion. |
+| #129 | Local results no longer wait for webhook transport. `directory_input_test` checks PASS and FAIL with an unavailable consumer and no connection. [Migration boundaries](../result-boundary.md) retain historical records. | The independent consumer is integrated in #146; delivery remains outside Core completion. |
 | #130 | Directory and validated index adapters share a normalized content manifest. `index_input_test` proves equal identities and ignores unstaged flow edits. Collector tests cover signed known destinations and explicit retained baselines, including absent/corrupt/wrong-lineage rejection. | Final integrated review of the documented supported filesystem range; no universal filesystem equivalence or sandbox claim. |
 | #131 | Optional GateProbes `github-check-v1.0.0` consumes pinned saved Core results; 22 real-Core/fake-API tests cover target/pin/current-use binding, ordering, ambiguous delivery and withdrawal. Integrated in #146. | No live API writes were used for acceptance; operator-protected configuration, credentials and single-owner state remain deployment requirements. |
 | #132 | #145 integrates Unix group cleanup before reap on normal completion, final cancellation observation and bounded error propagation. Process termination and adapter cancellation tests passed; Windows CRLF assertions preserve full output checks. | Process groups are not an OS sandbox; Windows directly manages the child only. Independently required host isolation is never inferred from fixture PASS. |
 | #133 | Real Core directory/index verification, signed collector fixtures, retained baselines, strict result schema and saved evidence reader share the existing evaluator. Forbidden executable sentinels check the no-Git/no-publisher directory path. | Execution negatives are integrated through #145/#147; the real Rust workload passes through Core, and fixed release compatibility is recorded below; PR #149 supplies enforced local network-denial acceptance. Fixture measurements must remain distinguished from production coverage. |
 | #134 | Input, result, evidence and identity boundaries are documented and independently tested in the chain above. | Close remaining rows by evidence; this matrix alone does not satisfy the umbrella. |
-| #135 | [Operator runbook](operator-recovery.md) separates authentication, observation, preservation and retry conditions from ordinary verification. | Any actual recovery remains separately authorized environment work. Historical failure is not current host state or a prerequisite for local results. |
+| #135 | [Operator runbook](../operator-recovery.md) separates authentication, observation, preservation and retry conditions from ordinary verification. | Any actual recovery remains separately authorized environment work. Historical failure is not current host state or a prerequisite for local results. |
 | #136 | `report-verify` reuses the existing pinned history resolver. Tests copy evidence, delete the source workspace, verify history and reject tampering. Manifest validation preserves run/path/digest/completeness checks. | Maintain the distinction between historical integrity and current applicability in consumers. |
 | #137 | The selected main baseline does not contain #127's publication journal/controller. Core records have no PR, Check or publication-slot state; local regression paths do not require those services. | Preserve this exclusion when adding the consumer; do not import #127 orchestration under a new name. |
 | #138 | The selected baseline does not contain #127's dedicated cache manager or maintain-cache interface. Native tool caches stay with the host; existing step-result reuse is retained. Saved-result reading needs no build cache. | Verify final configuration/docs introduce no cache service, layout mandate or maintenance prerequisite. Existing machine cache data remains untouched. |
@@ -159,10 +159,10 @@ the evidence above. Satisfied rows and their decisive evidence:
 - #129: real-Core directory verification completes with an unavailable consumer
   and no Git/publisher state (`directory_input_test`); preview never constructs a
   GitHub client and token-free apply leaves no state (`test_github_check`);
-  [result-boundary.md](result-boundary.md) documents record migration and keeps
+  [result-boundary.md](../result-boundary.md) documents record migration and keeps
   unknown historical states unchanged.
 - #130: directory and validated-index adapters emit the same `content-v1`
-  identity; [input-snapshots.md](input-snapshots.md) fixes the supported
+  identity; [input-snapshots.md](../input-snapshots.md) fixes the supported
   normalized range, rejects symlinks/submodules/escapes/duplicates/colon paths,
   records materialized-input change rejection, and requires a pinned
   `retained_artifact` baseline, with absent/corrupt/wrong-lineage baselines
@@ -173,12 +173,12 @@ the evidence above. Satisfied rows and their decisive evidence:
   on legacy notification configuration.
 - #132: process group cleanup, cancellation and error propagation tests
   (13/13 targeted) reject PASS on unstopped processes or unusable evidence;
-  [execution-boundary.md](execution-boundary.md) records environment
+  [execution-boundary.md](../execution-boundary.md) records environment
   requirements without image-size or recovery prerequisites.
 - #133: PR #149 local run enforces network denial for the real Core fixture and
   rejects side-effect paths; consumer unavailability, unmerged-PR state and
   resource leases are independent of result completion.
-- #135: [operator-recovery.md](operator-recovery.md) provides the authorization,
+- #135: [operator-recovery.md](../operator-recovery.md) provides the authorization,
   observation, failure-preservation and retry runbook; no live recovery was
   attempted here and none is a gate prerequisite.
 - #136: saved results verify after source cleanup, reject tampering, digest

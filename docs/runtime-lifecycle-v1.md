@@ -3,7 +3,7 @@
 Current status (2026-10-24): lifecycle execution is implemented, and Core
 0.14.1 ships the legacy Docker/Podman CLI retirement. See the
 [public delivery receipt](releases/0.14.1-public-verification.md),
-[design acceptance map](runtime-extraction-closeout.md), and
+[design acceptance map](archive/runtime-extraction-closeout.md), and
 [legacy migration procedure](#legacy-cli-retirement).
 
 This document retains the successive design revisions and implementation

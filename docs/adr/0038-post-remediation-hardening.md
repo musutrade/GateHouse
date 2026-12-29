@@ -27,8 +27,8 @@ claim. Treating it as one undifferentiated implementation would also make
 rollback and review difficult.
 
 The source findings and current status are recorded in
-[`code-remediation-2026-08-31-final.md`](../code-remediation-2026-08-31-final.md)
-and [`review-followups-2026-08-31.md`](../review-followups-2026-08-31.md).
+[`code-remediation-2026-08-31-final.md`](../archive/code-remediation-2026-08-31-final.md)
+and [`review-followups-2026-08-31.md`](../archive/review-followups-2026-08-31.md).
 
 ## Decision
 
@@ -137,10 +137,10 @@ undocumented compatibility shortcut.
 
 - [ADR-0032: Define Harness-Gate Capability Contracts and the DevRail Boundary](0032-harness-gate-devrail-capability-contracts.md)
 - [ADR-0037: Bind Adapter Requests and Bound Evidence](0037-adapter-request-integrity-and-evidence-budgets.md)
-- [Remediation baseline](../code-remediation-2026-08-31-final.md)
-- [Review follow-up status](../review-followups-2026-08-31.md)
-- [Adapter isolation wording inventory](../adapter-isolation-wording-inventory.md)
-- [OS sandbox decision matrix](../os-sandbox-decision-matrix.md)
+- [Remediation baseline](../archive/code-remediation-2026-08-31-final.md)
+- [Review follow-up status](../archive/review-followups-2026-08-31.md)
+- [Adapter isolation wording inventory](../archive/adapter-isolation-wording-inventory.md)
+- [OS sandbox decision matrix](../archive/os-sandbox-decision-matrix.md)
 - [OpenSpec: Post-remediation hardening](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/openspec/changes/post-remediation-hardening/proposal.md)
 
 ## Acceptance Evidence

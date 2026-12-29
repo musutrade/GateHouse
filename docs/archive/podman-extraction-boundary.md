@@ -2,13 +2,13 @@
 
 Current-source update: the historical CLI and migration checkpoints below describe
 the extraction sequence. The Core CLI implementation has now been removed; see
-[Legacy CLI retirement](runtime-lifecycle-v1.md#legacy-cli-retirement) for current
+[Legacy CLI retirement](../runtime-lifecycle-v1.md#legacy-cli-retirement) for current
 configuration and legacy lease recovery requirements. Historical checkpoints are
 not claims that the old executable path still exists.
 
 Current status (2026-10-24): the extraction described here is implemented and
 shipped in Core 0.14.1. The published runtime importer and Podman lifecycle adapter
-are recorded in the [current release status](release-status.md); the adapter's
+are recorded in the [current release status](../release-status.md); the adapter's
 immutable manifest keeps its historical Core 0.13.0 declaration.
 
 Historical status: development draft, pending independent engine-contract review.

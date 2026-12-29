@@ -7,7 +7,7 @@ python3 tools/experiments/runtime-lifecycle/run.py
 ```
 
 This reproduces the isolated experiment described in
-[the boundary proposal](../../../docs/runtime-plugin-boundary.md).
+[the boundary proposal](../../../docs/archive/runtime-plugin-boundary.md).
 The runner copies source into temporary storage, executes each check with an
 outer timeout, and removes generated state/reports afterward. It invokes no
 Docker/Podman daemon and does not alter Core configuration or required CI.

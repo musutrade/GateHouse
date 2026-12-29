@@ -1,6 +1,7 @@
 # Exclude historical evidence, dogfood snapshots, frozen legacy trees, and
 # large regression fixtures from default AI IDE indexing.
 
+docs/archive/
 docs/dogfood/
 docs/benchmarks/
 docs/quality/issue-*/
