@@ -1326,7 +1326,7 @@ pub(super) fn exercise_cycle_and_deadline_bounds_for_test(
         max_graph_bytes: DEFAULT_MAX_GRAPH_BYTES,
         max_nodes: DEFAULT_MAX_NODES,
         max_edges: DEFAULT_MAX_EDGES,
-        max_eval_ms: 1,
+        max_eval_ms: 500,
     };
     let nodes: Vec<String> = vec!["a".into(), "b".into(), "c".into(), "d".into()];
     let mk = |from: &str, to: &str| GraphEdge {

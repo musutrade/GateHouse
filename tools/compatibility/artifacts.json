@@ -10,11 +10,11 @@
       "source_commit": "660673073eceec8964aaaa8df524693f3eaa6025"
     },
     "onboarding-presets": {
-      "tag": "onboarding-presets-v1.0.12",
-      "archive": "gateprobes-onboarding-presets-1.0.12.tar.gz",
-      "sha256": "6256d5078da024fa49cc10d320e4737fc66b9b03771cb0d7ee5f87f8450c2e4c",
-      "prefix": "gateprobes-onboarding-presets-1.0.12",
-      "source_commit": "c3b99cc517867261d1f307b743d81c2f4fed3669"
+      "tag": "onboarding-presets-v1.0.13",
+      "archive": "gateprobes-onboarding-presets-1.0.13.tar.gz",
+      "sha256": "1c9c6bdbf28486e86c345f51b835babdd1f087f9dd0988bce82ad2b5bb7485fa",
+      "prefix": "gateprobes-onboarding-presets-1.0.13",
+      "source_commit": "a9958fc3d42f4ab56faaea3bbb44bfc75dc44bef"
     }
   }
 }

@@ -1334,6 +1334,26 @@ fn mixed_fail_and_cancel_preserves_step_cancellation_without_outer_flags() {
 #[cfg(unix)]
 #[test]
 fn production_verify_run_reads_late_global_cancellation_after_passing_steps() {
+    const CHILD_ENV: &str = "HARNESS_GATE_IN_PROCESS_LATE_CANCEL_TEST";
+    if std::env::var_os(CHILD_ENV).is_none() {
+        let exe = std::env::current_exe().expect("current test binary");
+        let output = std::process::Command::new(exe)
+            .arg("--exact")
+            .arg("verify::tests::production_verify_run_reads_late_global_cancellation_after_passing_steps")
+            .arg("--nocapture")
+            .env(CHILD_ENV, "1")
+            .output()
+            .expect("spawn isolated late-cancel test child");
+        assert!(
+            output.status.success(),
+            "isolated late-cancel child failed (status={}):\nstdout:\n{}\nstderr:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
     crate::process::install_signal_handlers();
     let (_dir, project) = crate::config::quality::collectors::tests::late_cancel_workflow_project();
     let err = run(&project, ScopeResult::all(&project), "full", false)
