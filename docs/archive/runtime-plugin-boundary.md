@@ -4,8 +4,8 @@
 Core 0.14.1 已交付旧 Docker/Podman CLI 路径退役；Core 保留租约、心跳、
 并发隔离、持久日志、恢复协调和最终判定，GateProbes 执行具体引擎操作。
 参见 [设计验收对照](runtime-extraction-closeout.md)、
-[公开交付回执](releases/0.14.1-public-verification.md) 和
-[旧租约显式迁移](runtime-lifecycle-v1.md#legacy-cli-retirement)。
+[公开交付回执](../releases/0.14.1-public-verification.md) 和
+[旧租约显式迁移](../runtime-lifecycle-v1.md#legacy-cli-retirement)。
 
 以下保留设计时的契约、实验边界和实施检查点；其中“候选”“尚未交付”及
 “后续”描述属于各检查点当时的状态，不是当前发布状态。
@@ -16,7 +16,7 @@ Core 0.14.1 已交付旧 Docker/Podman CLI 路径退役；Core 保留租约、�
 原状态：设计草案完成隔离实验及独立复审，尚未交付插件。
 源代码核对基线：Core `d755db0879b03950fa58d8662f4dfb979d6a17bf`，
 GateProbes `53c01505bed2ff61dfad1d106abbec2dcd961d05`。
-本提案不修改 [Engineering Policy](engineering-policy.md) 第 7 节，也不改变
+本提案不修改 [Engineering Policy](../engineering-policy.md) 第 7 节，也不改变
 质量阈值、证据身份、历史债务、非退化规则或最终判定权。
 
 ## 已确认的边界
@@ -135,7 +135,7 @@ absent/unavailable 必须携带 null object。remove 只允许 completed、rejec
 
 ## 复现与后续验收分工
 
-实验源码和一次性运行入口见 [runtime-lifecycle](../tools/experiments/runtime-lifecycle/README.md)。
+实验源码和一次性运行入口见 [runtime-lifecycle](../../tools/experiments/runtime-lifecycle/README.md)。
 运行入口自动清理临时状态与报告，不向仓库写入证据。当前 20 项假运行时场景加
 13 项边界检查通过，其中 10 项为直接响应校验，不应表述为 33 项端到端场景。
 
@@ -169,7 +169,7 @@ GateProbes 工作包括独立 adapter、引擎身份绑定及 inspect/remove/sta
 
 以下为历史迁移检查点。当前源码已删除 `ContainerRuntime`、旧 CLI 实现及其
 参数/输出适配，受管服务必须使用显式安装的 host。旧租约保留可诊断边界；
-迁移与恢复要求见 [Legacy CLI retirement](runtime-lifecycle-v1.md#legacy-cli-retirement)。
+迁移与恢复要求见 [Legacy CLI retirement](../runtime-lifecycle-v1.md#legacy-cli-retirement)。
 
 当时 `service/runtime.rs` 的 `ContainerRuntime` 只声明操作，不再提供隐式执行
 Docker/Podman CLI 的默认方法。原 CLI 实现在 `service/legacy_cli.rs`；

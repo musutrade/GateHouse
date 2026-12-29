@@ -44,6 +44,6 @@ only; no platform sandbox is implemented by this record.
 
 ## Related records
 
-- [ADR-0038](adr/0038-post-remediation-hardening.md)
+- [ADR-0038](../adr/0038-post-remediation-hardening.md)
 - [Adapter isolation wording inventory](adapter-isolation-wording-inventory.md)
 - OpenSpec `post-remediation-hardening` tasks 1.1-1.3

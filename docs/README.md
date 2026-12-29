@@ -1,39 +1,82 @@
 # Documentation / 文档目录
 
-GateHouse maintains the `harness-gate` Core CLI. GateProbes owns external
-collectors and ecosystem presets; historical Harness-Gate releases retain their
-original identities. See [repository migration](gatehouse-migration.md) and
-[migration acceptance](gatehouse-migration-acceptance.md).
+> **Current release / 当前正式版：** Core **v0.15.2** is published and verified on [GitHub Releases](https://github.com/musutrade/GateHouse/releases/tag/v0.15.2) and [crates.io (`harness-gate`)](https://crates.io/crates/harness-gate/0.15.2).
+> See the [0.15.2 release notes](releases/0.15.2.zh-CN.md), [public verification receipt](releases/0.15.2-public-verification.md), and [release status](release-status.md).
 
-**Current Core 0.15.2 is published and verified on GitHub and crates.io.** See its [public receipt](releases/0.15.2-public-verification.md) and [release guide](releases/0.15.2.zh-CN.md).
+GateHouse maintains the `harness-gate` Core CLI. External language collectors, runtime adapters, and ecosystem presets live in [GateProbes](https://github.com/musutrade/GateProbes) (see [repository migration](gatehouse-migration.md) and [migration acceptance](gatehouse-migration-acceptance.md)).
 
-Historical **Core 0.4.9 is published on GitHub.** See [release status](release-status.md)
-and [public verification](releases/0.4.9-public-verification.md) for the separate
-GitHub, crates.io and runtime acceptance states.
+Start with the [English README](../README.md) or [中文 README](../README.zh-CN.md) for installation and a 2-minute quick start.
 
-Start with [English README](../README.md) or [中文 README](../README.zh-CN.md).
-Current published versions, verified boundaries and issue disposition are in
-[release status](release-status.md). Dated issue evidence and ADRs describe what
-was true when recorded; use the current guides below for installation and use.
+---
 
-| Task / 任务 | Guide / 入口 |
+## 1. Quick Start & AI Coding / 快速入门与 AI 编程
+
+| Guide / 文档 | What it covers / 适用场景 |
 | --- | --- |
-| Install Core or optional Rust plugin / 安装 | [English](../README.md#installation), [中文](../README.zh-CN.md#安装), [Standalone Rust plugin](quality/standalone-installation.md) |
-| Integrate a project / 接入项目 | [Quality workflow](quality-workflow.md), [reference presets](quality-presets.md) |
-| Configure execution / 执行配置 | [English reference](configuration.md), [中文参考](configuration.zh-CN.md), [schemas](../schema/README.md) |
-| Configure quality / 质量配置 | [Quality configuration](quality-configuration.md), [trusted collectors](quality-collectors.md) |
-| Consume findings and PR annotations / 问题反馈 | [Versioned findings, SARIF and explicit GitHub integration](findings.md) |
-| Diagnose failures / 排查 | [Failure codes](failure-codes.md), [中文修复路径](../README.zh-CN.md#常见修复路径) |
-| Release or contribute / 发布与贡献 | [Release governance](release-governance.md), [contributing](../CONTRIBUTING.md), [engineering policy](engineering-policy.md), [CI guide](quality/ci-topology/README.md) |
-| Route documentation-only CI changes / 文档 CI 分流 | [Documentation-only routing](quality/ci-docs-routing.md) |
-| Maintain Core boundaries / Core 接口与安全不变量 | [Internal API contracts](core-api-contracts.md) |
-| Build and test from source / 源码开发与数据准备 | [Contributing](../CONTRIBUTING.md), [pinned regression data and offline cache](../test-data/README.md) |
-| Keep the checkout small / 仓库与本地产物整理 | [Incremental size limits](repository-size-policy.md), [Local storage preview and cleanup](local-storage.md) |
-| Review delivered work / 验收与待办 | [Current release and issue status](release-status.md), [Arc Admin native acceptance](https://github.com/musutrade/GateHouse/blob/54673d92273d6faf52c35f4a637aa58814709eaf/docs/quality/arc-native-20260913/README.md), [historical specifications](specs/README.md), [decisions](adr/README.md) |
-| Restore historical evidence / 历史证据恢复 | [Archive index, scope and verified restoration](quality/archived-evidence.md) |
+| [English README](../README.md) · [中文 README](../README.zh-CN.md) | Installation ([EN](../README.md#installation) / [ZH](../README.zh-CN.md#安装)), 2-minute quick start, command overview |
+| [AI Coding & Agent Integration](guides/ai-coding.md) | Execution-only onboarding (`init --execution-only`), `agent-guidance`, read-only `mcp` server, `diagnose --file --json`, machine-readable `--json`, and `[[dependency_rules]]` |
+| [Reports, Local History & Git Hooks](guides/reports-and-history.md) | Interactive `init`, offline HTML reports & GitHub Actions export, automatic local archiving, `report-history` / `report-dashboard`, and explicit Git hooks |
+| [Reference Ecosystem Presets](quality-presets.md) | Signed GateProbes presets (`plugin-lock`), project bootstrapping, and verification boundaries |
 
-Core installation, collector installation, native measurement certification and
-project policy adoption are separate milestones. A preset or an installed plugin
-does not create a trusted baseline or prove the project's quality gates pass.
+---
 
-容器运行时插件化的待验证设计见 [Core 边界与迁移提案](runtime-plugin-boundary.md)。
+## 2. Configuration, Execution & Architecture / 配置、执行与架构审计
+
+| Guide / 文档 | What it covers / 适用场景 |
+| --- | --- |
+| [Configuration Reference (EN)](configuration.md) · [配置参考 (ZH)](configuration.zh-CN.md) | Complete `flow.toml`, `secrets.toml`, `audit.toml` (including `[[dependency_rules]]`), and schema v2 reference |
+| [Verification Plan (EN)](verification-plan.md) · [验证计划 (ZH)](verification-plan.zh-CN.md) | Scope matching, `--explain-plan`, impact analysis, and `step` execution semantics |
+| [Step Cache](step-cache.md) · [Input Snapshots](input-snapshots.md) | Deterministic `step-cache/v1` caching and staged/worktree snapshot isolation |
+| [Execution Boundary](execution-boundary.md) · [Result Boundary](result-boundary.md) · [Result Identities](result-identities.md) · [Saved Results](saved-results.md) | Authoritative verification boundaries, result schema identities, and report retention |
+| [Published JSON Schemas](../schema/README.md) | Versioned schemas (`machine-result/v1`, `verification-result-summary/v1`, `dependency-graph/v1`, `findings/v1`, `file-diagnostic/v1`, etc.) |
+
+---
+
+## 3. Quality Gates & Collectors / 质量门禁与采集器
+
+| Guide / 文档 | What it covers / 适用场景 |
+| --- | --- |
+| [Quality Workflow](quality-workflow.md) | End-to-end quality workflow: collectors measure, Rust Core evaluates and decides fail-closed |
+| [Quality Configuration](quality-configuration.md) · [Quality Profiles](quality-profiles.md) · [Quality Verification](quality-verification.md) | `quality.toml`, partial vs. full profiles, rule evaluation, and evidence verification |
+| [Quality Baselines](quality-baselines.md) · [Quality Compilation](quality-compilation.md) | Baseline resolution, debt ratchet (no-regression), and waiver semantics |
+| [Trusted Collectors](quality-collectors.md) · [Plugin Lock (EN)](plugin-lock.md) · [Plugin Lock (ZH)](plugin-lock.zh-CN.md) · [Standalone Rust Plugin](quality/standalone-installation.md) | Signed collector installation, digest pinning, and trust boundaries |
+
+---
+
+## 4. Findings, Troubleshooting & Operations / 问题反馈、排查与运维
+
+| Guide / 文档 | What it covers / 适用场景 |
+| --- | --- |
+| [Findings & SARIF Integration](findings.md) | Versioned `findings/v1`, SARIF export, and explicit GitHub PR annotations |
+| [Failure Codes](failure-codes.md) · [常见修复路径](../README.zh-CN.md#常见修复路径) | Structured diagnostic codes, exit codes, and recovery actions |
+| [Operator Recovery](operator-recovery.md) · [Operator Lifecycle Migration](operator-lifecycle-migration.md) | Service lease recovery, cleanup journals, and operator lifecycle transitions |
+| [Podman Native Lifecycle](podman-native-lifecycle.md) · [Runtime Lifecycle v1](runtime-lifecycle-v1.md) · [Runtime Readiness v3](runtime-readiness-v3.md) | Signed runtime adapter lifecycle & readiness contracts |
+| [Local Storage](local-storage.md) · [Repository Size Policy](repository-size-policy.md) | Inspecting/pruning local report & cache artifacts and incremental repo size limits |
+
+---
+
+## 5. Governance, Formal Verification & Development / 治理、形式化验证与开发
+
+| Guide / 文档 | What it covers / 适用场景 |
+| --- | --- |
+| [Engineering Policy](engineering-policy.md) | Normative red lines: fail-closed authority, CRAP `<= 30`, coverage `>= 80%`, no gate weakening |
+| [Core API Contracts](core-api-contracts.md) | Internal Rust Core module contracts and security invariants |
+| [Lean 4 Verified Kernels](../tools/harness-gate/quality-core/verified-kernels/Cargo.toml) · [Formal Contract](../tools/harness-gate/quality-core/verified-kernels/proofs/formal-contract.toml) | Formally verified comparison, verdict, policy aggregation, and debt-ratchet kernels (`gatehouse-verified-kernels`) |
+| [Contributing](../CONTRIBUTING.md) · [Pinned Regression Data](../test-data/README.md) | Building from source, running `nextest`/`clippy`/`run_core.py`, and managing offline test-data |
+| [CI Topology](quality/ci-topology/README.md) · [Docs-Only CI Routing](quality/ci-docs-routing.md) | Required CI checks, shard topology, and fast pure-docs CI routing |
+| [Release Governance](release-governance.md) | Protected release workflow, Sigstore provenance, and crates.io publication rules |
+
+---
+
+## 6. Releases, Decisions & Historical Archive / 发布记录、决策与归档
+
+| Guide / 文档 | What it covers / 适用场景 |
+| --- | --- |
+| [Release Status](release-status.md) · [Historical Releases (0.14.0 – 0.4.2)](releases/history.md) | Current published versions table, acceptance receipts, compatibility, and release history |
+| [Architecture Decision Records (ADRs)](adr/README.md) · [Historical Specifications](specs/README.md) | Point-in-time design decisions and historical specifications |
+| [Historical Process Archive](archive/README.md) | Completed remediation logs, probes, and retired migration proposals (including [runtime plugin boundary proposal](archive/runtime-plugin-boundary.md)) |
+| [Archived Evidence Restoration](quality/archived-evidence.md) | Index and verified restoration of externalized historical validation archives |
+
+---
+
+> **Boundary note:** Core installation, collector installation, native measurement certification, and project policy adoption are separate milestones. Installing a preset or collector does not create a trusted baseline or prove that a project's quality gates pass.

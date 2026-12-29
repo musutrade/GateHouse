@@ -5,6 +5,7 @@
 # Kept separate from `.gitignore` and `.ignore` so Git tracking and Rust's
 # `ignore::WalkBuilder` remain completely unaffected.
 
+docs/archive/
 docs/dogfood/
 docs/benchmarks/
 docs/quality/issue-*/
