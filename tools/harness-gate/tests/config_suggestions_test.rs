@@ -410,3 +410,448 @@ mod terminal {
         exercise(b"yes\n", true, false);
     }
 }
+
+#[test]
+fn non_interactive_apply_succeeds_for_allowlisted_log_repair_and_verifies_full_binding() {
+    let source = FLOW.replace("probe.log", "bad/path.log");
+    let (root, suggest_out) = suggest(&source);
+    assert_eq!(suggest_out.status.code(), Some(1));
+    let plan: Value = serde_json::from_slice(&suggest_out.stdout).unwrap();
+    let approval = plan["non_interactive_approval"]
+        .as_object()
+        .expect("allowlisted log repair must emit non_interactive_approval");
+    assert_eq!(approval["schema"], "config-suggest-approval/v1");
+    assert_eq!(approval["file"], "flow.toml");
+    assert_eq!(
+        approval["source_sha256"],
+        format!("{:x}", Sha256::digest(source.as_bytes()))
+    );
+
+    let approval_dir = TempDir::new().unwrap();
+    let approval_path = approval_dir.path().join("approval.json");
+    fs::write(
+        &approval_path,
+        serde_json::to_vec_pretty(&plan["non_interactive_approval"]).unwrap(),
+    )
+    .unwrap();
+
+    let apply_out = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .arg("--project-root")
+        .arg(root.path())
+        .args([
+            "--config",
+            "flow.toml",
+            "--color",
+            "never",
+            "config",
+            "suggest",
+            "--apply",
+            "--non-interactive",
+            "--approval",
+        ])
+        .arg(&approval_path)
+        .args(["--format", "json"])
+        .output()
+        .unwrap();
+    assert!(
+        apply_out.status.success(),
+        "non-interactive apply failed: {}",
+        String::from_utf8_lossy(&apply_out.stderr)
+    );
+    let result: Value = serde_json::from_slice(&apply_out.stdout).unwrap();
+    assert_eq!(result["schema"], "config-suggest-apply/v1");
+    assert_eq!(result["applied"], true);
+    assert_eq!(result["edits_applied"], 1);
+    let expected = source.replace("bad/path.log", "step-0-repaired.log");
+    assert_eq!(
+        fs::read_to_string(root.path().join("flow.toml")).unwrap(),
+        expected
+    );
+    // Cooperative lock must be cleaned up.
+    assert!(!root.path().join(".flow.toml.repair.lock").exists());
+}
+
+#[test]
+fn non_interactive_apply_forbids_heuristic_rewrites_of_parsers_steps_required_steps_and_env() {
+    let cases = [
+        (
+            "parser typo (Levenshtein-1)",
+            format!("{FLOW}\n[parsers.junit]\nkind = \"junit\"\nminimum = 1\n")
+                .replace("timeout_secs = 20", "timeout_secs = 20\nparser = \"juni\""),
+            "HGCFG-UNKNOWN-REFERENCE",
+            "steps[0].parser",
+            "\"juni\"",
+            "\"junit\"",
+        ),
+        (
+            "depends_on step typo (Levenshtein-1)",
+            FLOW.replace(
+                "timeout_secs = 20",
+                "timeout_secs = 20\ndepends_on = [\"prob\"]",
+            ),
+            "HGCFG-DEPENDENCY",
+            "steps[0].depends_on",
+            "\"prob\"",
+            "\"probe\"",
+        ),
+        (
+            "required_steps typo (Levenshtein-1)",
+            format!("{FLOW}\n[policy]\nrequired_steps = [\"prob\"]\n"),
+            "HGCFG-UNKNOWN-REFERENCE",
+            "policy.required_steps",
+            "\"prob\"",
+            "\"probe\"",
+        ),
+        (
+            "environment name heuristic rewrite",
+            FLOW.replace(
+                "timeout_secs = 20",
+                "timeout_secs = 20\ntimeout_env = \"bad_env\"",
+            ),
+            "HGCFG-INVALID-ENVIRONMENT",
+            "steps[0].timeout_env",
+            "\"bad_env\"",
+            "\"BAD_ENV\"",
+        ),
+    ];
+
+    for (label, source, diag_id, field, needle, repl) in cases {
+        let (root, out) = suggest(&source);
+        assert_eq!(out.status.code(), Some(1), "{label}");
+        let plan: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert!(
+            plan.get("non_interactive_approval").is_none(),
+            "{label} must never emit non_interactive_approval"
+        );
+
+        let start = source.find(needle).unwrap();
+        let end = start + needle.len();
+        let mut target = source.clone();
+        target.replace_range(start..end, repl);
+        let canonical_root = root.path().canonicalize().unwrap();
+        let forged = serde_json::json!({
+            "schema": "config-suggest-approval/v1",
+            "root": canonical_root.to_string_lossy(),
+            "file": "flow.toml",
+            "source_sha256": format!("{:x}", Sha256::digest(source.as_bytes())),
+            "edits": [{
+                "rule": "external-step-log-filename",
+                "diagnostic_id": diag_id,
+                "field": field,
+                "start": start,
+                "end": end,
+                "replacement": repl,
+            }],
+            "target_sha256": format!("{:x}", Sha256::digest(target.as_bytes())),
+        });
+        let approval_dir = TempDir::new().unwrap();
+        let approval_path = approval_dir.path().join("forged.json");
+        fs::write(&approval_path, serde_json::to_vec(&forged).unwrap()).unwrap();
+
+        let apply_out = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+            .arg("--project-root")
+            .arg(root.path())
+            .args([
+                "--config",
+                "flow.toml",
+                "config",
+                "suggest",
+                "--apply",
+                "--non-interactive",
+                "--approval",
+            ])
+            .arg(&approval_path)
+            .output()
+            .unwrap();
+        assert!(
+            !apply_out.status.success(),
+            "forged heuristic approval for {label} must fail closed"
+        );
+        assert_eq!(
+            fs::read_to_string(root.path().join("flow.toml")).unwrap(),
+            source,
+            "{label} must not write any bytes"
+        );
+    }
+}
+
+#[test]
+fn non_interactive_apply_rejects_stale_hash_lock_conflict_wrong_root_and_tampered_target() {
+    let source = FLOW.replace("probe.log", "bad/path.log");
+    let (root, suggest_out) = suggest(&source);
+    let plan: Value = serde_json::from_slice(&suggest_out.stdout).unwrap();
+    let approval_dir = TempDir::new().unwrap();
+    let approval_path = approval_dir.path().join("approval.json");
+    fs::write(
+        &approval_path,
+        serde_json::to_vec(&plan["non_interactive_approval"]).unwrap(),
+    )
+    .unwrap();
+
+    // 1. Existing cooperative lock blocks non-interactive apply.
+    let lock_path = root.path().join(".flow.toml.repair.lock");
+    fs::write(&lock_path, "held-by-other").unwrap();
+    let locked_out = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .arg("--project-root")
+        .arg(root.path())
+        .args([
+            "--config",
+            "flow.toml",
+            "config",
+            "suggest",
+            "--apply",
+            "--non-interactive",
+            "--approval",
+        ])
+        .arg(&approval_path)
+        .output()
+        .unwrap();
+    assert!(!locked_out.status.success());
+    assert_eq!(
+        fs::read_to_string(root.path().join("flow.toml")).unwrap(),
+        source
+    );
+    fs::remove_file(&lock_path).unwrap();
+
+    // 2. Tampered target_sha256 rejected.
+    let mut bad_target = plan["non_interactive_approval"].clone();
+    bad_target["target_sha256"] = serde_json::json!("0".repeat(64));
+    let bad_target_path = approval_dir.path().join("bad-target.json");
+    fs::write(&bad_target_path, serde_json::to_vec(&bad_target).unwrap()).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .arg("--project-root")
+        .arg(root.path())
+        .args([
+            "--config",
+            "flow.toml",
+            "config",
+            "suggest",
+            "--apply",
+            "--non-interactive",
+            "--approval",
+        ])
+        .arg(&bad_target_path)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert_eq!(
+        fs::read_to_string(root.path().join("flow.toml")).unwrap(),
+        source
+    );
+
+    // 3. Stale source_sha256 (TOCTOU drift on flow.toml) rejected.
+    let drifted = format!("{source}\n# concurrent edit\n");
+    fs::write(root.path().join("flow.toml"), &drifted).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .arg("--project-root")
+        .arg(root.path())
+        .args([
+            "--config",
+            "flow.toml",
+            "config",
+            "suggest",
+            "--apply",
+            "--non-interactive",
+            "--approval",
+        ])
+        .arg(&approval_path)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("source_sha256 drifted"));
+    assert_eq!(
+        fs::read_to_string(root.path().join("flow.toml")).unwrap(),
+        drifted
+    );
+
+    // 4. Approval bound to another root rejected.
+    let other_root = TempDir::new().unwrap();
+    fs::write(other_root.path().join("flow.toml"), &source).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .arg("--project-root")
+        .arg(other_root.path())
+        .args([
+            "--config",
+            "flow.toml",
+            "config",
+            "suggest",
+            "--apply",
+            "--non-interactive",
+            "--approval",
+        ])
+        .arg(&approval_path)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("root binding"));
+    assert_eq!(
+        fs::read_to_string(other_root.path().join("flow.toml")).unwrap(),
+        source
+    );
+
+    // 5. Duplicate JSON keys in approval file rejected.
+    let dup_path = approval_dir.path().join("dup.json");
+    fs::write(
+        &dup_path,
+        r#"{"schema":"config-suggest-approval/v1","schema":"x"}"#,
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .arg("--project-root")
+        .arg(other_root.path())
+        .args([
+            "--config",
+            "flow.toml",
+            "config",
+            "suggest",
+            "--apply",
+            "--non-interactive",
+            "--approval",
+        ])
+        .arg(&dup_path)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+
+    // 6. Human-format non-interactive apply works on duplicate-log repair too.
+    let second = FLOW
+        .split_once("[[steps]]")
+        .unwrap()
+        .1
+        .replace("id = \"probe\"", "id = \"second\"");
+    let dup_log_source = format!("{FLOW}\n[[steps]]{second}");
+    let (dup_root, dup_suggest) = suggest(&dup_log_source);
+    let dup_plan: Value = serde_json::from_slice(&dup_suggest.stdout).unwrap();
+    let dup_approval_path = approval_dir.path().join("dup-log-approval.json");
+    fs::write(
+        &dup_approval_path,
+        serde_json::to_vec(&dup_plan["non_interactive_approval"]).unwrap(),
+    )
+    .unwrap();
+    let human_out = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .arg("--project-root")
+        .arg(dup_root.path())
+        .args([
+            "--config",
+            "flow.toml",
+            "config",
+            "suggest",
+            "--apply",
+            "--non-interactive",
+            "--approval",
+        ])
+        .arg(&dup_approval_path)
+        .output()
+        .unwrap();
+    assert!(
+        human_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&human_out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&human_out.stdout)
+        .contains("Applied 1 allowlisted workflow repair(s)"));
+}
+
+#[cfg(unix)]
+#[test]
+fn non_interactive_apply_rejects_inside_workspace_and_symlinked_parent_approvals() {
+    use std::os::unix::fs::symlink;
+
+    let source = FLOW.replace("probe.log", "bad/path.log");
+    let (root, suggest_out) = suggest(&source);
+    let plan: Value = serde_json::from_slice(&suggest_out.stdout).unwrap();
+    let approval_bytes = serde_json::to_vec_pretty(&plan["non_interactive_approval"]).unwrap();
+
+    // 1. Repo-planted approval inside the untrusted workspace must fail closed.
+    let inside_dir = root.path().join(".harness-gate");
+    fs::create_dir_all(&inside_dir).unwrap();
+    let inside_approval = inside_dir.join("approval.json");
+    fs::write(&inside_approval, &approval_bytes).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .arg("--project-root")
+        .arg(root.path())
+        .args([
+            "--config",
+            "flow.toml",
+            "config",
+            "suggest",
+            "--apply",
+            "--non-interactive",
+            "--approval",
+        ])
+        .arg(&inside_approval)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("outside the untrusted project root"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("flow.toml")).unwrap(),
+        source
+    );
+
+    // 2. External symlinked parent pointing into the untrusted workspace must fail closed.
+    let ext_dir = TempDir::new().unwrap();
+    let linked_parent = ext_dir.path().join("alias");
+    symlink(&inside_dir, &linked_parent).unwrap();
+    let via_symlink_parent = linked_parent.join("approval.json");
+    let out = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .arg("--project-root")
+        .arg(root.path())
+        .args([
+            "--config",
+            "flow.toml",
+            "config",
+            "suggest",
+            "--apply",
+            "--non-interactive",
+            "--approval",
+        ])
+        .arg(&via_symlink_parent)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("outside the untrusted project root"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("flow.toml")).unwrap(),
+        source
+    );
+
+    // 3. Direct symlink leaf approval file must fail closed.
+    let outside_real = ext_dir.path().join("real-approval.json");
+    fs::write(&outside_real, &approval_bytes).unwrap();
+    let symlink_leaf = ext_dir.path().join("link-approval.json");
+    symlink(&outside_real, &symlink_leaf).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_harness-gate"))
+        .arg("--project-root")
+        .arg(root.path())
+        .args([
+            "--config",
+            "flow.toml",
+            "config",
+            "suggest",
+            "--apply",
+            "--non-interactive",
+            "--approval",
+        ])
+        .arg(&symlink_leaf)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("symbolic link"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("flow.toml")).unwrap(),
+        source
+    );
+}

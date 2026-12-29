@@ -130,7 +130,7 @@ Git changed files
 | Configuration & Diagnostics | `harness-gate explain <code>` | Explain any failure, CLI, or `HGCFG-*` diagnostic code (`--list`, `--search`, `--json`). |
 | Configuration & Diagnostics | `harness-gate schema export` | Export `flow.schema.json` or `quality.schema.json`. |
 | Configuration & Diagnostics | `harness-gate agent-guidance` | Preview (`--dry-run`) and interactively apply a managed block to `AGENTS.md` or `CLAUDE.md`. |
-| Configuration & Diagnostics | `harness-gate mcp` | Strictly read-only 5-tool MCP stdio server (`explain`, `config_check`, `verify_plan`, `config_suggest`, `scope_readonly`). |
+| Configuration & Diagnostics | `harness-gate mcp` | Strictly read-only 5-tool MCP stdio server by default (`explain`, `config_check`, `verify_plan`, `config_suggest`, `scope_readonly`); opt-in host-authorized execution tools require `--allow-authorized-exec --execution-grant` (see [threat model](docs/mcp-execution-and-suggest-apply.md)). |
 | Reports & Findings | `harness-gate report <verify\|dashboard\|history\|export>` | Verify, query, render offline HTML dashboards from, or export pinned local report archives (top-level `report-verify` / `report-dashboard` / `report-history` / `report-export` remain supported). |
 | Reports & Findings | `harness-gate findings` / `parse-logs` | Consume completed reports as structured findings or SARIF (never evaluates policy), or extract JSONL trace errors. |
 | Advanced & Operations | `harness-gate cache clear` / `cache-clear` | Clear authenticated local step-cache entries while retaining unknown or modified files. |

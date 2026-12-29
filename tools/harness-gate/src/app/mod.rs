@@ -121,7 +121,16 @@ fn run_standalone_report_or_explain(cli: &Cli) -> Option<Result<bool, CliError>>
             code, search, json, ..
         } => Some(run_explain(code.as_deref(), search.as_deref(), *json)),
         Commands::Findings { action } => Some(crate::findings::run(action).map_err(Into::into)),
-        Commands::Mcp => Some(mcp::run(cli)),
+        Commands::Mcp {
+            allow_authorized_exec,
+            execution_grant,
+            execution_trusted_key,
+        } => Some(mcp::run(
+            cli,
+            *allow_authorized_exec,
+            execution_grant.as_deref(),
+            execution_trusted_key.as_deref(),
+        )),
         Commands::AgentGuidance { target, dry_run } => {
             Some(agent_guidance::run(cli, *target, *dry_run))
         }
@@ -194,7 +203,18 @@ fn run_standalone_config_action(
     action: &ConfigAction,
 ) -> Option<Result<bool, CliError>> {
     match action {
-        ConfigAction::Suggest { format, apply } => Some(run_suggestions(cli, format, *apply)),
+        ConfigAction::Suggest {
+            format,
+            apply,
+            non_interactive,
+            approval,
+        } => Some(run_suggestions(
+            cli,
+            format,
+            *apply,
+            *non_interactive,
+            approval.as_deref(),
+        )),
         ConfigAction::Import {
             input,
             output,
@@ -227,12 +247,20 @@ fn run_standalone_config_action(
     }
 }
 
-fn run_suggestions(cli: &Cli, format: &ConfigFormat, apply: bool) -> Result<bool, CliError> {
+fn run_suggestions(
+    cli: &Cli,
+    format: &ConfigFormat,
+    apply: bool,
+    non_interactive: bool,
+    approval: Option<&std::path::Path>,
+) -> Result<bool, CliError> {
     crate::config::suggestions::run(
         &standalone_root(cli)?,
         cli.config.clone(),
         matches!(format, ConfigFormat::Json),
         apply,
+        non_interactive,
+        approval,
     )
     .map_err(Into::into)
 }

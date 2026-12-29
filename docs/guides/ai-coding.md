@@ -72,6 +72,10 @@ Example MCP client configuration:
 }
 ```
 
+### Opt-In Host-Authorized Execution MCP Tools (Disabled by Default)
+
+For host-supervised workflows that explicitly authorize plan-bound execution (`exec_verify`, `exec_step`, `exec_secrets`, `exec_audit`), the host may pass `--allow-authorized-exec --execution-grant /host-protected/grant.json` (and optional `--execution-trusted-key /host-protected/key.json`) outside the untrusted workspace. Any workspace, config snapshot, or plan mutation invalidates authorization fail-closed; arbitrary shell passthrough, privilege escalation, implicit network installs, and baseline/waiver mutations are strictly forbidden. See the full threat model and `mcp-execution-grant/v1` specification in [mcp-execution-and-suggest-apply.md](../mcp-execution-and-suggest-apply.md).
+
 ---
 
 ## 4. Fast Edit-Loop Diagnostics (`diagnose --file --json`)

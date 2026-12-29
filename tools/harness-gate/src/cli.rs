@@ -366,7 +366,17 @@ pub(crate) enum Commands {
     /// List the generic preset and an explicitly selected external catalog.
     Presets,
     /// Run the strictly read-only MCP stdio server (zero writes, subprocesses, network, or nonce consumption).
-    Mcp,
+    Mcp {
+        /// Explicitly opt in to host-authorized execution MCP tools (disabled by default; requires --execution-grant).
+        #[arg(long, requires = "execution_grant")]
+        allow_authorized_exec: bool,
+        /// Host-issued execution grant JSON outside the workspace root (requires --allow-authorized-exec).
+        #[arg(long, value_name = "PATH", requires = "allow_authorized_exec")]
+        execution_grant: Option<PathBuf>,
+        /// Optional operator-selected Ed25519 public key JSON to verify a signed execution grant.
+        #[arg(long, value_name = "PATH", requires = "execution_grant")]
+        execution_trusted_key: Option<PathBuf>,
+    },
     /// Preview and interactively write a managed Harness-Gate guidance block to AGENTS.md or CLAUDE.md.
     AgentGuidance {
         /// Target root-level guidance file (AGENTS.md or CLAUDE.md).
@@ -561,6 +571,12 @@ pub(crate) enum ConfigAction {
         /// Preview candidate edits and ask before applying them from a terminal.
         #[arg(long)]
         apply: bool,
+        /// Opt-in non-interactive application of allowlisted, approval-bound edits (requires --apply and --approval).
+        #[arg(long, requires_all = ["apply", "approval"])]
+        non_interactive: bool,
+        /// Offline JSON approval binding (root, file, source_sha256, edits, target_sha256) for --non-interactive.
+        #[arg(long, value_name = "PATH", requires_all = ["apply", "non_interactive"])]
+        approval: Option<PathBuf>,
     },
     /// Import compatible Arc-Flow v2 execution configuration and a parity report.
     Import {
@@ -795,6 +811,62 @@ mod machine_json_cli_tests {
                 failure_tail_lines: 0
             }
         ));
+    }
+
+    #[test]
+    fn mcp_exec_and_non_interactive_suggest_flags_require_explicit_bindings() {
+        let default_mcp = Cli::try_parse_from(["harness-gate", "mcp"]).unwrap();
+        assert!(matches!(
+            default_mcp.command,
+            Commands::Mcp {
+                allow_authorized_exec: false,
+                execution_grant: None,
+                execution_trusted_key: None,
+            }
+        ));
+        assert!(Cli::try_parse_from(["harness-gate", "mcp", "--allow-authorized-exec"]).is_err());
+        assert!(
+            Cli::try_parse_from(["harness-gate", "mcp", "--execution-grant", "/tmp/g.json"])
+                .is_err()
+        );
+        assert!(Cli::try_parse_from([
+            "harness-gate",
+            "mcp",
+            "--allow-authorized-exec",
+            "--execution-grant",
+            "/tmp/g.json",
+            "--execution-trusted-key",
+            "/tmp/k.json",
+        ])
+        .is_ok());
+
+        assert!(Cli::try_parse_from([
+            "harness-gate",
+            "config",
+            "suggest",
+            "--non-interactive",
+            "--approval",
+            "/tmp/a.json",
+        ])
+        .is_err());
+        assert!(Cli::try_parse_from([
+            "harness-gate",
+            "config",
+            "suggest",
+            "--apply",
+            "--non-interactive",
+        ])
+        .is_err());
+        assert!(Cli::try_parse_from([
+            "harness-gate",
+            "config",
+            "suggest",
+            "--apply",
+            "--non-interactive",
+            "--approval",
+            "/tmp/a.json",
+        ])
+        .is_ok());
     }
 }
 
