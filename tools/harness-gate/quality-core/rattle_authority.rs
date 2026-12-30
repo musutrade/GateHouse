@@ -110,24 +110,7 @@ impl RattleAuthorityClient {
     /// spawns the child process with piped stdio and a clean environment, and
     /// performs the mandatory `GHRA` v1 handshake.
     pub fn spawn(path: &Path, expected_sha256: Option<&str>) -> Result<Self, RattleAuthorityError> {
-        let meta = fs::metadata(path)?;
-        if !meta.is_file() {
-            return Err(RattleAuthorityError::NotRegularFile {
-                path: path.to_path_buf(),
-            });
-        }
-
-        if let Some(hex) = expected_sha256 {
-            let expected = normalize_sha256(hex)?;
-            let actual = hash_file_sha256(path)?;
-            if actual != expected {
-                return Err(RattleAuthorityError::Sha256Mismatch {
-                    path: path.to_path_buf(),
-                    expected,
-                    actual,
-                });
-            }
-        }
+        validate_authority_binary(path, expected_sha256)?;
 
         let mut cmd = Command::new(path);
         cmd.stdin(Stdio::piped())
@@ -145,16 +128,13 @@ impl RattleAuthorityClient {
                 path: path.to_path_buf(),
                 source,
             })?;
-        let stdin = child.stdin.take().ok_or_else(|| {
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
             let _ = child.wait();
-            RattleAuthorityError::ProtocolViolation("failed to capture child stdin".into())
-        })?;
-        let stdout = child.stdout.take().ok_or_else(|| {
-            let _ = child.kill();
-            let _ = child.wait();
-            RattleAuthorityError::ProtocolViolation("failed to capture child stdout".into())
-        })?;
+            return Err(RattleAuthorityError::ProtocolViolation(
+                "failed to capture child stdio pipes".into(),
+            ));
+        };
 
         let mut client = Self {
             child: Some(child),
@@ -599,6 +579,16 @@ impl RattleAuthorityClient {
                 false,
                 false,
             ),
+            (
+                1,
+                false,
+                Prior::Existing {
+                    base_pass: false,
+                    order: CmpOrder::Equal,
+                },
+                true,
+                true,
+            ),
         ];
         let count = cases.len();
         for (op_code, head_pass, prior, allow_legacy, deny_regression) in cases {
@@ -731,6 +721,30 @@ pub fn hash_file_sha256(path: &Path) -> Result<String, RattleAuthorityError> {
         hasher.update(&buf[..n]);
     }
     Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn validate_authority_binary(
+    path: &Path,
+    expected_sha256: Option<&str>,
+) -> Result<(), RattleAuthorityError> {
+    let meta = fs::metadata(path)?;
+    if !meta.is_file() {
+        return Err(RattleAuthorityError::NotRegularFile {
+            path: path.to_path_buf(),
+        });
+    }
+    if let Some(hex) = expected_sha256 {
+        let expected = normalize_sha256(hex)?;
+        let actual = hash_file_sha256(path)?;
+        if actual != expected {
+            return Err(RattleAuthorityError::Sha256Mismatch {
+                path: path.to_path_buf(),
+                expected,
+                actual,
+            });
+        }
+    }
+    Ok(())
 }
 
 fn normalize_sha256(hex: &str) -> Result<String, RattleAuthorityError> {
@@ -904,33 +918,42 @@ fn decode_gate_verdict(byte: u8) -> Result<GateVerdict, RattleAuthorityError> {
     }
 }
 
-fn ratchet_decision_tuple(d: &RatchetDecision) -> (u8, u8, bool, bool, bool, u8) {
-    let trend = match d.trend {
+fn trend_discriminant(trend: &RatchetTrend) -> u8 {
+    match trend {
         RatchetTrend::New => 0,
         RatchetTrend::Unchanged => 1,
         RatchetTrend::Improved => 2,
         RatchetTrend::Regressed => 3,
-    };
-    let debt = match d.debt {
+    }
+}
+
+fn debt_discriminant(debt: &RatchetDebt) -> u8 {
+    match debt {
         RatchetDebt::None => 0,
         RatchetDebt::New => 1,
         RatchetDebt::Resolved => 2,
         RatchetDebt::Unchanged => 3,
         RatchetDebt::Improved => 4,
         RatchetDebt::Regressed => 5,
-    };
-    let action = match d.action {
+    }
+}
+
+fn action_discriminant(action: &RatchetAction) -> u8 {
+    match action {
         RatchetAction::Pass => 0,
         RatchetAction::LegacyInfo => 1,
         RatchetAction::Violation => 2,
-    };
+    }
+}
+
+fn ratchet_decision_tuple(d: &RatchetDecision) -> (u8, u8, bool, bool, bool, u8) {
     (
-        trend,
-        debt,
+        trend_discriminant(&d.trend),
+        debt_discriminant(&d.debt),
         d.remaining_debt,
         d.regression,
         d.legacy_debt_allowed,
-        action,
+        action_discriminant(&d.action),
     )
 }
 
@@ -1392,6 +1415,37 @@ sys.exit(7)
             let client = RattleAuthorityClient::spawn(&bad_exit, None).unwrap();
             let err = client.close().expect_err("non-zero exit must fail close");
             assert!(matches!(err, RattleAuthorityError::ProtocolViolation(_)));
+        }
+
+        #[test]
+        fn spawn_non_executable_file_returns_spawn_failed() {
+            let dir = tempdir().unwrap();
+            let path = dir.path().join("not_executable");
+            fs::write(&path, b"not executable").unwrap();
+            let mut perms = fs::metadata(&path).unwrap().permissions();
+            perms.set_mode(0o644);
+            fs::set_permissions(&path, perms).unwrap();
+
+            let err = RattleAuthorityClient::spawn(&path, None)
+                .err()
+                .expect("non-executable file must fail spawn");
+            assert!(matches!(err, RattleAuthorityError::SpawnFailed { .. }));
+        }
+
+        #[test]
+        fn from_env_values_happy_path_with_pinned_sha256() {
+            let dir = tempdir().unwrap();
+            let script = write_mock_script(dir.path(), "env_ok.py", FULL_MOCK_BODY);
+            let digest = hash_file_sha256(&script).unwrap();
+
+            let mut client = RattleAuthorityClient::from_env_values(
+                Some(script.into_os_string()),
+                Some(OsString::from(digest)),
+            )
+            .expect("valid env config must succeed")
+            .expect("configured env must yield Some(client)");
+            assert!(client.ratio_within_total(4, 5).unwrap());
+            client.close().expect("clean EOF must exit 0");
         }
     }
 }
