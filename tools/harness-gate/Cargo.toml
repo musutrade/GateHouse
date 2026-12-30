@@ -14,6 +14,7 @@ exclude = [
     "fixtures/**",
     "fuzz/**",
     "quality-core/tests/**",
+    "rattle-authority/**",
 ]
 
 [package.metadata.docs.rs]
