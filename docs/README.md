@@ -1,7 +1,7 @@
 # Documentation / 文档目录
 
-> **Current release / 当前正式版：** Core **v0.15.2** is published and verified on [GitHub Releases](https://github.com/musutrade/GateHouse/releases/tag/v0.15.2) and [crates.io (`harness-gate`)](https://crates.io/crates/harness-gate/0.15.2).
-> See the [0.15.2 release notes](releases/0.15.2.zh-CN.md), [public verification receipt](releases/0.15.2-public-verification.md), and [release status](release-status.md).
+> **Current release / 当前正式版：** Core **v0.16.0** is published and verified on [GitHub Releases](https://github.com/musutrade/GateHouse/releases/tag/v0.16.0) and [crates.io (`harness-gate`)](https://crates.io/crates/harness-gate/0.16.0).
+> See the [0.16.0 release notes](releases/0.16.0.zh-CN.md), [public verification receipt](releases/0.16.0-public-verification.md), and [release status](release-status.md).
 
 GateHouse maintains the `harness-gate` Core CLI. External language collectors, runtime adapters, and ecosystem presets live in [GateProbes](https://github.com/musutrade/GateProbes) (see [repository migration](gatehouse-migration.md) and [migration acceptance](gatehouse-migration-acceptance.md)).
 
@@ -62,7 +62,7 @@ Start with the [English README](../README.md) or [中文 README](../README.zh-CN
 | --- | --- |
 | [Engineering Policy](engineering-policy.md) · [Python Retention & Oracle Review](quality/python-retention.md) | Normative red lines (fail-closed authority, CRAP `<= 30`, coverage `>= 80%`) and frozen C/D-class Python oracle retirement ledger |
 | [Core API Contracts](core-api-contracts.md) | Internal Rust Core module contracts and security invariants |
-| [Lean 4 Verified Kernels](../tools/harness-gate/quality-core/verified-kernels/Cargo.toml) · [Formal Contract](../tools/harness-gate/quality-core/verified-kernels/proofs/formal-contract.toml) | Formally verified comparison, verdict, policy aggregation, and debt-ratchet kernels (`gatehouse-verified-kernels`) |
+| [Lean 4 Verified Kernels](../tools/harness-gate/quality-core/verified-kernels/Cargo.toml) · [Formal Contract](../tools/harness-gate/quality-core/verified-kernels/proofs/formal-contract.toml) | Formally verified comparison, verdict, policy aggregation, debt-ratchet, evidence, plan, scheduler, lease, and adapter kernels (`gatehouse-verified-kernels`) |
 | [Contributing](../CONTRIBUTING.md) · [Pinned Regression Data](../test-data/README.md) | Building from source, running `nextest`/`clippy`/`run_core.py`, and managing offline test-data |
 | [CI Topology](quality/ci-topology/README.md) · [Docs-Only CI Routing](quality/ci-docs-routing.md) | Required CI checks, shard topology, and fast pure-docs CI routing |
 | [Release Governance](release-governance.md) | Protected release workflow, Sigstore provenance, and crates.io publication rules |

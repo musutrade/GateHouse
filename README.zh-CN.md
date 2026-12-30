@@ -5,7 +5,7 @@
 **用 Rust 编写的配置驱动、fail-closed 项目验证与架构守门 CLI：**
 `init -> verify -> 唯一项目裁决`。
 
-> **当前正式版**：Core **v0.15.2** 已在 [GitHub Releases](https://github.com/musutrade/GateHouse/releases/tag/v0.15.2) 与 [crates.io（`harness-gate`）](https://crates.io/crates/harness-gate/0.15.2) 发布并验签——详见 [0.15.2 发布说明](docs/releases/0.15.2.zh-CN.md)、[公开核验回执](docs/releases/0.15.2-public-verification.md)与[发布状态台账](docs/release-status.md)。
+> **当前正式版**：Core **v0.16.0** 已在 [GitHub Releases](https://github.com/musutrade/GateHouse/releases/tag/v0.16.0) 与 [crates.io（`harness-gate`）](https://crates.io/crates/harness-gate/0.16.0) 发布并验签——详见 [0.16.0 发布说明](docs/releases/0.16.0.zh-CN.md)、[公开核验回执](docs/releases/0.16.0-public-verification.md)与[发布状态台账](docs/release-status.md)。
 > 核心引擎开发位于 **GateHouse**；外部采集器与生态预设位于 **[GateProbes](https://github.com/musutrade/GateProbes)**。
 
 ---
@@ -14,7 +14,7 @@
 
 - **Rust 核心 fail-closed 权威裁决**：内建敏感信息扫描与架构审计始终先于外部命令执行；必需证据缺失、过期或不可验证时一律阻断（`FAIL`），绝不降级假绿。
 - **原生面向 AI 编程助手**：支持 `verify`/`step`/`hook --json` 结构化摘要、默认关闭的脱敏失败日志尾部 `--failure-tail-lines`、严格只读零副作用的 5 工具 stdio MCP 服务（`harness-gate mcp`）、幂等受管块 `AGENTS.md`/`CLAUDE.md` 生成器（`agent-guidance`）以及非权威局部文件诊断（`diagnose --file --json`）。
-- **Lean 4 形式化验证决策内核**：核心分数比较、步骤/豁免/门禁裁决、策略聚合与债务防反弹逻辑抽离为独立纯 Rust crate `gatehouse-verified-kernels`（`0.1.0`），通过 54 条 Lean 4 双向定理与 `Lean 4` + `nanoda_bin` 双核实证。
+- **Lean 4 形式化验证决策内核**：核心分数比较、步骤/豁免/门禁裁决、策略聚合、债务防反弹、证据完备性、计划证书、并发调度、租约归属与适配器重放时间窗逻辑抽离为独立纯 Rust crate `gatehouse-verified-kernels`（`0.2.0`），通过 103 条 Lean 4 双向定理与 `Lean 4` + `nanoda_bin` 双核实证。
 - **确定性架构与依赖图审计**：`.harness-gate/audit.toml`（v2）同时支持词法级正则/白名单规则与可选 Cargo workspace 直接依赖边分层禁环审计（`[[dependency_rules]]` / `dependency-graph/v1`）。
 - **语言无关编排模型**：执行流归 `flow.toml`，可选质量策略归 `quality.toml`；采集器只负责度量事实，Rust 核心掌控裁决与门槛。
 
@@ -25,18 +25,18 @@
 ### 从 crates.io 安装
 
 ```bash
-cargo install harness-gate --version 0.15.2 --locked
+cargo install harness-gate --version 0.16.0 --locked
 ```
 
 ### 预编译二进制（带摘要与 Sigstore 校验的安装器）
 
-可从 [v0.15.2](https://github.com/musutrade/GateHouse/releases/tag/v0.15.2) 直接下载 Linux（`x86_64`）、macOS（`x86_64` / `arm64`）、Windows（`x86_64`）二进制，或使用官方校验安装脚本：
+可从 [v0.16.0](https://github.com/musutrade/GateHouse/releases/tag/v0.16.0) 直接下载 Linux（`x86_64`）、macOS（`x86_64` / `arm64`）、Windows（`x86_64`）二进制，或使用官方校验安装脚本：
 
 ```bash
 curl --fail --show-error --location --proto '=https' --tlsv1.2 \
   -o /tmp/harness-gate-install.sh \
-  https://raw.githubusercontent.com/musutrade/GateHouse/v0.15.2/install.sh
-bash /tmp/harness-gate-install.sh --version v0.15.2
+  https://raw.githubusercontent.com/musutrade/GateHouse/v0.16.0/install.sh
+bash /tmp/harness-gate-install.sh --version v0.16.0
 harness-gate --version
 ```
 
@@ -47,7 +47,7 @@ sha256sum --check SHA256SUMS
 cosign verify-blob --signature harness-gate-linux-amd64.sig \
   --certificate harness-gate-linux-amd64.crt \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity 'https://github.com/musutrade/GateHouse/.github/workflows/release.yml@refs/tags/v0.15.2' \
+  --certificate-identity 'https://github.com/musutrade/GateHouse/.github/workflows/release.yml@refs/tags/v0.16.0' \
   harness-gate-linux-amd64
 ```
 
