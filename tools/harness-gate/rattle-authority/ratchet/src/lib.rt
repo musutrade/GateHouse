@@ -1,0 +1,337 @@
+//! Debt ratchet trend classification and monotonic no-regression decision kernel,
+//! ported from GateHouse `gatehouse-verified-kernels::ratchet`.
+
+#![total]
+
+use comparison::{CmpOp, CmpOrder};
+use core::marker::Model;
+
+/// Prior baseline state for an evaluated subject metric.
+#[derive(Copy, Clone, Drop)]
+pub enum Prior {
+    New,
+    Existing { base_pass: bool, order: CmpOrder },
+}
+
+impl Model for Prior {
+    ghost Value = { specs.Prior };
+    ghost New = { specs.Prior.New };
+    ghost Existing = { λ base_pass order. specs.Prior.Existing base_pass order };
+}
+
+/// Direction of metric movement from base to head.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum RatchetTrend {
+    New = 0,
+    Unchanged = 1,
+    Improved = 2,
+    Regressed = 3,
+}
+
+impl Model for RatchetTrend {
+    ghost Value = { specs.Trend };
+    ghost New = { specs.Trend.New };
+    ghost Unchanged = { specs.Trend.Unchanged };
+    ghost Improved = { specs.Trend.Improved };
+    ghost Regressed = { specs.Trend.Regressed };
+}
+
+/// Debt ledger classification for a ratchet-evaluated subject.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum RatchetDebt {
+    None = 0,
+    New = 1,
+    Resolved = 2,
+    Unchanged = 3,
+    Improved = 4,
+    Regressed = 5,
+}
+
+impl Model for RatchetDebt {
+    ghost Value = { specs.Debt };
+    ghost None = { specs.Debt.None };
+    ghost New = { specs.Debt.New };
+    ghost Resolved = { specs.Debt.Resolved };
+    ghost Unchanged = { specs.Debt.Unchanged };
+    ghost Improved = { specs.Debt.Improved };
+    ghost Regressed = { specs.Debt.Regressed };
+}
+
+/// Pure decision action mapped by the host to `pass`, `informational`, or
+/// the rule's configured `on_violation` state.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum RatchetAction {
+    Pass = 0,
+    LegacyInfo = 1,
+    Violation = 2,
+}
+
+impl Model for RatchetAction {
+    ghost Value = { specs.Action };
+    ghost Pass = { specs.Action.Pass };
+    ghost LegacyInfo = { specs.Action.LegacyInfo };
+    ghost Violation = { specs.Action.Violation };
+}
+
+/// Complete pure decision output of `ratchet_decision`.
+#[derive(Copy, Clone, Drop)]
+pub struct RatchetDecision {
+    pub trend: RatchetTrend,
+    pub debt: RatchetDebt,
+    pub remaining_debt: bool,
+    pub regression: bool,
+    pub legacy_debt_allowed: bool,
+    pub action: RatchetAction,
+}
+
+impl Model for RatchetDecision {
+    ghost Value = { specs.Decision };
+    ghost RatchetDecision = {
+        λ trend debt remaining_debt regression legacy_debt_allowed action.
+        record {
+            trend = trend;
+            debt = debt;
+            remaining_debt = remaining_debt;
+            regression = regression;
+            legacy_debt_allowed = legacy_debt_allowed;
+            action = action;
+        }
+    };
+}
+
+/// Classifies the ratchet trend from the rule operator, head compliance, and
+/// prior baseline comparison.
+pub fn ratchet_trend(op: CmpOp, head_pass: bool, prior: Prior) -> RatchetTrend
+    ensures { result ≡ specs.ratchet-trend op head_pass prior }
+{
+    match prior {
+        Prior::New => RatchetTrend::New,
+        Prior::Existing { base_pass, order } => match order {
+            CmpOrder::Equal => RatchetTrend::Unchanged,
+            CmpOrder::Less => match op {
+                CmpOp::Lt | CmpOp::Le => RatchetTrend::Improved,
+                CmpOp::Gt | CmpOp::Ge => RatchetTrend::Regressed,
+                CmpOp::Eq | CmpOp::Ne => {
+                    if head_pass == base_pass {
+                        RatchetTrend::Unchanged
+                    } else if head_pass {
+                        RatchetTrend::Improved
+                    } else {
+                        RatchetTrend::Regressed
+                    }
+                }
+            },
+            CmpOrder::Greater => match op {
+                CmpOp::Lt | CmpOp::Le => RatchetTrend::Regressed,
+                CmpOp::Gt | CmpOp::Ge => RatchetTrend::Improved,
+                CmpOp::Eq | CmpOp::Ne => {
+                    if head_pass == base_pass {
+                        RatchetTrend::Unchanged
+                    } else if head_pass {
+                        RatchetTrend::Improved
+                    } else {
+                        RatchetTrend::Regressed
+                    }
+                }
+            },
+        },
+    }
+}
+
+/// Computes the complete pure ratchet decision for a subject metric.
+pub fn ratchet_decision(
+    op: CmpOp,
+    head_pass: bool,
+    prior: Prior,
+    allow_legacy: bool,
+    deny_regression: bool,
+) -> RatchetDecision
+    ensures { result ≡ specs.ratchet-decision op head_pass prior allow_legacy deny_regression }
+{
+    let (base_failed, trend) = match prior {
+        Prior::New => (false, ratchet_trend(op, head_pass, Prior::New)),
+        Prior::Existing { base_pass, order } => (
+            !base_pass,
+            ratchet_trend(op, head_pass, Prior::Existing { base_pass, order }),
+        ),
+    };
+    let debt = if head_pass {
+        if base_failed {
+            RatchetDebt::Resolved
+        } else {
+            RatchetDebt::None
+        }
+    } else if base_failed {
+        match trend {
+            RatchetTrend::New => RatchetDebt::New,
+            RatchetTrend::Unchanged => RatchetDebt::Unchanged,
+            RatchetTrend::Improved => RatchetDebt::Improved,
+            RatchetTrend::Regressed => RatchetDebt::Regressed,
+        }
+    } else {
+        RatchetDebt::New
+    };
+    let remaining_debt = !head_pass;
+    let regression = match trend {
+        RatchetTrend::Regressed => true,
+        _ => false,
+    };
+    let legacy_debt_allowed = !head_pass && base_failed && !regression && allow_legacy;
+    let violated = (!head_pass && !legacy_debt_allowed) || (regression && deny_regression);
+    let action = if violated {
+        RatchetAction::Violation
+    } else if legacy_debt_allowed {
+        RatchetAction::LegacyInfo
+    } else {
+        RatchetAction::Pass
+    };
+    RatchetDecision {
+        trend,
+        debt,
+        remaining_debt,
+        regression,
+        legacy_debt_allowed,
+        action,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[partial]
+    fn trend_covers_new_equal_ordered_and_eq_ne_flips() {
+        assert!(match ratchet_trend(CmpOp::Le, false, Prior::New) {
+            RatchetTrend::New => true,
+            _ => false,
+        });
+        assert!(match ratchet_trend(
+            CmpOp::Le,
+            false,
+            Prior::Existing { base_pass: false, order: CmpOrder::Equal }
+        ) {
+            RatchetTrend::Unchanged => true,
+            _ => false,
+        });
+        assert!(match ratchet_trend(
+            CmpOp::Le,
+            false,
+            Prior::Existing { base_pass: false, order: CmpOrder::Less }
+        ) {
+            RatchetTrend::Improved => true,
+            _ => false,
+        });
+        assert!(match ratchet_trend(
+            CmpOp::Le,
+            false,
+            Prior::Existing { base_pass: false, order: CmpOrder::Greater }
+        ) {
+            RatchetTrend::Regressed => true,
+            _ => false,
+        });
+        assert!(match ratchet_trend(
+            CmpOp::Ge,
+            false,
+            Prior::Existing { base_pass: false, order: CmpOrder::Greater }
+        ) {
+            RatchetTrend::Improved => true,
+            _ => false,
+        });
+        assert!(match ratchet_trend(
+            CmpOp::Ge,
+            false,
+            Prior::Existing { base_pass: false, order: CmpOrder::Less }
+        ) {
+            RatchetTrend::Regressed => true,
+            _ => false,
+        });
+        assert!(match ratchet_trend(
+            CmpOp::Eq,
+            true,
+            Prior::Existing { base_pass: false, order: CmpOrder::Greater }
+        ) {
+            RatchetTrend::Improved => true,
+            _ => false,
+        });
+        assert!(match ratchet_trend(
+            CmpOp::Ne,
+            false,
+            Prior::Existing { base_pass: true, order: CmpOrder::Less }
+        ) {
+            RatchetTrend::Regressed => true,
+            _ => false,
+        });
+    }
+
+    #[test]
+    #[partial]
+    fn decision_enforces_no_rebound_and_legacy_regression_rules() {
+        let d_35 = ratchet_decision(
+            CmpOp::Le,
+            false,
+            Prior::Existing { base_pass: false, order: CmpOrder::Less },
+            true,
+            true,
+        );
+        assert!(match d_35.trend { RatchetTrend::Improved => true, _ => false });
+        assert!(match d_35.debt { RatchetDebt::Improved => true, _ => false });
+        assert!(d_35.remaining_debt);
+        assert!(!d_35.regression);
+        assert!(d_35.legacy_debt_allowed);
+        assert!(match d_35.action { RatchetAction::LegacyInfo => true, _ => false });
+
+        let d_38 = ratchet_decision(
+            CmpOp::Le,
+            false,
+            Prior::Existing { base_pass: false, order: CmpOrder::Greater },
+            true,
+            false,
+        );
+        assert!(match d_38.trend { RatchetTrend::Regressed => true, _ => false });
+        assert!(match d_38.debt { RatchetDebt::Regressed => true, _ => false });
+        assert!(d_38.remaining_debt);
+        assert!(d_38.regression);
+        assert!(!d_38.legacy_debt_allowed);
+        assert!(match d_38.action { RatchetAction::Violation => true, _ => false });
+
+        let d_25_deny = ratchet_decision(
+            CmpOp::Le,
+            true,
+            Prior::Existing { base_pass: true, order: CmpOrder::Greater },
+            true,
+            true,
+        );
+        assert!(match d_25_deny.debt { RatchetDebt::None => true, _ => false });
+        assert!(d_25_deny.regression);
+        assert!(match d_25_deny.action { RatchetAction::Violation => true, _ => false });
+
+        let d_25_allow = ratchet_decision(
+            CmpOp::Le,
+            true,
+            Prior::Existing { base_pass: true, order: CmpOrder::Greater },
+            true,
+            false,
+        );
+        assert!(match d_25_allow.action { RatchetAction::Pass => true, _ => false });
+
+        let d_30 = ratchet_decision(
+            CmpOp::Le,
+            true,
+            Prior::Existing { base_pass: false, order: CmpOrder::Less },
+            true,
+            true,
+        );
+        assert!(match d_30.debt { RatchetDebt::Resolved => true, _ => false });
+        assert!(!d_30.remaining_debt);
+        assert!(match d_30.action { RatchetAction::Pass => true, _ => false });
+
+        let d_new = ratchet_decision(CmpOp::Le, false, Prior::New, true, true);
+        assert!(match d_new.debt { RatchetDebt::New => true, _ => false });
+        assert!(!d_new.legacy_debt_allowed);
+        assert!(match d_new.action { RatchetAction::Violation => true, _ => false });
+    }
+}

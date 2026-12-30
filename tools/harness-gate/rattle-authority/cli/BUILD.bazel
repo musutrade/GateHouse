@@ -1,0 +1,20 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Rattle requires crate target names to be valid Rust identifiers (no hyphens).
+rattle_binary(
+    name = "gatehouse_rattle_authority",
+    o3 = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//comparison",
+        "//ratchet",
+        "//verdict",
+        "@rattle//library/std",
+    ],
+)
+
+alias(
+    name = "gatehouse-rattle-authority",
+    actual = ":gatehouse_rattle_authority",
+    visibility = ["//visibility:public"],
+)

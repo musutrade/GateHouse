@@ -1,0 +1,106 @@
+-- Formal specifications for GateHouse verdict & waiver safety algebra (AnTT).
+-- Covers signed `i64` timestamps (`ℤ`), severity lattice, and recursive slice folds
+-- over arbitrary-length `List StepOutcome` and `List ℕ` raw wire bytes.
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from RattleIntegers.Integer use eqb_ℤ, negative_part, positive_part, ℤ
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+pub data WaiverDecision : Type 0 where
+  Valid : WaiverDecision
+  Revoked : WaiverDecision
+  ScopeMismatch : WaiverDecision
+  SelfApproved : WaiverDecision
+  Expired : WaiverDecision
+
+pub data StepOutcome : Type 0 where
+  Pass : StepOutcome
+  Waived : StepOutcome
+  Cancelled : StepOutcome
+  Fail : StepOutcome
+
+pub data GateVerdict : Type 0 where
+  Pass : GateVerdict
+  Waived : GateVerdict
+  Cancelled : GateVerdict
+  Fail : GateVerdict
+
+abbrev pub ltb-ℤ : ℤ → ℤ → Bool
+ltb-ℤ a b = ltb (positive_part a + negative_part b) (positive_part b + negative_part a)
+
+abbrev pub parser-ok : ℕ → ℕ → Bool → Bool
+parser-ok observed minimum parse-ok =
+  cond parse-ok (cond (ltb observed minimum) false true) false
+
+abbrev pub eval-waiver : Bool → Bool → Bool → ℤ → ℕ → ℤ → ℕ → WaiverDecision
+eval-waiver revoked scope-matches self-approved now-s now-ns exp-s exp-ns =
+  cond revoked WaiverDecision.Revoked
+    (cond scope-matches
+      (cond self-approved WaiverDecision.SelfApproved
+        (cond (ltb-ℤ now-s exp-s) WaiverDecision.Valid
+          (cond (eqb_ℤ now-s exp-s)
+            (cond (ltb now-ns exp-ns) WaiverDecision.Valid WaiverDecision.Expired)
+            WaiverDecision.Expired)))
+      WaiverDecision.ScopeMismatch)
+
+abbrev pub is-waiver-valid : WaiverDecision → Bool
+is-waiver-valid WaiverDecision.Valid = true
+is-waiver-valid _ = false
+
+abbrev pub can-waive : Bool → Bool → Bool → Bool → Bool → ℤ → ℕ → ℤ → ℕ → Bool
+can-waive passed cancelled revoked scope-matches self-approved now-s now-ns exp-s exp-ns =
+  cond passed false
+    (cond cancelled false
+      (is-waiver-valid (eval-waiver revoked scope-matches self-approved now-s now-ns exp-s exp-ns)))
+
+abbrev pub eval-step : Bool → Bool → Bool → Bool → Bool → ℕ → ℕ → Bool → StepOutcome
+eval-step process-ok timed-out cancelled parser-req parser-ok-flag observed minimum waiver-valid =
+  cond cancelled StepOutcome.Cancelled
+    (let raw-pass = cond process-ok
+           (cond timed-out false
+             (cond parser-req (parser-ok observed minimum parser-ok-flag) true))
+           false in
+     cond raw-pass StepOutcome.Pass
+       (cond waiver-valid StepOutcome.Waived StepOutcome.Fail))
+
+abbrev pub combine-step : GateVerdict → StepOutcome → GateVerdict
+combine-step GateVerdict.Fail _ = GateVerdict.Fail
+combine-step GateVerdict.Cancelled StepOutcome.Fail = GateVerdict.Fail
+combine-step GateVerdict.Cancelled _ = GateVerdict.Cancelled
+combine-step GateVerdict.Waived StepOutcome.Fail = GateVerdict.Fail
+combine-step GateVerdict.Waived StepOutcome.Cancelled = GateVerdict.Cancelled
+combine-step GateVerdict.Waived _ = GateVerdict.Waived
+combine-step GateVerdict.Pass StepOutcome.Fail = GateVerdict.Fail
+combine-step GateVerdict.Pass StepOutcome.Cancelled = GateVerdict.Cancelled
+combine-step GateVerdict.Pass StepOutcome.Waived = GateVerdict.Waived
+combine-step GateVerdict.Pass StepOutcome.Pass = GateVerdict.Pass
+
+abbrev pub finalize-verdict : GateVerdict → Bool → GateVerdict
+finalize-verdict steps-verdict evidence-complete =
+  cond evidence-complete steps-verdict GateVerdict.Fail
+
+abbrev pub decide-verdict : Bool → Bool → Bool → Bool → GateVerdict
+decide-verdict evidence-complete all-satisfied any-waived any-cancelled =
+  let execution = cond all-satisfied
+        (cond any-waived GateVerdict.Waived GateVerdict.Pass)
+        (cond any-cancelled GateVerdict.Cancelled GateVerdict.Fail) in
+  finalize-verdict execution evidence-complete
+
+-- Recursive specification for folding an arbitrary-length slice of step outcomes.
+abbrev pub fold-steps : GateVerdict → List StepOutcome → GateVerdict
+fold-steps acc [] = acc
+fold-steps acc (s ∷ rest) = fold-steps (combine-step acc s) rest
+
+-- Fail-closed raw step byte decoder (`0=Pass, 1=Waived, 2=Cancelled, _=Fail`).
+abbrev pub decode-step-spec : ℕ → StepOutcome
+decode-step-spec tag =
+  cond (eqb tag 0) StepOutcome.Pass
+    (cond (eqb tag 1) StepOutcome.Waived
+      (cond (eqb tag 2) StepOutcome.Cancelled StepOutcome.Fail))
+
+-- Recursive specification for folding an arbitrary-length slice of raw step bytes.
+abbrev pub fold-raw-steps : GateVerdict → List ℕ → GateVerdict
+fold-raw-steps acc [] = acc
+fold-raw-steps acc (b ∷ rest) = fold-raw-steps (combine-step acc (decode-step-spec b)) rest
