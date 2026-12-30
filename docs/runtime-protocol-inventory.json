@@ -3,7 +3,7 @@
   "issue": "musutrade/GateHouse#216",
   "parent_issue": "musutrade/GateHouse#207",
   "coordinated_issue": "musutrade/GateHouse#65",
-  "core_version": "0.16.0",
+  "core_version": "0.17.0",
   "runtime_protocol_crate_version": "0.6.2",
   "engineering_policy_semantics": "unchanged",
   "global_invariants": {

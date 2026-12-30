@@ -14,7 +14,7 @@
 
 - **Rust 核心 fail-closed 权威裁决**：内建敏感信息扫描与架构审计始终先于外部命令执行；必需证据缺失、过期或不可验证时一律阻断（`FAIL`），绝不降级假绿。
 - **原生面向 AI 编程助手**：支持 `verify`/`step`/`hook --json` 结构化摘要、默认关闭的脱敏失败日志尾部 `--failure-tail-lines`、严格只读零副作用的 5 工具 stdio MCP 服务（`harness-gate mcp`）、幂等受管块 `AGENTS.md`/`CLAUDE.md` 生成器（`agent-guidance`）以及非权威局部文件诊断（`diagnose --file --json`）。
-- **Lean 4 形式化验证决策内核**：核心分数比较、步骤/豁免/门禁裁决、策略聚合、债务防反弹、证据完备性、计划证书、并发调度、租约归属与适配器重放时间窗逻辑抽离为独立纯 Rust crate `gatehouse-verified-kernels`（`0.2.0`），通过 103 条 Lean 4 双向定理与 `Lean 4` + `nanoda_bin` 双核实证。
+- **双链形式化验证决策内核**：核心分数比较、步骤/豁免/门禁裁决、策略聚合、债务防反弹、证据完备性、计划证书、并发调度、租约归属与适配器重放时间窗逻辑抽离为独立纯 Rust crate `gatehouse-verified-kernels`（`0.2.0`），通过 103 条 Lean 4 双向定理与 `Lean 4` + `nanoda_bin` 双核实证；在 Linux x86-64（AVX2）环境下，还可通过环境变量按需启用独立进程版 [Rattle Authority](tools/harness-gate/rattle-authority/README.md)（`GATEHOUSE_RATTLE_AUTHORITY` + `GATEHOUSE_RATTLE_AUTHORITY_SHA256`，支持 `enforce`/`shadow` 双模式与 Linux `memfd` 防 TOCTOU 密封执行，无需改动既有项目配置），获得端到端机器码 `.verdict` 校验。
 - **确定性架构与依赖图审计**：`.harness-gate/audit.toml`（v2）同时支持词法级正则/白名单规则与可选 Cargo workspace 直接依赖边分层禁环审计（`[[dependency_rules]]` / `dependency-graph/v1`）。
 - **语言无关编排模型**：执行流归 `flow.toml`，可选质量策略归 `quality.toml`；采集器只负责度量事实，Rust 核心掌控裁决与门槛。
 

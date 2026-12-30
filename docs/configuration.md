@@ -980,3 +980,31 @@ Use [verify --plan](verification-plan.md) to inspect the effective scope/profile
 For agent and automation loops, `harness-gate verify --json` (and `check --json`), `harness-gate step <id> --json`, and `harness-gate hook --json` execute verification and emit a single [verification-result-summary/v1](../schema/verification-result-summary.schema.json) JSON object on stdout. Callers requiring a read-only preview must continue to pass `--plan`. Optional bounded, redacted failure excerpts are opt-in via `--failure-tail-lines <N>` (default `0`, prohibited for `builtin.secret-scan`).
 
 `harness-gate secrets --json` preserves `passed` and `findings` (`Vec<String>` of affected files with empty stderr on failure) and adds location-only `details` (`[{ "file", "line", "rule_id" }]`, 1-based starting line of the complete match counted by `0x0A` raw source bytes, deterministically sorted/deduplicated, and capped at 1000 detail entries—truncating only `details` with `details_truncated: true` while keeping every affected file in `findings`) without ever outputting matched values, snippets, or reversible digests.
+
+## 18. Opt-in Rattle Authority (Linux x86-64)
+
+By default, `harness-gate` evaluates all 9 decision kernels in-process using
+`gatehouse-verified-kernels` (pure Rust, Lean 4 verified) with zero external
+dependencies or child processes across Linux, macOS, and Windows.
+
+On Linux x86-64 (AVX2) hosts, operators may opt into the standalone
+machine-checked Rattle authority binary (`gatehouse_rattle_authority`, carrying
+an end-to-end `.verdict` down to x86-64 machine code with zero foreign axioms)
+without modifying any project `flow.toml` or `quality.toml` files:
+
+| Environment variable | Default | Meaning |
+| --- | --- | --- |
+| `GATEHOUSE_RATTLE_AUTHORITY` | unset | Path to the compiled `gatehouse_rattle_authority` executable. When unset or empty, GateHouse runs its default pure-Rust kernels with zero overhead. |
+| `GATEHOUSE_RATTLE_AUTHORITY_SHA256` | unset | Optional 64-char hex SHA-256 digest of the authority binary. Verified before execution; on Linux the verified bytes are copied into a sealed anonymous `memfd` (`F_SEAL_WRITE\|F_SEAL_SHRINK\|F_SEAL_GROW\|F_SEAL_SEAL`) and executed via read-only `/proc/self/fd/<fd>` to eliminate local TOCTOU races. |
+| `GATEHOUSE_RATTLE_AUTHORITY_MODE` | `enforce` (when binary is set) | `enforce` delegates all 9 decision kernels and verified batch folds (`GHRA` v2) directly to the Rattle authority process; `shadow` runs both Rust and Rattle and fails closed immediately on any divergence. |
+
+Fail-closed rules:
+
+- Setting `GATEHOUSE_RATTLE_AUTHORITY_SHA256` or `GATEHOUSE_RATTLE_AUTHORITY_MODE` without `GATEHOUSE_RATTLE_AUTHORITY` fails closed instead of silently falling back to Rust.
+- Missing files, non-regular files, SHA-256 mismatches, invalid modes, child crashes, malformed frames, or `shadow` divergences always return an error and block verification; GateHouse never silently downgrades to Rust when Rattle authority is configured.
+
+Build and verify the Rattle authority binary locally (requires Bazel 9.3.1 and an Open Rattle checkout):
+
+    python3 tools/formal/verify_rattle_authority.py --output /tmp/rattle-verify.json
+
+See [tools/harness-gate/rattle-authority/README.md](../tools/harness-gate/rattle-authority/README.md) for the `GHRA` v2 wire protocol, 9 proved `#![total]` kernels, and 5 loop-invariant proofs.

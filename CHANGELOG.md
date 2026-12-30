@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.17.0 (candidate)
+
+- **Opt-in Rattle Authority (9/9 verified `#![total]` kernels, 5 proved loops, `GHRA` v2, Linux sealed `memfd`, `enforce`/`shadow` runtime wiring) (#235, #236, #237):**
+  - Add standalone Bazel/Rattle module `tools/harness-gate/rattle-authority/` covering all 9 GateHouse decision kernels (`comparison`, `ratchet`, `verdict`, `policy`, `evidence`, `plan`, `scheduler`, `lease`, `adapter`) plus 5 loop-invariant proofs (`compare_canonical_digits`, `fold_step_verdicts`, `fold_policy_entries`, `fold_evidence_verdicts`, `verify_plan_certificate_batch`), compiled into a single `-O3` binary (`gatehouse_rattle_authority`) with an end-to-end x86-64 `.verdict` and zero foreign axioms.
+  - Add fail-closed Rust client (`harness_gate::quality::rattle_authority`) implementing `GHRA` v2 (20 opcodes, `capabilities = 0x01FF`, bounded batch lengths `<= 65_536`) with pre-spawn SHA-256 verification and Linux TOCTOU-free `memfd_create` + `F_SEAL_*` execution via read-only `/proc/self/fd/<fd>`.
+  - Wire reusable process-wide `AuthorityRuntime` (`harness_gate::quality::authority_runtime`) into live `quality-core` (`comparison`, `ratchet`, `policy`), `verify` (`waiver`, `plan`, `scheduler`, `mod`), `service::lease`, and `process::adapter` decision paths via opt-in `GATEHOUSE_RATTLE_AUTHORITY`, `GATEHOUSE_RATTLE_AUTHORITY_SHA256`, and `GATEHOUSE_RATTLE_AUTHORITY_MODE=enforce|shadow` — preserving 100% zero-overhead backwards compatibility when unset and strict fail-closed rejection (never silently falling back to Rust) when configured.
+  - Add standalone fail-closed verifier `tools/formal/verify_rattle_authority.py`, isolated `workflow_dispatch`-only `.github/workflows/rattle-authority-advisory.yml`, exhaustive differential parity tests (`rattle_authority_differential`), and live `enforce`/`shadow` CLI runtime tests (`rattle_authority_runtime`).
+  - Document opt-in Rattle Authority configuration in [docs/configuration.md](docs/configuration.md#18-opt-in-rattle-authority-linux-x86-64), [docs/README.md](docs/README.md), and root `README.md` / `README.zh-CN.md`.
+- See [0.17.0 candidate release notes](docs/releases/0.17.0.zh-CN.md).
+
 ## 0.16.0 (published 2026-12-29)
 
 - **Lean 4 formally verified kernels Phase 2 & Phase 3 (#202, #226, #227, #224):**

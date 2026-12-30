@@ -15,6 +15,13 @@ This page tracks the **currently published** GateHouse Core releases, ecosystem 
 
 ---
 
+## Core 0.17.0 candidate (unreleased)
+
+Prepared on branch `release/core-0.17.0` on top of Core `0.16.0` (`v0.16.0` + PRs #234–#237).
+Bumps `harness-gate` to `0.17.0` while retaining pinned `gatehouse-verified-kernels =0.2.0`, `gatehouse-runtime-protocol =0.6.2`, and published [onboarding-presets 1.0.14](releases/onboarding-presets-1.0.14-acceptance.md).
+Delivers the opt-in Linux x86-64 [Rattle Authority](../tools/harness-gate/rattle-authority/README.md) (`GHRA` v2, all 9 `#![total]` kernels + 5 verified loops with end-to-end `.verdict` and zero foreign axioms), Linux TOCTOU-free sealed `memfd` execution, live `enforce`/`shadow` runtime wiring across all 9 decision kernels, automated verifier [verify_rattle_authority.py](../tools/formal/verify_rattle_authority.py), and isolated `.github/workflows/rattle-authority-advisory.yml` — with 100% backwards compatibility when unset.
+See [0.17.0 candidate release notes](releases/0.17.0.zh-CN.md). Downloaded Core `0.17.0` and crates.io acceptance remain pending until `v0.17.0` is tagged and published.
+
 ## Core 0.16.0 published and accepted
 
 [Core v0.16.0](https://github.com/musutrade/GateHouse/releases/tag/v0.16.0) and
