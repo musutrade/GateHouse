@@ -6,7 +6,7 @@ This page tracks the **currently published** GateHouse Core releases, ecosystem 
 
 | Component | Published Version | Distribution | Source / Verification |
 | --- | --- | --- | --- |
-| `harness-gate` (Core CLI & crate) | **0.16.0** | [GitHub `v0.16.0`](https://github.com/musutrade/GateHouse/releases/tag/v0.16.0) · [crates.io](https://crates.io/crates/harness-gate/0.16.0) | `eeb3721` (PR #233) · [public receipt](releases/0.16.0-public-verification.md) · [release notes](releases/0.16.0.zh-CN.md) |
+| `harness-gate` (Core CLI & crate) | **0.17.0** | [GitHub `v0.17.0`](https://github.com/musutrade/GateHouse/releases/tag/v0.17.0) · [crates.io](https://crates.io/crates/harness-gate/0.17.0) | `dde4b54` (PR #238) · [public receipt](releases/0.17.0-public-verification.md) · [release notes](releases/0.17.0.zh-CN.md) |
 | `gatehouse-runtime-protocol` | **0.6.2** | [crates.io](https://crates.io/crates/gatehouse-runtime-protocol/0.6.2) | Published alongside Core `0.16.0` |
 | `gatehouse-verified-kernels` | **0.2.0** | [crates.io](https://crates.io/crates/gatehouse-verified-kernels/0.2.0) | Lean 4 formally verified comparison, verdict, aggregation, ratchet, evidence, plan, scheduler, lease & adapter kernels (103 theorems) |
 | `onboarding-presets` (GateProbes) | **1.0.15** | [GateProbes `onboarding-presets-v1.0.15`](https://github.com/musutrade/GateProbes/releases/tag/onboarding-presets-v1.0.15) | [29-step acceptance receipt](releases/onboarding-presets-1.0.15-acceptance.md) |
@@ -15,12 +15,23 @@ This page tracks the **currently published** GateHouse Core releases, ecosystem 
 
 ---
 
-## Core 0.17.0 candidate (unreleased)
+## Core 0.17.0 published and accepted
 
-Prepared on branch `release/core-0.17.0` on top of Core `0.16.0` (`v0.16.0` + PRs #234–#237).
-Bumps `harness-gate` to `0.17.0` while retaining pinned `gatehouse-verified-kernels =0.2.0` and `gatehouse-runtime-protocol =0.6.2`, and pinning published [onboarding-presets 1.0.15](releases/onboarding-presets-1.0.15-acceptance.md) for exact Core `0.17.0` compatibility.
-Delivers the opt-in Linux x86-64 [Rattle Authority](../tools/harness-gate/rattle-authority/README.md) (`GHRA` v2, all 9 `#![total]` kernels + 5 verified loops with end-to-end `.verdict` and zero foreign axioms), Linux TOCTOU-free sealed `memfd` execution, live `enforce`/`shadow` runtime wiring across all 9 decision kernels, automated verifier [verify_rattle_authority.py](../tools/formal/verify_rattle_authority.py), and isolated `.github/workflows/rattle-authority-advisory.yml` — with 100% backwards compatibility when unset.
-See [0.17.0 candidate release notes](releases/0.17.0.zh-CN.md). Downloaded Core `0.17.0` and crates.io acceptance remain pending until `v0.17.0` is tagged and published.
+[Core v0.17.0](https://github.com/musutrade/GateHouse/releases/tag/v0.17.0) and
+crates.io (`harness-gate 0.17.0`, reusing `gatehouse-runtime-protocol 0.6.2` and
+`gatehouse-verified-kernels 0.2.0`) are published from
+`dde4b548994444337ab85734e2ba17f374649859` (PR #238).
+Exact-main CI `52772639110` and release `52774092171` passed on attempt 1 (9/9 jobs).
+Downloaded Linux binary verification (`6e2db65e...`), `SHA256SUMS`, GitHub build
+provenance attestations (all 4 platform binaries), and downloaded
+[onboarding-presets 1.0.15](releases/onboarding-presets-1.0.15-acceptance.md)
+(29 real steps) passed. Delivers the opt-in Linux x86-64
+[Rattle Authority](../tools/harness-gate/rattle-authority/README.md) (`GHRA` v2,
+9/9 `#![total]` kernels + 5 verified loops, Linux sealed `memfd`, live
+`enforce`/`shadow` runtime wiring) with 100% backwards compatibility when unset.
+See the [0.17.0 release notes](releases/0.17.0.zh-CN.md) and
+[public verification receipt](releases/0.17.0-public-verification.md) for
+identities and limits.
 
 ## Core 0.16.0 published and accepted
 
@@ -99,6 +110,7 @@ see the [downloaded compatibility receipt](releases/onboarding-presets-1.0.10-ac
 
 ## Compatibility
 
+- **Core `v0.17.0`** pairs with `gatehouse-runtime-protocol 0.6.2`, `gatehouse-verified-kernels 0.2.0`, and GateProbes `onboarding-presets 1.0.15` (verified with 29 real steps on Linux x86_64; see [0.17.0 public receipt](releases/0.17.0-public-verification.md)).
 - **Core `v0.16.0`** pairs with `gatehouse-runtime-protocol 0.6.2`, `gatehouse-verified-kernels 0.2.0`, and GateProbes `onboarding-presets 1.0.14` (verified with 29 real steps on Linux x86_64; see [0.16.0 public receipt](releases/0.16.0-public-verification.md)).
 - **Core `v0.15.2`** pairs with `gatehouse-runtime-protocol 0.6.1`, `gatehouse-verified-kernels 0.1.0`, and GateProbes `onboarding-presets 1.0.13` (verified with 29 real steps on Linux x86_64; see [0.15.2 public receipt](releases/0.15.2-public-verification.md)).
 - **Core `v0.14.1`** pairs with `onboarding-presets 1.0.10`, `runtime-importer 0.7.0`, and `podman-lifecycle 0.3.0` (verified on Linux x86_64 rootless Podman 5.7.0 normal lifecycle).

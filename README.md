@@ -5,7 +5,7 @@
 **Configuration-driven, fail-closed project verification CLI written in Rust:**
 `init -> verify -> one project decision`.
 
-> **Current release:** Core **v0.16.0** is published on [GitHub Releases](https://github.com/musutrade/GateHouse/releases/tag/v0.16.0) and [crates.io (`harness-gate`)](https://crates.io/crates/harness-gate/0.16.0) — see [release notes](docs/releases/0.16.0.zh-CN.md), [public verification receipt](docs/releases/0.16.0-public-verification.md), and [release status](docs/release-status.md).
+> **Current release:** Core **v0.17.0** is published on [GitHub Releases](https://github.com/musutrade/GateHouse/releases/tag/v0.17.0) and [crates.io (`harness-gate`)](https://crates.io/crates/harness-gate/0.17.0) — see [release notes](docs/releases/0.17.0.zh-CN.md), [public verification receipt](docs/releases/0.17.0-public-verification.md), and [release status](docs/release-status.md).
 > Active Core development lives in **GateHouse**; external collectors and ecosystem presets live in **[GateProbes](https://github.com/musutrade/GateProbes)**.
 
 ---
@@ -25,18 +25,18 @@
 ### From crates.io
 
 ```bash
-cargo install harness-gate --version 0.16.0 --locked
+cargo install harness-gate --version 0.17.0 --locked
 ```
 
 ### Pre-built Binaries (Verified Installer)
 
-Download pre-built binaries for Linux (`x86_64`), macOS (`x86_64`, `arm64`), and Windows (`x86_64`) from [v0.16.0](https://github.com/musutrade/GateHouse/releases/tag/v0.16.0), or use the checksum- and Sigstore-verified installer:
+Download pre-built binaries for Linux (`x86_64`), macOS (`x86_64`, `arm64`), and Windows (`x86_64`) from [v0.17.0](https://github.com/musutrade/GateHouse/releases/tag/v0.17.0), or use the checksum- and Sigstore-verified installer:
 
 ```bash
 curl --fail --show-error --location --proto '=https' --tlsv1.2 \
   -o /tmp/harness-gate-install.sh \
-  https://raw.githubusercontent.com/musutrade/GateHouse/v0.16.0/install.sh
-bash /tmp/harness-gate-install.sh --version v0.16.0
+  https://raw.githubusercontent.com/musutrade/GateHouse/v0.17.0/install.sh
+bash /tmp/harness-gate-install.sh --version v0.17.0
 harness-gate --version
 ```
 
@@ -47,7 +47,7 @@ sha256sum --check SHA256SUMS
 cosign verify-blob --signature harness-gate-linux-amd64.sig \
   --certificate harness-gate-linux-amd64.crt \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity 'https://github.com/musutrade/GateHouse/.github/workflows/release.yml@refs/tags/v0.16.0' \
+  --certificate-identity 'https://github.com/musutrade/GateHouse/.github/workflows/release.yml@refs/tags/v0.17.0' \
   harness-gate-linux-amd64
 ```
 

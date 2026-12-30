@@ -1,7 +1,7 @@
 # Documentation / 文档目录
 
-> **Current release / 当前正式版：** Core **v0.16.0** is published and verified on [GitHub Releases](https://github.com/musutrade/GateHouse/releases/tag/v0.16.0) and [crates.io (`harness-gate`)](https://crates.io/crates/harness-gate/0.16.0).
-> See the [0.16.0 release notes](releases/0.16.0.zh-CN.md), [public verification receipt](releases/0.16.0-public-verification.md), and [release status](release-status.md).
+> **Current release / 当前正式版：** Core **v0.17.0** is published and verified on [GitHub Releases](https://github.com/musutrade/GateHouse/releases/tag/v0.17.0) and [crates.io (`harness-gate`)](https://crates.io/crates/harness-gate/0.17.0).
+> See the [0.17.0 release notes](releases/0.17.0.zh-CN.md), [public verification receipt](releases/0.17.0-public-verification.md), and [release status](release-status.md).
 
 GateHouse maintains the `harness-gate` Core CLI. External language collectors, runtime adapters, and ecosystem presets live in [GateProbes](https://github.com/musutrade/GateProbes) (see [repository migration](gatehouse-migration.md) and [migration acceptance](gatehouse-migration-acceptance.md)).
 

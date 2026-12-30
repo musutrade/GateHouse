@@ -5,7 +5,7 @@
 **用 Rust 编写的配置驱动、fail-closed 项目验证与架构守门 CLI：**
 `init -> verify -> 唯一项目裁决`。
 
-> **当前正式版**：Core **v0.16.0** 已在 [GitHub Releases](https://github.com/musutrade/GateHouse/releases/tag/v0.16.0) 与 [crates.io（`harness-gate`）](https://crates.io/crates/harness-gate/0.16.0) 发布并验签——详见 [0.16.0 发布说明](docs/releases/0.16.0.zh-CN.md)、[公开核验回执](docs/releases/0.16.0-public-verification.md)与[发布状态台账](docs/release-status.md)。
+> **当前正式版**：Core **v0.17.0** 已在 [GitHub Releases](https://github.com/musutrade/GateHouse/releases/tag/v0.17.0) 与 [crates.io（`harness-gate`）](https://crates.io/crates/harness-gate/0.17.0) 发布并验签——详见 [0.17.0 发布说明](docs/releases/0.17.0.zh-CN.md)、[公开核验回执](docs/releases/0.17.0-public-verification.md)与[发布状态台账](docs/release-status.md)。
 > 核心引擎开发位于 **GateHouse**；外部采集器与生态预设位于 **[GateProbes](https://github.com/musutrade/GateProbes)**。
 
 ---
@@ -25,18 +25,18 @@
 ### 从 crates.io 安装
 
 ```bash
-cargo install harness-gate --version 0.16.0 --locked
+cargo install harness-gate --version 0.17.0 --locked
 ```
 
 ### 预编译二进制（带摘要与 Sigstore 校验的安装器）
 
-可从 [v0.16.0](https://github.com/musutrade/GateHouse/releases/tag/v0.16.0) 直接下载 Linux（`x86_64`）、macOS（`x86_64` / `arm64`）、Windows（`x86_64`）二进制，或使用官方校验安装脚本：
+可从 [v0.17.0](https://github.com/musutrade/GateHouse/releases/tag/v0.17.0) 直接下载 Linux（`x86_64`）、macOS（`x86_64` / `arm64`）、Windows（`x86_64`）二进制，或使用官方校验安装脚本：
 
 ```bash
 curl --fail --show-error --location --proto '=https' --tlsv1.2 \
   -o /tmp/harness-gate-install.sh \
-  https://raw.githubusercontent.com/musutrade/GateHouse/v0.16.0/install.sh
-bash /tmp/harness-gate-install.sh --version v0.16.0
+  https://raw.githubusercontent.com/musutrade/GateHouse/v0.17.0/install.sh
+bash /tmp/harness-gate-install.sh --version v0.17.0
 harness-gate --version
 ```
 
@@ -47,7 +47,7 @@ sha256sum --check SHA256SUMS
 cosign verify-blob --signature harness-gate-linux-amd64.sig \
   --certificate harness-gate-linux-amd64.crt \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity 'https://github.com/musutrade/GateHouse/.github/workflows/release.yml@refs/tags/v0.16.0' \
+  --certificate-identity 'https://github.com/musutrade/GateHouse/.github/workflows/release.yml@refs/tags/v0.17.0' \
   harness-gate-linux-amd64
 ```
 
