@@ -307,6 +307,7 @@
         "quality-core/project.rs",
         "quality-core/project_report.rs",
         "quality-core/ratchet.rs",
+        "quality-core/rattle_authority.rs",
         "quality-core/replay.rs",
         "quality-core/schema.rs",
         "quality-core/verified-kernels/src/adapter.rs",

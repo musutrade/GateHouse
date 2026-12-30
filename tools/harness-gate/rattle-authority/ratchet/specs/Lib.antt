@@ -1,0 +1,110 @@
+-- Formal specifications for GateHouse ratchet kernel (AnTT).
+-- Reuses `Op` and `Order` from `Rattle.comparison.specs` with algebraic
+-- data types (payload enum `Prior` and 6-field `Decision` record).
+
+from Rattle.comparison.specs use Op, Order
+from std.Bool use Bool, cond, false, true
+
+pub data Prior : Type 0 where
+  New : Prior
+  Existing : Bool → Order → Prior
+
+pub data Trend : Type 0 where
+  New : Trend
+  Unchanged : Trend
+  Improved : Trend
+  Regressed : Trend
+
+pub data Debt : Type 0 where
+  None : Debt
+  New : Debt
+  Resolved : Debt
+  Unchanged : Debt
+  Improved : Debt
+  Regressed : Debt
+
+pub data Action : Type 0 where
+  Pass : Action
+  LegacyInfo : Action
+  Violation : Action
+
+pub record Decision : Type 0 where
+  pub trend : Trend
+  pub debt : Debt
+  pub remaining_debt : Bool
+  pub regression : Bool
+  pub legacy_debt_allowed : Bool
+  pub action : Action
+
+abbrev pub not-b : Bool → Bool
+not-b true = false
+not-b false = true
+
+abbrev pub and-b : Bool → Bool → Bool
+and-b true b = b
+and-b false _ = false
+
+abbrev pub or-b : Bool → Bool → Bool
+or-b true _ = true
+or-b false b = b
+
+abbrev pub eq-b : Bool → Bool → Bool
+eq-b true true = true
+eq-b false false = true
+eq-b _ _ = false
+
+abbrev pub trend-eq-flip : Bool → Bool → Trend
+trend-eq-flip head-pass base-pass =
+  cond (eq-b head-pass base-pass) Trend.Unchanged
+    (cond head-pass Trend.Improved Trend.Regressed)
+
+abbrev pub ratchet-trend : Op → Bool → Prior → Trend
+ratchet-trend _ _ Prior.New = Trend.New
+ratchet-trend _ _ (Prior.Existing _ Order.Equal) = Trend.Unchanged
+ratchet-trend Op.Lt _ (Prior.Existing _ Order.Less) = Trend.Improved
+ratchet-trend Op.Le _ (Prior.Existing _ Order.Less) = Trend.Improved
+ratchet-trend Op.Gt _ (Prior.Existing _ Order.Less) = Trend.Regressed
+ratchet-trend Op.Ge _ (Prior.Existing _ Order.Less) = Trend.Regressed
+ratchet-trend Op.Eq head-pass (Prior.Existing base-pass Order.Less) = trend-eq-flip head-pass base-pass
+ratchet-trend Op.Ne head-pass (Prior.Existing base-pass Order.Less) = trend-eq-flip head-pass base-pass
+ratchet-trend Op.Lt _ (Prior.Existing _ Order.Greater) = Trend.Regressed
+ratchet-trend Op.Le _ (Prior.Existing _ Order.Greater) = Trend.Regressed
+ratchet-trend Op.Gt _ (Prior.Existing _ Order.Greater) = Trend.Improved
+ratchet-trend Op.Ge _ (Prior.Existing _ Order.Greater) = Trend.Improved
+ratchet-trend Op.Eq head-pass (Prior.Existing base-pass Order.Greater) = trend-eq-flip head-pass base-pass
+ratchet-trend Op.Ne head-pass (Prior.Existing base-pass Order.Greater) = trend-eq-flip head-pass base-pass
+
+abbrev pub is-regressed : Trend → Bool
+is-regressed Trend.Regressed = true
+is-regressed _ = false
+
+abbrev pub debt-from-trend : Trend → Debt
+debt-from-trend Trend.New = Debt.New
+debt-from-trend Trend.Unchanged = Debt.Unchanged
+debt-from-trend Trend.Improved = Debt.Improved
+debt-from-trend Trend.Regressed = Debt.Regressed
+
+abbrev pub base-failed-of : Prior → Bool
+base-failed-of Prior.New = false
+base-failed-of (Prior.Existing base-pass _) = not-b base-pass
+
+abbrev pub ratchet-decision : Op → Bool → Prior → Bool → Bool → Decision
+ratchet-decision op head-pass prior allow-legacy deny-regression =
+  let base-failed = base-failed-of prior in
+  let trend = ratchet-trend op head-pass prior in
+  let debt = cond head-pass
+        (cond base-failed Debt.Resolved Debt.None)
+        (cond base-failed (debt-from-trend trend) Debt.New) in
+  let remaining-debt = not-b head-pass in
+  let regression = is-regressed trend in
+  let legacy-allowed = and-b (not-b head-pass) (and-b base-failed (and-b (not-b regression) allow-legacy)) in
+  let violated = or-b (and-b (not-b head-pass) (not-b legacy-allowed)) (and-b regression deny-regression) in
+  let action = cond violated Action.Violation (cond legacy-allowed Action.LegacyInfo Action.Pass) in
+  record {
+    trend = trend;
+    debt = debt;
+    remaining_debt = remaining-debt;
+    regression = regression;
+    legacy_debt_allowed = legacy-allowed;
+    action = action;
+  }

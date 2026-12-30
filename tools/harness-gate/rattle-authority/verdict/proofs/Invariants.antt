@@ -1,0 +1,19 @@
+-- Loop invariants for `fold_step_verdicts` and `fold_raw_step_bytes` over
+-- arbitrary-length slices (`&[StepOutcome]` and `&[u8]`).
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.verdict.crate.given use fold_raw_step_bytes-given, fold_step_verdicts-given
+from Rattle.verdict.specs use GateVerdict, fold-raw-steps, fold-steps
+from std.Path use ◌≡◌
+
+abbrev pub fold_step_verdicts {𝓁} : fold_step_verdicts-given {𝓁, _}
+fold_step_verdicts = record {
+  loop-step = λ now. fold-steps now.acc now.step-iterator ≡ fold-steps GateVerdict.Pass now.steps.now;
+}
+
+abbrev pub fold_raw_step_bytes {𝓁} : fold_raw_step_bytes-given {𝓁, _}
+fold_raw_step_bytes = record {
+  loop-b = λ now. fold-raw-steps now.acc now.b-iterator ≡ fold-raw-steps GateVerdict.Pass now.bytes.now;
+}

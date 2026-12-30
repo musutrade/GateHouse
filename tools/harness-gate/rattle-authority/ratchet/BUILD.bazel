@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "ratchet",
+    visibility = ["//visibility:public"],
+    deps = ["//comparison"],
+)
+
+rattle_test(
+    name = "ratchet_test",
+    crate = ":ratchet",
+)

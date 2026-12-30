@@ -1,0 +1,76 @@
+-- Formal specifications for GateHouse comparison kernel (AnTT).
+
+from Prim.Native.Nat use ℕ, ◌*◌
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true
+
+pub data Order : Type 0 where
+  Less : Order
+  Equal : Order
+  Greater : Order
+
+pub data Op : Type 0 where
+  Lt : Op
+  Le : Op
+  Eq : Op
+  Ne : Op
+  Ge : Op
+  Gt : Op
+
+abbrev pub nat-cmp : ℕ → ℕ → Order
+nat-cmp a b = cond (ltb a b) Order.Less (cond (ltb b a) Order.Greater Order.Equal)
+
+abbrev pub eval-op : Order → Op → Bool
+eval-op Order.Less Op.Lt = true
+eval-op Order.Equal Op.Lt = false
+eval-op Order.Greater Op.Lt = false
+eval-op Order.Less Op.Le = true
+eval-op Order.Equal Op.Le = true
+eval-op Order.Greater Op.Le = false
+eval-op Order.Less Op.Eq = false
+eval-op Order.Equal Op.Eq = true
+eval-op Order.Greater Op.Eq = false
+eval-op Order.Less Op.Ne = true
+eval-op Order.Equal Op.Ne = false
+eval-op Order.Greater Op.Ne = true
+eval-op Order.Less Op.Ge = false
+eval-op Order.Equal Op.Ge = true
+eval-op Order.Greater Op.Ge = true
+eval-op Order.Less Op.Gt = false
+eval-op Order.Equal Op.Gt = false
+eval-op Order.Greater Op.Gt = true
+
+abbrev pub len-lex : ℕ → ℕ → Order → Order
+len-lex lhs rhs lex = cond (ltb lhs rhs) Order.Less (cond (ltb rhs lhs) Order.Greater lex)
+
+abbrev pub cmp-frac : ℕ → ℕ → ℕ → ℕ → Option Order
+cmp-frac obs-num obs-den lim-num lim-den =
+  cond (eqb obs-den 0) None
+    (cond (eqb lim-den 0) None
+      (Some (nat-cmp (obs-num * lim-den) (lim-num * obs-den))))
+
+abbrev pub check-threshold : ℕ → ℕ → Op → ℕ → ℕ → Option Bool
+check-threshold obs-num obs-den op lim-num lim-den =
+  elim (cmp-frac obs-num obs-den lim-num lim-den) [
+    None ↦ None
+  | Some ord ↦ Some (eval-op ord op)
+  ]
+
+abbrev pub ratio-ok : ℕ → ℕ → Bool
+ratio-ok covered total = cond (eqb total 0) false (cond (ltb total covered) false true)
+
+abbrev pub decode-op-spec : ℕ → Option Op
+decode-op-spec tag =
+  cond (eqb tag 0) (Some Op.Lt)
+    (cond (eqb tag 1) (Some Op.Le)
+      (cond (eqb tag 2) (Some Op.Eq)
+        (cond (eqb tag 3) (Some Op.Ne)
+          (cond (eqb tag 4) (Some Op.Ge)
+            (cond (eqb tag 5) (Some Op.Gt) None)))))
+
+abbrev pub decode-order-spec : ℕ → Option Order
+decode-order-spec tag =
+  cond (eqb tag 0) (Some Order.Less)
+    (cond (eqb tag 1) (Some Order.Equal)
+      (cond (eqb tag 2) (Some Order.Greater) None))

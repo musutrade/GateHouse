@@ -1,0 +1,241 @@
+//! Exact nonnegative fraction and threshold comparison kernel,
+//! ported from GateHouse `gatehouse-verified-kernels::comparison`.
+//!
+//! All functions are `#![total]` (guaranteed never to panic and always to terminate)
+//! and carry machine-checked AnTT contracts.
+
+#![total]
+
+use core::marker::Model;
+
+/// Total ordering outcome for exact numeric comparisons.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum CmpOrder {
+    Less = 0,
+    Equal = 1,
+    Greater = 2,
+}
+
+impl Model for CmpOrder {
+    ghost Value = { specs.Order };
+    ghost Less = { specs.Order.Less };
+    ghost Equal = { specs.Order.Equal };
+    ghost Greater = { specs.Order.Greater };
+}
+
+/// Supported threshold comparison operators.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum CmpOp {
+    Lt = 0,
+    Le = 1,
+    Eq = 2,
+    Ne = 3,
+    Ge = 4,
+    Gt = 5,
+}
+
+impl Model for CmpOp {
+    ghost Value = { specs.Op };
+    ghost Lt = { specs.Op.Lt };
+    ghost Le = { specs.Op.Le };
+    ghost Eq = { specs.Op.Eq };
+    ghost Ne = { specs.Op.Ne };
+    ghost Ge = { specs.Op.Ge };
+    ghost Gt = { specs.Op.Gt };
+}
+
+/// Evaluates a threshold comparison operator on an ordering outcome.
+pub fn eval_cmp_op(order: CmpOrder, op: CmpOp) -> bool
+    ensures { result ≡ specs.eval-op order op }
+{
+    match op {
+        CmpOp::Lt => match order { CmpOrder::Less => true, _ => false },
+        CmpOp::Le => match order { CmpOrder::Greater => false, _ => true },
+        CmpOp::Eq => match order { CmpOrder::Equal => true, _ => false },
+        CmpOp::Ne => match order { CmpOrder::Equal => false, _ => true },
+        CmpOp::Ge => match order { CmpOrder::Less => false, _ => true },
+        CmpOp::Gt => match order { CmpOrder::Greater => true, _ => false },
+    }
+}
+
+/// Orders two canonical big-endian unsigned digit vectors (without leading
+/// zeros) from their lengths and lexicographical order.
+pub fn order_from_len_and_lex(lhs_len: u64, rhs_len: u64, lex: CmpOrder) -> CmpOrder
+    ensures { result ≡ specs.len-lex lhs_len rhs_len lex }
+{
+    if lhs_len < rhs_len {
+        CmpOrder::Less
+    } else if lhs_len > rhs_len {
+        CmpOrder::Greater
+    } else {
+        lex
+    }
+}
+
+/// Compares two exact nonnegative fractions `obs_num / obs_den` and
+/// `lim_num / lim_den`.
+///
+/// Fails closed with `None` if either denominator is `0`.
+pub fn compare_fraction_u64(
+    obs_num: u64,
+    obs_den: u64,
+    lim_num: u64,
+    lim_den: u64,
+) -> Option<CmpOrder>
+    ensures { result ≡ specs.cmp-frac obs_num obs_den lim_num lim_den }
+{
+    if obs_den == 0 || lim_den == 0 {
+        return None;
+    }
+    let lhs = (obs_num as u128) * (lim_den as u128);
+    let rhs = (lim_num as u128) * (obs_den as u128);
+    if lhs < rhs {
+        Some(CmpOrder::Less)
+    } else if lhs > rhs {
+        Some(CmpOrder::Greater)
+    } else {
+        Some(CmpOrder::Equal)
+    }
+}
+
+/// Evaluates `(obs_num / obs_den) <op> (lim_num / lim_den)`.
+///
+/// Fails closed with `None` if either denominator is `0`.
+pub fn check_fraction_threshold(
+    obs_num: u64,
+    obs_den: u64,
+    op: CmpOp,
+    lim_num: u64,
+    lim_den: u64,
+) -> Option<bool>
+    ensures { result ≡ specs.check-threshold obs_num obs_den op lim_num lim_den }
+{
+    match compare_fraction_u64(obs_num, obs_den, lim_num, lim_den) {
+        Some(order) => Some(eval_cmp_op(order, op)),
+        None => None,
+    }
+}
+
+/// Validates that a `Ratio` metric has a positive total and `covered <= total`.
+pub fn ratio_within_total(covered: u64, total: u64) -> bool
+    ensures { result ≡ specs.ratio-ok covered total }
+{
+    if total == 0 {
+        return false;
+    }
+    if covered > total {
+        return false;
+    }
+    true
+}
+
+/// Decodes a raw operator tag (`0..=5`) into `CmpOp`, failing closed with `None`.
+pub fn decode_op(tag: u8) -> Option<CmpOp>
+    ensures { result ≡ specs.decode-op-spec tag }
+{
+    match tag {
+        0 => Some(CmpOp::Lt),
+        1 => Some(CmpOp::Le),
+        2 => Some(CmpOp::Eq),
+        3 => Some(CmpOp::Ne),
+        4 => Some(CmpOp::Ge),
+        5 => Some(CmpOp::Gt),
+        _ => None,
+    }
+}
+
+/// Decodes a raw ordering tag (`0=Less, 1=Equal, 2=Greater`) into `CmpOrder`,
+/// failing closed with `None`.
+pub fn decode_order(tag: u8) -> Option<CmpOrder>
+    ensures { result ≡ specs.decode-order-spec tag }
+{
+    match tag {
+        0 => Some(CmpOrder::Less),
+        1 => Some(CmpOrder::Equal),
+        2 => Some(CmpOrder::Greater),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[partial]
+    fn rejects_zero_denominator() {
+        assert!(compare_fraction_u64(1, 0, 1, 1).is_none());
+        assert!(compare_fraction_u64(1, 1, 1, 0).is_none());
+        assert!(check_fraction_threshold(1, 0, CmpOp::Ge, 1, 1).is_none());
+    }
+
+    #[test]
+    #[partial]
+    fn exact_boundary_and_u64_max_no_overflow() {
+        assert!(match compare_fraction_u64(4, 5, 80, 100) {
+            Some(CmpOrder::Equal) => true,
+            _ => false,
+        });
+        assert!(match compare_fraction_u64(79, 100, 4, 5) {
+            Some(CmpOrder::Less) => true,
+            _ => false,
+        });
+        assert!(match compare_fraction_u64(81, 100, 4, 5) {
+            Some(CmpOrder::Greater) => true,
+            _ => false,
+        });
+        assert!(match compare_fraction_u64(u64::MAX, u64::MAX, 1, 1) {
+            Some(CmpOrder::Equal) => true,
+            _ => false,
+        });
+        assert!(match compare_fraction_u64(u64::MAX - 1, u64::MAX, 1, 1) {
+            Some(CmpOrder::Less) => true,
+            _ => false,
+        });
+        assert!(match check_fraction_threshold(u64::MAX, 1, CmpOp::Gt, u64::MAX - 1, 1) {
+            Some(true) => true,
+            _ => false,
+        });
+    }
+
+    #[test]
+    #[partial]
+    fn operator_complements_len_lex_and_decoders() {
+        assert!(eval_cmp_op(CmpOrder::Less, CmpOp::Lt) == !eval_cmp_op(CmpOrder::Less, CmpOp::Ge));
+        assert!(eval_cmp_op(CmpOrder::Equal, CmpOp::Le) == !eval_cmp_op(CmpOrder::Equal, CmpOp::Gt));
+        assert!(eval_cmp_op(CmpOrder::Greater, CmpOp::Eq) == !eval_cmp_op(CmpOrder::Greater, CmpOp::Ne));
+
+        assert!(match order_from_len_and_lex(2, 3, CmpOrder::Greater) {
+            CmpOrder::Less => true,
+            _ => false,
+        });
+        assert!(match order_from_len_and_lex(3, 2, CmpOrder::Less) {
+            CmpOrder::Greater => true,
+            _ => false,
+        });
+        assert!(match order_from_len_and_lex(3, 3, CmpOrder::Less) {
+            CmpOrder::Less => true,
+            _ => false,
+        });
+
+        assert!(match decode_op(0) { Some(CmpOp::Lt) => true, _ => false });
+        assert!(match decode_op(5) { Some(CmpOp::Gt) => true, _ => false });
+        assert!(decode_op(6).is_none());
+
+        assert!(match decode_order(0) { Some(CmpOrder::Less) => true, _ => false });
+        assert!(match decode_order(1) { Some(CmpOrder::Equal) => true, _ => false });
+        assert!(match decode_order(2) { Some(CmpOrder::Greater) => true, _ => false });
+        assert!(decode_order(3).is_none());
+    }
+
+    #[test]
+    #[partial]
+    fn ratio_bounds_checked() {
+        assert!(!ratio_within_total(0, 0));
+        assert!(ratio_within_total(0, 1));
+        assert!(ratio_within_total(5, 5));
+        assert!(!ratio_within_total(6, 5));
+    }
+}

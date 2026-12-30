@@ -10,6 +10,7 @@ pub mod policy;
 pub mod project;
 pub mod project_report;
 pub mod ratchet;
+pub mod rattle_authority;
 pub mod replay;
 mod schema;
 

@@ -1,0 +1,263 @@
+//! GateHouse Rattle Authority (`GHRA` v1) binary.
+//!
+//! Pure Rattle `#![dialect(Rust)]` executable with zero foreign code and an
+//! end-to-end machine-checked `.verdict` certificate covering `comparison`,
+//! `ratchet`, and `verdict` kernels.
+//!
+//! Wire protocol (`GHRA` v1, stdin -> stdout, little-endian, flushed per frame):
+//!   Handshake (8B):
+//!     Req:  b"GHRA" + 1u16 LE + 0u16 LE
+//!     Resp: b"GHRK" + 1u16 LE + 0x0007u16 LE (bit0=comparison, bit1=ratchet, bit2=verdict)
+//!   Op 0x01 (`check_fraction_threshold`): 33B -> 1B
+//!   Op 0x02 (`ratio_within_total`):       16B -> 1B
+//!   Op 0x03 (`ratchet_decision`):          7B -> 7B
+//!   Op 0x04 (`evaluate_waiver`):          27B -> 1B
+//!   Op 0x05 (`evaluate_gate_steps`):      5B + len B (len <= 65536) -> 1B
+//!
+//! Exit codes:
+//!   0: clean EOF on frame op_code byte
+//!   1: I/O error
+//!   2: protocol error (bad handshake, unknown tag, bad bool byte in op 0x05,
+//!      len > 65536, or truncated read)
+
+#![dialect(Rust)]
+
+use comparison::{check_fraction_threshold, decode_op, decode_order, ratio_within_total};
+use ratchet::{Prior, ratchet_decision};
+use std::io::{self, Read, Write};
+use verdict::{evaluate_raw_gate_steps, evaluate_waiver};
+
+const MAX_STEPS_LEN: u32 = 65536;
+
+fn read_exact_or_exit(stdin: &mut io::Stdin, buf: &mut [u8]) {
+    let mut filled = 0usize;
+    while filled < buf.len() {
+        match stdin.read(&mut buf[filled..]) {
+            Ok(0) => std::process::exit(2),
+            Ok(n) => filled += n,
+            Err(_) => std::process::exit(1),
+        }
+    }
+}
+
+fn write_and_flush_or_exit(stdout: &mut io::Stdout, data: &[u8]) {
+    if stdout.write_all(data).is_err() {
+        std::process::exit(1);
+    }
+    if stdout.flush().is_err() {
+        std::process::exit(1);
+    }
+}
+
+fn decode_bool_strict(b: u8) -> Option<bool> {
+    match b {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
+fn bool_to_u8(b: bool) -> u8 {
+    if b { 1 } else { 0 }
+}
+
+fn read_u64_le(buf: &[u8], off: usize) -> u64 {
+    u64::from_le_bytes([
+        buf[off],
+        buf[off + 1],
+        buf[off + 2],
+        buf[off + 3],
+        buf[off + 4],
+        buf[off + 5],
+        buf[off + 6],
+        buf[off + 7],
+    ])
+}
+
+fn read_i64_le(buf: &[u8], off: usize) -> i64 {
+    i64::from_le_bytes([
+        buf[off],
+        buf[off + 1],
+        buf[off + 2],
+        buf[off + 3],
+        buf[off + 4],
+        buf[off + 5],
+        buf[off + 6],
+        buf[off + 7],
+    ])
+}
+
+fn read_u32_le(buf: &[u8], off: usize) -> u32 {
+    u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
+}
+
+fn eq_bytes_8(a: &[u8; 8], b: &[u8; 8]) -> bool {
+    a[0] == b[0]
+        && a[1] == b[1]
+        && a[2] == b[2]
+        && a[3] == b[3]
+        && a[4] == b[4]
+        && a[5] == b[5]
+        && a[6] == b[6]
+        && a[7] == b[7]
+}
+
+fn main() {
+    let mut stdin = io::stdin();
+    let mut stdout = io::stdout();
+
+    // Mandatory 8-byte GHRA v1 handshake:
+    //   Client -> b"GHRA" + 1u16 LE + 0u16 LE
+    //   Server -> b"GHRK" + 1u16 LE + 0x0007u16 LE
+    let expected_hello: [u8; 8] = [0x47, 0x48, 0x52, 0x41, 0x01, 0x00, 0x00, 0x00];
+    let server_ack: [u8; 8] = [0x47, 0x48, 0x52, 0x4B, 0x01, 0x00, 0x07, 0x00];
+
+    let mut hello = [0u8; 8];
+    read_exact_or_exit(&mut stdin, &mut hello);
+    if !eq_bytes_8(&hello, &expected_hello) {
+        std::process::exit(2);
+    }
+    write_and_flush_or_exit(&mut stdout, &server_ack);
+
+    let mut tag = [0u8; 1];
+    loop {
+        match stdin.read(&mut tag) {
+            Ok(0) => {
+                if stdout.flush().is_err() {
+                    std::process::exit(1);
+                }
+                return;
+            }
+            Ok(_) => {}
+            Err(_) => std::process::exit(1),
+        }
+
+        match tag[0] {
+            // 0x01: check_fraction_threshold
+            0x01 => {
+                let mut req = [0u8; 33];
+                read_exact_or_exit(&mut stdin, &mut req);
+                let obs_num = read_u64_le(&req, 0);
+                let obs_den = read_u64_le(&req, 8);
+                let op_tag = req[16];
+                let lim_num = read_u64_le(&req, 17);
+                let lim_den = read_u64_le(&req, 25);
+                let out: u8 = match decode_op(op_tag) {
+                    None => 0xFF,
+                    Some(op) => match check_fraction_threshold(obs_num, obs_den, op, lim_num, lim_den) {
+                        None => 0xFF,
+                        Some(false) => 0x00,
+                        Some(true) => 0x01,
+                    },
+                };
+                write_and_flush_or_exit(&mut stdout, &[out]);
+            }
+            // 0x02: ratio_within_total
+            0x02 => {
+                let mut req = [0u8; 16];
+                read_exact_or_exit(&mut stdin, &mut req);
+                let covered = read_u64_le(&req, 0);
+                let total = read_u64_le(&req, 8);
+                let out = bool_to_u8(ratio_within_total(covered, total));
+                write_and_flush_or_exit(&mut stdout, &[out]);
+            }
+            // 0x03: ratchet_decision
+            0x03 => {
+                let mut req = [0u8; 7];
+                read_exact_or_exit(&mut stdin, &mut req);
+                let resp = match (
+                    decode_op(req[0]),
+                    decode_bool_strict(req[1]),
+                    decode_bool_strict(req[2]),
+                    decode_bool_strict(req[3]),
+                    decode_bool_strict(req[5]),
+                    decode_bool_strict(req[6]),
+                ) {
+                    (
+                        Some(op),
+                        Some(head_pass),
+                        Some(has_prior),
+                        Some(base_pass),
+                        Some(allow_legacy),
+                        Some(deny_regression),
+                    ) => {
+                        let prior_opt = if !has_prior {
+                            Some(Prior::New)
+                        } else {
+                            match decode_order(req[4]) {
+                                Some(order) => Some(Prior::Existing { base_pass, order }),
+                                None => None,
+                            }
+                        };
+                        match prior_opt {
+                            None => [0u8; 7],
+                            Some(prior) => {
+                                let d = ratchet_decision(
+                                    op,
+                                    head_pass,
+                                    prior,
+                                    allow_legacy,
+                                    deny_regression,
+                                );
+                                [
+                                    0x01,
+                                    d.trend as u8,
+                                    d.debt as u8,
+                                    bool_to_u8(d.remaining_debt),
+                                    bool_to_u8(d.regression),
+                                    bool_to_u8(d.legacy_debt_allowed),
+                                    d.action as u8,
+                                ]
+                            }
+                        }
+                    }
+                    _ => [0u8; 7],
+                };
+                write_and_flush_or_exit(&mut stdout, &resp);
+            }
+            // 0x04: evaluate_waiver
+            0x04 => {
+                let mut req = [0u8; 27];
+                read_exact_or_exit(&mut stdin, &mut req);
+                let out: u8 = match (
+                    decode_bool_strict(req[0]),
+                    decode_bool_strict(req[1]),
+                    decode_bool_strict(req[2]),
+                ) {
+                    (Some(revoked), Some(scope_matches), Some(self_approved)) => {
+                        let w = evaluate_waiver(
+                            revoked,
+                            scope_matches,
+                            self_approved,
+                            read_i64_le(&req, 3),
+                            read_u32_le(&req, 11),
+                            read_i64_le(&req, 15),
+                            read_u32_le(&req, 23),
+                        );
+                        w as u8
+                    }
+                    _ => 0xFF,
+                };
+                write_and_flush_or_exit(&mut stdout, &[out]);
+            }
+            // 0x05: evaluate_gate_steps
+            0x05 => {
+                let mut hdr = [0u8; 5];
+                read_exact_or_exit(&mut stdin, &mut hdr);
+                let evidence_complete = match decode_bool_strict(hdr[0]) {
+                    Some(v) => v,
+                    None => std::process::exit(2),
+                };
+                let len = read_u32_le(&hdr, 1);
+                if len > MAX_STEPS_LEN {
+                    std::process::exit(2);
+                }
+                let mut steps = vec![0u8; len as usize];
+                read_exact_or_exit(&mut stdin, &mut steps);
+                let v = evaluate_raw_gate_steps(&steps, evidence_complete);
+                write_and_flush_or_exit(&mut stdout, &[v as u8]);
+            }
+            _ => std::process::exit(2),
+        }
+    }
+}
