@@ -9,11 +9,18 @@ This page tracks the **currently published** GateHouse Core releases, ecosystem 
 | `harness-gate` (Core CLI & crate) | **0.16.0** | [GitHub `v0.16.0`](https://github.com/musutrade/GateHouse/releases/tag/v0.16.0) · [crates.io](https://crates.io/crates/harness-gate/0.16.0) | `eeb3721` (PR #233) · [public receipt](releases/0.16.0-public-verification.md) · [release notes](releases/0.16.0.zh-CN.md) |
 | `gatehouse-runtime-protocol` | **0.6.2** | [crates.io](https://crates.io/crates/gatehouse-runtime-protocol/0.6.2) | Published alongside Core `0.16.0` |
 | `gatehouse-verified-kernels` | **0.2.0** | [crates.io](https://crates.io/crates/gatehouse-verified-kernels/0.2.0) | Lean 4 formally verified comparison, verdict, aggregation, ratchet, evidence, plan, scheduler, lease & adapter kernels (103 theorems) |
-| `onboarding-presets` (GateProbes) | **1.0.14** | [GateProbes `onboarding-presets-v1.0.14`](https://github.com/musutrade/GateProbes/releases/tag/onboarding-presets-v1.0.14) | [29-step acceptance receipt](releases/onboarding-presets-1.0.14-acceptance.md) |
+| `onboarding-presets` (GateProbes) | **1.0.15** | [GateProbes `onboarding-presets-v1.0.15`](https://github.com/musutrade/GateProbes/releases/tag/onboarding-presets-v1.0.15) | [29-step acceptance receipt](releases/onboarding-presets-1.0.15-acceptance.md) |
 | `runtime-importer` (GateProbes) | **0.7.0** | [GateProbes `runtime-importer-v0.7.0`](https://github.com/musutrade/GateProbes/releases/tag/runtime-importer-v0.7.0) | [acceptance receipt](https://github.com/musutrade/GateProbes/blob/7fb3cf289dba4db1ce1ce8e790e61c170ad1ba48/docs/releases/runtime-importer-0.7.0-acceptance.md) |
 | `podman-lifecycle` (GateProbes) | **0.3.0** | [GateProbes `podman-lifecycle-v0.3.0`](https://github.com/musutrade/GateProbes/releases/tag/podman-lifecycle-v0.3.0) | [published status](https://github.com/musutrade/GateProbes/blob/7fb3cf289dba4db1ce1ce8e790e61c170ad1ba48/docs/releases/podman-lifecycle-0.3.0-status.md) |
 
 ---
+
+## Core 0.17.0 candidate (unreleased)
+
+Prepared on branch `release/core-0.17.0` on top of Core `0.16.0` (`v0.16.0` + PRs #234–#237).
+Bumps `harness-gate` to `0.17.0` while retaining pinned `gatehouse-verified-kernels =0.2.0` and `gatehouse-runtime-protocol =0.6.2`, and pinning published [onboarding-presets 1.0.15](releases/onboarding-presets-1.0.15-acceptance.md) for exact Core `0.17.0` compatibility.
+Delivers the opt-in Linux x86-64 [Rattle Authority](../tools/harness-gate/rattle-authority/README.md) (`GHRA` v2, all 9 `#![total]` kernels + 5 verified loops with end-to-end `.verdict` and zero foreign axioms), Linux TOCTOU-free sealed `memfd` execution, live `enforce`/`shadow` runtime wiring across all 9 decision kernels, automated verifier [verify_rattle_authority.py](../tools/formal/verify_rattle_authority.py), and isolated `.github/workflows/rattle-authority-advisory.yml` — with 100% backwards compatibility when unset.
+See [0.17.0 candidate release notes](releases/0.17.0.zh-CN.md). Downloaded Core `0.17.0` and crates.io acceptance remain pending until `v0.17.0` is tagged and published.
 
 ## Core 0.16.0 published and accepted
 
