@@ -1,0 +1,119 @@
+-- Formal specifications for GateHouse verification plan certificate kernel (AnTT).
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+pub data PlanNodeClass : Type 0 where
+  SecretScan : PlanNodeClass
+  ArchitectureAudit : PlanNodeClass
+  External : PlanNodeClass
+
+pub data PlanCertVerdict : Type 0 where
+  Valid : PlanCertVerdict
+  EmptyOrMissingBuiltins : PlanCertVerdict
+  InvalidBuiltinPosition : PlanCertVerdict
+  InvalidBuiltinDependencies : PlanCertVerdict
+  MissingMandatoryAuditDependency : PlanCertVerdict
+  MissingDependency : PlanCertVerdict
+  OutOfBoundsNode : PlanCertVerdict
+  NonAcyclicEdge : PlanCertVerdict
+  DuplicateNodeId : PlanCertVerdict
+  InvalidNodeCheck : PlanCertVerdict
+  InvalidEdgeCheck : PlanCertVerdict
+
+pub record PlanNodeInput : Type 0 where
+  pub pos : ℕ
+  pub kind : PlanNodeClass
+  pub dep_count : ℕ
+  pub has_secret_dep : Bool
+  pub has_audit_dep : Bool
+
+pub record PlanEdgeInput : Type 0 where
+  pub node_pos : ℕ
+  pub dep_pos : Option ℕ
+
+abbrev pub not-b : Bool → Bool
+not-b true = false
+not-b false = true
+
+abbrev pub or-b : Bool → Bool → Bool
+or-b true _ = true
+or-b false b = b
+
+abbrev pub check-plan-node : ℕ → ℕ → PlanNodeClass → ℕ → Bool → Bool → PlanCertVerdict
+check-plan-node pos plan-len kind dep-count has-secret has-audit =
+  cond (ltb pos plan-len)
+    (elim kind [
+      PlanNodeClass.SecretScan ↦
+        cond (eqb pos 0)
+          (cond (eqb dep-count 0) PlanCertVerdict.Valid PlanCertVerdict.InvalidBuiltinDependencies)
+          PlanCertVerdict.InvalidBuiltinPosition
+    | PlanNodeClass.ArchitectureAudit ↦
+        cond (eqb pos 1)
+          (cond (or-b (not-b (eqb dep-count 1)) (not-b has-secret))
+            PlanCertVerdict.InvalidBuiltinDependencies
+            PlanCertVerdict.Valid)
+          PlanCertVerdict.InvalidBuiltinPosition
+    | PlanNodeClass.External ↦
+        cond (ltb pos 2)
+          PlanCertVerdict.InvalidBuiltinPosition
+          (cond (or-b (not-b has-audit) (eqb dep-count 0))
+            PlanCertVerdict.MissingMandatoryAuditDependency
+            PlanCertVerdict.Valid)
+    ])
+    PlanCertVerdict.OutOfBoundsNode
+
+abbrev pub check-plan-edge : ℕ → Option ℕ → ℕ → PlanCertVerdict
+check-plan-edge node-pos dep-pos plan-len =
+  cond (ltb node-pos plan-len)
+    (elim dep-pos [
+      None ↦ PlanCertVerdict.MissingDependency
+    | Some dep ↦
+        cond (ltb dep plan-len)
+          (cond (ltb dep node-pos) PlanCertVerdict.Valid PlanCertVerdict.NonAcyclicEdge)
+          PlanCertVerdict.OutOfBoundsNode
+    ])
+    PlanCertVerdict.OutOfBoundsNode
+
+abbrev pub combine-plan-check : PlanCertVerdict → PlanCertVerdict → PlanCertVerdict
+combine-plan-check PlanCertVerdict.Valid next = next
+combine-plan-check acc _ = acc
+
+abbrev pub plan-cert-is-valid : PlanCertVerdict → Bool
+plan-cert-is-valid PlanCertVerdict.Valid = true
+plan-cert-is-valid _ = false
+
+abbrev pub check-plan-cert : ℕ → ℕ → ℕ → ℕ → PlanCertVerdict → PlanCertVerdict → PlanCertVerdict
+check-plan-cert plan-len secret-count audit-count unique-id-count nodes-v edges-v =
+  cond (or-b (ltb plan-len 2) (or-b (not-b (eqb secret-count 1)) (not-b (eqb audit-count 1))))
+    PlanCertVerdict.EmptyOrMissingBuiltins
+    (cond (eqb unique-id-count plan-len)
+      (cond (plan-cert-is-valid nodes-v)
+        (cond (plan-cert-is-valid edges-v) PlanCertVerdict.Valid PlanCertVerdict.InvalidEdgeCheck)
+        PlanCertVerdict.InvalidNodeCheck)
+      PlanCertVerdict.DuplicateNodeId)
+
+abbrev pub fold-plan-nodes : PlanCertVerdict → ℕ → List PlanNodeInput → PlanCertVerdict
+fold-plan-nodes acc _ [] = acc
+fold-plan-nodes acc plan-len (n ∷ rest) =
+  fold-plan-nodes
+    (combine-plan-check acc (check-plan-node n.pos plan-len n.kind n.dep_count n.has_secret_dep n.has_audit_dep))
+    plan-len
+    rest
+
+abbrev pub fold-plan-edges : PlanCertVerdict → ℕ → List PlanEdgeInput → PlanCertVerdict
+fold-plan-edges acc _ [] = acc
+fold-plan-edges acc plan-len (e ∷ rest) =
+  fold-plan-edges
+    (combine-plan-check acc (check-plan-edge e.node_pos e.dep_pos plan-len))
+    plan-len
+    rest
+
+abbrev pub decode-node-class-spec : ℕ → Option PlanNodeClass
+decode-node-class-spec tag =
+  cond (eqb tag 0) (Some PlanNodeClass.SecretScan)
+    (cond (eqb tag 1) (Some PlanNodeClass.ArchitectureAudit)
+      (cond (eqb tag 2) (Some PlanNodeClass.External) None))

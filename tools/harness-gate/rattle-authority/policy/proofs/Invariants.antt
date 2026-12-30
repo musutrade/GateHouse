@@ -1,0 +1,13 @@
+-- Loop invariant for `fold_policy_entries` over arbitrary-length `&[PolicyEntry]`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.policy.crate.given use fold_policy_entries-given
+from Rattle.policy.specs use BlockerContribution, fold-policy
+from std.Path use ◌≡◌
+
+abbrev pub fold_policy_entries {𝓁} : fold_policy_entries-given {𝓁, _}
+fold_policy_entries = record {
+  loop-entry = λ now. fold-policy now.acc now.entry-iterator ≡ fold-policy BlockerContribution.NonBlocking now.entries.now;
+}

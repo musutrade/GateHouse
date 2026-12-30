@@ -1,0 +1,122 @@
+-- Formal specifications for GateHouse lease ownership & cleanup guard kernel (AnTT).
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true
+
+pub record OwnerFields : Type 0 where
+  pub owner_marker_matches : Bool
+  pub schema_version_matches : Bool
+  pub resource_id_matches : Bool
+  pub project_identity_matches : Bool
+  pub resource_kind_matches : Bool
+  pub invocation_id_matches : Bool
+  pub pid_matches : Bool
+  pub process_start_identity_matches : Bool
+
+pub data ProcessObservation : Type 0 where
+  AliveSameIdentity : ProcessObservation
+  AliveDifferentIdentity : ProcessObservation
+  AliveIdentityUnknown : ProcessObservation
+  Dead : ProcessObservation
+  Unknown : ProcessObservation
+
+pub data LeaseState : Type 0 where
+  Active : LeaseState
+  Stale : LeaseState
+  AliveIdentityUnknown : LeaseState
+
+pub data AcquireExistingDecision : Type 0 where
+  RejectRetainedReport : AcquireExistingDecision
+  RejectConflict : AcquireExistingDecision
+  RejectOwnershipUncertain : AcquireExistingDecision
+  ReclaimStale : AcquireExistingDecision
+
+pub data ReportGuardState : Type 0 where
+  NotReport : ReportGuardState
+  GuardHeldByOther : ReportGuardState
+  GuardAcquired : ReportGuardState
+
+pub data CleanupDecision : Type 0 where
+  RetainActive : CleanupDecision
+  RetainAliveIdentityUnknown : CleanupDecision
+  RetainUnprovenIdentity : Bool → CleanupDecision
+  RetainReportOwnerUncertain : CleanupDecision
+  ReclaimStale : CleanupDecision
+
+abbrev pub and-b : Bool → Bool → Bool
+and-b true b = b
+and-b false _ = false
+
+abbrev pub owner-fields-match : OwnerFields → Bool
+owner-fields-match f =
+  and-b f.owner_marker_matches
+    (and-b f.schema_version_matches
+      (and-b f.resource_id_matches
+        (and-b f.project_identity_matches
+          (and-b f.resource_kind_matches
+            (and-b f.invocation_id_matches
+              (and-b f.pid_matches f.process_start_identity_matches))))))
+
+abbrev pub lease-expired : ℕ → ℕ → Bool
+lease-expired now expires-at = ltb expires-at now
+
+abbrev pub classify-lease : ℕ → ℕ → ProcessObservation → LeaseState
+classify-lease _ _ ProcessObservation.AliveSameIdentity = LeaseState.Active
+classify-lease _ _ ProcessObservation.AliveDifferentIdentity = LeaseState.Stale
+classify-lease _ _ ProcessObservation.AliveIdentityUnknown = LeaseState.AliveIdentityUnknown
+classify-lease _ _ ProcessObservation.Dead = LeaseState.Stale
+classify-lease now expires-at ProcessObservation.Unknown =
+  cond (lease-expired now expires-at) LeaseState.Stale LeaseState.Active
+
+abbrev pub decide-acquire : Bool → ℕ → ℕ → ProcessObservation → Bool → AcquireExistingDecision
+decide-acquire true _ _ _ _ = AcquireExistingDecision.RejectRetainedReport
+decide-acquire false now expires-at obs id-proven =
+  elim (classify-lease now expires-at obs) [
+    LeaseState.AliveIdentityUnknown ↦ AcquireExistingDecision.RejectOwnershipUncertain
+  | LeaseState.Active ↦ AcquireExistingDecision.RejectConflict
+  | LeaseState.Stale ↦
+      cond id-proven
+        AcquireExistingDecision.ReclaimStale
+        AcquireExistingDecision.RejectOwnershipUncertain
+  ]
+
+abbrev pub decide-cleanup : ReportGuardState → ℕ → ℕ → ProcessObservation → Bool → CleanupDecision
+decide-cleanup ReportGuardState.GuardHeldByOther _ _ _ _ = CleanupDecision.RetainActive
+decide-cleanup ReportGuardState.GuardAcquired _ _ obs id-proven =
+  cond id-proven
+    (elim obs [
+      ProcessObservation.Dead ↦ CleanupDecision.ReclaimStale
+    | ProcessObservation.AliveDifferentIdentity ↦ CleanupDecision.ReclaimStale
+    | ProcessObservation.AliveSameIdentity ↦ CleanupDecision.RetainActive
+    | ProcessObservation.AliveIdentityUnknown ↦ CleanupDecision.RetainReportOwnerUncertain
+    | ProcessObservation.Unknown ↦ CleanupDecision.RetainReportOwnerUncertain
+    ])
+    CleanupDecision.RetainReportOwnerUncertain
+decide-cleanup ReportGuardState.NotReport now expires-at obs id-proven =
+  elim (classify-lease now expires-at obs) [
+    LeaseState.AliveIdentityUnknown ↦ CleanupDecision.RetainAliveIdentityUnknown
+  | LeaseState.Stale ↦
+      cond id-proven
+        CleanupDecision.ReclaimStale
+        (CleanupDecision.RetainUnprovenIdentity true)
+  | LeaseState.Active ↦
+      cond id-proven
+        CleanupDecision.RetainActive
+        (CleanupDecision.RetainUnprovenIdentity false)
+  ]
+
+abbrev pub decode-obs-spec : ℕ → Option ProcessObservation
+decode-obs-spec tag =
+  cond (eqb tag 0) (Some ProcessObservation.AliveSameIdentity)
+    (cond (eqb tag 1) (Some ProcessObservation.AliveDifferentIdentity)
+      (cond (eqb tag 2) (Some ProcessObservation.AliveIdentityUnknown)
+        (cond (eqb tag 3) (Some ProcessObservation.Dead)
+          (cond (eqb tag 4) (Some ProcessObservation.Unknown) None))))
+
+abbrev pub decode-guard-spec : ℕ → Option ReportGuardState
+decode-guard-spec tag =
+  cond (eqb tag 0) (Some ReportGuardState.NotReport)
+    (cond (eqb tag 1) (Some ReportGuardState.GuardHeldByOther)
+      (cond (eqb tag 2) (Some ReportGuardState.GuardAcquired) None))

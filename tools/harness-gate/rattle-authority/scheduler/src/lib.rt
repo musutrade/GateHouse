@@ -1,0 +1,375 @@
+//! Pure verification scheduler state-transition and waiver-boundary kernel,
+//! ported from GateHouse `gatehouse-verified-kernels::scheduler`.
+
+#![total]
+
+use core::marker::Model;
+
+/// Lifecycle state of a scheduled verification node.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum SchedulerNodeState {
+    Pending = 0,
+    Running = 1,
+    Passed = 2,
+    Failed = 3,
+    Cancelled = 4,
+    Skipped = 5,
+}
+
+impl Model for SchedulerNodeState {
+    ghost Value = { specs.SchedulerNodeState };
+    ghost Pending = { specs.SchedulerNodeState.Pending };
+    ghost Running = { specs.SchedulerNodeState.Running };
+    ghost Passed = { specs.SchedulerNodeState.Passed };
+    ghost Failed = { specs.SchedulerNodeState.Failed };
+    ghost Cancelled = { specs.SchedulerNodeState.Cancelled };
+    ghost Skipped = { specs.SchedulerNodeState.Skipped };
+}
+
+/// Dispatch eligibility decision for a candidate node.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum DispatchVerdict {
+    AllowDispatch = 0,
+    RejectAlreadyDispatchedOrTerminal = 1,
+    RejectPrerequisitesUnmet = 2,
+    RejectCancelled = 3,
+    RejectConcurrencyLimit = 4,
+}
+
+impl Model for DispatchVerdict {
+    ghost Value = { specs.DispatchVerdict };
+    ghost AllowDispatch = { specs.DispatchVerdict.AllowDispatch };
+    ghost RejectAlreadyDispatchedOrTerminal = { specs.DispatchVerdict.RejectAlreadyDispatchedOrTerminal };
+    ghost RejectPrerequisitesUnmet = { specs.DispatchVerdict.RejectPrerequisitesUnmet };
+    ghost RejectCancelled = { specs.DispatchVerdict.RejectCancelled };
+    ghost RejectConcurrencyLimit = { specs.DispatchVerdict.RejectConcurrencyLimit };
+}
+
+/// Worker completion outcome input for a running node.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum CompletionInput {
+    Passed = 0,
+    Failed = 1,
+    Cancelled = 2,
+}
+
+impl Model for CompletionInput {
+    ghost Value = { specs.CompletionInput };
+    ghost Passed = { specs.CompletionInput.Passed };
+    ghost Failed = { specs.CompletionInput.Failed };
+    ghost Cancelled = { specs.CompletionInput.Cancelled };
+}
+
+/// Policy evaluation result for waivers targeting a single verification node.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum NodeWaiverPolicy {
+    NoWaiver = 0,
+    ApplyUniqueWaiver = 1,
+    InvalidWaiver = 2,
+    BuiltinWaiverForbidden = 3,
+    AmbiguousMultipleWaivers = 4,
+}
+
+impl Model for NodeWaiverPolicy {
+    ghost Value = { specs.NodeWaiverPolicy };
+    ghost NoWaiver = { specs.NodeWaiverPolicy.NoWaiver };
+    ghost ApplyUniqueWaiver = { specs.NodeWaiverPolicy.ApplyUniqueWaiver };
+    ghost InvalidWaiver = { specs.NodeWaiverPolicy.InvalidWaiver };
+    ghost BuiltinWaiverForbidden = { specs.NodeWaiverPolicy.BuiltinWaiverForbidden };
+    ghost AmbiguousMultipleWaivers = { specs.NodeWaiverPolicy.AmbiguousMultipleWaivers };
+}
+
+/// Evaluates whether a node may be dispatched right now.
+pub fn evaluate_dispatch(
+    state: SchedulerNodeState,
+    unmet_deps: u64,
+    cancelled: bool,
+    running_count: u64,
+    max_parallel: u64,
+) -> DispatchVerdict
+    ensures { result ≡ specs.eval-dispatch state unmet_deps cancelled running_count max_parallel }
+{
+    if cancelled {
+        DispatchVerdict::RejectCancelled
+    } else {
+        match state {
+            SchedulerNodeState::Pending => {
+                if unmet_deps != 0 {
+                    DispatchVerdict::RejectPrerequisitesUnmet
+                } else if max_parallel == 0 || running_count >= max_parallel {
+                    DispatchVerdict::RejectConcurrencyLimit
+                } else {
+                    DispatchVerdict::AllowDispatch
+                }
+            }
+            _ => DispatchVerdict::RejectAlreadyDispatchedOrTerminal,
+        }
+    }
+}
+
+/// Returns `true` iff `evaluate_dispatch` allows dispatching the node.
+pub fn can_dispatch_node(
+    state: SchedulerNodeState,
+    unmet_deps: u64,
+    cancelled: bool,
+    running_count: u64,
+    max_parallel: u64,
+) -> bool
+    ensures { result ≡ specs.can-dispatch state unmet_deps cancelled running_count max_parallel }
+{
+    match evaluate_dispatch(state, unmet_deps, cancelled, running_count, max_parallel) {
+        DispatchVerdict::AllowDispatch => true,
+        _ => false,
+    }
+}
+
+/// Computes a node's next lifecycle state on a dispatch attempt.
+pub fn transition_on_dispatch(
+    state: SchedulerNodeState,
+    unmet_deps: u64,
+    cancelled: bool,
+    running_count: u64,
+    max_parallel: u64,
+) -> SchedulerNodeState
+    ensures { result ≡ specs.trans-dispatch state unmet_deps cancelled running_count max_parallel }
+{
+    match state {
+        SchedulerNodeState::Pending => {
+            if can_dispatch_node(
+                SchedulerNodeState::Pending,
+                unmet_deps,
+                cancelled,
+                running_count,
+                max_parallel,
+            ) {
+                SchedulerNodeState::Running
+            } else {
+                SchedulerNodeState::Pending
+            }
+        }
+        other => other,
+    }
+}
+
+/// Computes a node's next lifecycle state when a worker reports completion.
+pub fn transition_on_completion(
+    state: SchedulerNodeState,
+    outcome: CompletionInput,
+    waiver_applied: bool,
+) -> SchedulerNodeState
+    ensures { result ≡ specs.trans-completion state outcome waiver_applied }
+{
+    match state {
+        SchedulerNodeState::Running => match outcome {
+            CompletionInput::Cancelled => SchedulerNodeState::Cancelled,
+            CompletionInput::Passed => SchedulerNodeState::Passed,
+            CompletionInput::Failed => {
+                if waiver_applied {
+                    SchedulerNodeState::Passed
+                } else {
+                    SchedulerNodeState::Failed
+                }
+            }
+        },
+        other => other,
+    }
+}
+
+/// Returns `true` iff a non-passing ancestor state blocks a pending descendant.
+pub fn should_block_descendant(
+    ancestor_state: SchedulerNodeState,
+    descendant_state: SchedulerNodeState,
+) -> bool
+    ensures { result ≡ specs.should-block-desc ancestor_state descendant_state }
+{
+    match descendant_state {
+        SchedulerNodeState::Pending => match ancestor_state {
+            SchedulerNodeState::Failed
+            | SchedulerNodeState::Cancelled
+            | SchedulerNodeState::Skipped => true,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Transitions a descendant node when an ancestor finishes or is blocked.
+pub fn transition_descendant_on_ancestor(
+    ancestor_state: SchedulerNodeState,
+    descendant_state: SchedulerNodeState,
+) -> SchedulerNodeState
+    ensures { result ≡ specs.trans-descendant ancestor_state descendant_state }
+{
+    match descendant_state {
+        SchedulerNodeState::Pending => {
+            if should_block_descendant(ancestor_state, SchedulerNodeState::Pending) {
+                SchedulerNodeState::Skipped
+            } else {
+                SchedulerNodeState::Pending
+            }
+        }
+        other => other,
+    }
+}
+
+/// Transitions a node when scheduler cancellation is observed.
+pub fn transition_on_cancel(state: SchedulerNodeState) -> SchedulerNodeState
+    ensures { result ≡ specs.trans-cancel state }
+{
+    match state {
+        SchedulerNodeState::Pending => SchedulerNodeState::Cancelled,
+        other => other,
+    }
+}
+
+/// Evaluates the built-in waiver boundary and single-waiver-per-step policy.
+pub fn evaluate_node_waiver_policy(
+    is_builtin: bool,
+    total_step_waivers: u64,
+    valid_step_waivers: u64,
+) -> NodeWaiverPolicy
+    ensures { result ≡ specs.eval-node-waiver is_builtin total_step_waivers valid_step_waivers }
+{
+    if is_builtin {
+        if total_step_waivers != 0 {
+            NodeWaiverPolicy::BuiltinWaiverForbidden
+        } else {
+            NodeWaiverPolicy::NoWaiver
+        }
+    } else if total_step_waivers == 0 {
+        NodeWaiverPolicy::NoWaiver
+    } else if total_step_waivers > 1 {
+        NodeWaiverPolicy::AmbiguousMultipleWaivers
+    } else if valid_step_waivers == 1 {
+        NodeWaiverPolicy::ApplyUniqueWaiver
+    } else {
+        NodeWaiverPolicy::InvalidWaiver
+    }
+}
+
+/// Returns `true` iff a waiver may be applied at runtime to a completed node.
+pub fn waiver_policy_allows_apply(
+    is_builtin: bool,
+    step_passed: bool,
+    step_cancelled: bool,
+    total_step_waivers: u64,
+    valid_step_waivers: u64,
+) -> bool
+    ensures {
+        result ≡ specs.waiver-allows-apply is_builtin step_passed step_cancelled total_step_waivers valid_step_waivers
+    }
+{
+    if is_builtin || step_passed || step_cancelled {
+        false
+    } else {
+        match evaluate_node_waiver_policy(false, total_step_waivers, valid_step_waivers) {
+            NodeWaiverPolicy::ApplyUniqueWaiver => true,
+            _ => false,
+        }
+    }
+}
+
+/// Decodes a raw `SchedulerNodeState` tag (`0..=5`).
+pub fn decode_node_state(tag: u8) -> Option<SchedulerNodeState>
+    ensures { result ≡ specs.decode-node-state-spec tag }
+{
+    match tag {
+        0 => Some(SchedulerNodeState::Pending),
+        1 => Some(SchedulerNodeState::Running),
+        2 => Some(SchedulerNodeState::Passed),
+        3 => Some(SchedulerNodeState::Failed),
+        4 => Some(SchedulerNodeState::Cancelled),
+        5 => Some(SchedulerNodeState::Skipped),
+        _ => None,
+    }
+}
+
+/// Decodes a raw `CompletionInput` tag (`0..=2`).
+pub fn decode_completion_input(tag: u8) -> Option<CompletionInput>
+    ensures { result ≡ specs.decode-completion-spec tag }
+{
+    match tag {
+        0 => Some(CompletionInput::Passed),
+        1 => Some(CompletionInput::Failed),
+        2 => Some(CompletionInput::Cancelled),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[partial]
+    fn dispatch_completion_descendant_cancel_and_waiver_policy() {
+        assert!(can_dispatch_node(SchedulerNodeState::Pending, 0, false, 0, 2));
+        assert!(match evaluate_dispatch(SchedulerNodeState::Pending, 0, true, 0, 2) {
+            DispatchVerdict::RejectCancelled => true,
+            _ => false,
+        });
+        assert!(match evaluate_dispatch(SchedulerNodeState::Running, 0, false, 0, 2) {
+            DispatchVerdict::RejectAlreadyDispatchedOrTerminal => true,
+            _ => false,
+        });
+        assert!(match evaluate_dispatch(SchedulerNodeState::Pending, 1, false, 0, 2) {
+            DispatchVerdict::RejectPrerequisitesUnmet => true,
+            _ => false,
+        });
+        assert!(match evaluate_dispatch(SchedulerNodeState::Pending, 0, false, 2, 2) {
+            DispatchVerdict::RejectConcurrencyLimit => true,
+            _ => false,
+        });
+        assert!(match evaluate_dispatch(SchedulerNodeState::Pending, 0, false, 0, 0) {
+            DispatchVerdict::RejectConcurrencyLimit => true,
+            _ => false,
+        });
+
+        assert!(match transition_on_dispatch(SchedulerNodeState::Pending, 0, false, 0, 2) {
+            SchedulerNodeState::Running => true,
+            _ => false,
+        });
+        assert!(match transition_on_completion(SchedulerNodeState::Running, CompletionInput::Failed, true) {
+            SchedulerNodeState::Passed => true,
+            _ => false,
+        });
+        assert!(match transition_on_completion(SchedulerNodeState::Running, CompletionInput::Cancelled, true) {
+            SchedulerNodeState::Cancelled => true,
+            _ => false,
+        });
+        assert!(should_block_descendant(SchedulerNodeState::Failed, SchedulerNodeState::Pending));
+        assert!(match transition_descendant_on_ancestor(SchedulerNodeState::Failed, SchedulerNodeState::Pending) {
+            SchedulerNodeState::Skipped => true,
+            _ => false,
+        });
+        assert!(match transition_on_cancel(SchedulerNodeState::Pending) {
+            SchedulerNodeState::Cancelled => true,
+            _ => false,
+        });
+        assert!(match transition_on_cancel(SchedulerNodeState::Running) {
+            SchedulerNodeState::Running => true,
+            _ => false,
+        });
+
+        assert!(match evaluate_node_waiver_policy(true, 1, 1) {
+            NodeWaiverPolicy::BuiltinWaiverForbidden => true,
+            _ => false,
+        });
+        assert!(match evaluate_node_waiver_policy(false, 2, 1) {
+            NodeWaiverPolicy::AmbiguousMultipleWaivers => true,
+            _ => false,
+        });
+        assert!(waiver_policy_allows_apply(false, false, false, 1, 1));
+        assert!(!waiver_policy_allows_apply(true, false, false, 1, 1));
+        assert!(!waiver_policy_allows_apply(false, false, true, 1, 1));
+
+        assert!(decode_node_state(5).is_some());
+        assert!(decode_node_state(6).is_none());
+        assert!(decode_completion_input(2).is_some());
+        assert!(decode_completion_input(3).is_none());
+    }
+}

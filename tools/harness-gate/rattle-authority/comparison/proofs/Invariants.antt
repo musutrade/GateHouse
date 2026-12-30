@@ -1,0 +1,15 @@
+-- Loop invariant and termination measure for `compare_canonical_digits`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Rattle.comparison.crate.given use compare_canonical_digits-given
+from Rattle.comparison.specs use lex-cmp
+from Rattle.core.specs.Lemmas.Traits.CmpLoops use RestDecides
+
+abbrev pub compare_canonical_digits {𝓁} : compare_canonical_digits-given {𝓁, _}
+compare_canonical_digits = record {
+  loop-i = λ it. it.i ≤ it.lhs_len × RestDecides lex-cmp it.lhs.now it.rhs.now it.i;
+  loop-i-measure = λ it. it.lhs_len - it.i;
+}

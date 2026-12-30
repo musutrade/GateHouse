@@ -1,0 +1,203 @@
+//! Signed adapter request time-window bounds and one-time nonce consumption
+//! kernel, ported from GateHouse `gatehouse-verified-kernels::adapter`.
+
+#![total]
+
+use core::marker::Model;
+
+/// Authoritative decision for an adapter request's validity time window.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum TimeWindowDecision {
+    Valid = 0,
+    InvalidWindow = 1,
+    IssuedInFuture = 2,
+    Expired = 3,
+    ExceedsMaxAge = 4,
+}
+
+impl Model for TimeWindowDecision {
+    ghost Value = { specs.TimeWindowDecision };
+    ghost Valid = { specs.TimeWindowDecision.Valid };
+    ghost InvalidWindow = { specs.TimeWindowDecision.InvalidWindow };
+    ghost IssuedInFuture = { specs.TimeWindowDecision.IssuedInFuture };
+    ghost Expired = { specs.TimeWindowDecision.Expired };
+    ghost ExceedsMaxAge = { specs.TimeWindowDecision.ExceedsMaxAge };
+}
+
+/// Authoritative decision for claiming a one-time adapter request nonce within
+/// a fixed replay scope.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum NonceClaimDecision {
+    Accept = 0,
+    ScopeMismatch = 1,
+    AlreadyUsed = 2,
+}
+
+impl Model for NonceClaimDecision {
+    ghost Value = { specs.NonceClaimDecision };
+    ghost Accept = { specs.NonceClaimDecision.Accept };
+    ghost ScopeMismatch = { specs.NonceClaimDecision.ScopeMismatch };
+    ghost AlreadyUsed = { specs.NonceClaimDecision.AlreadyUsed };
+}
+
+/// Computes the exact overflow-free sum `(a as u128) + (b as u128)` for any
+/// two `u64` inputs (automatically proven overflow-free in Rattle).
+pub fn u64_add_u128(a: u64, b: u64) -> u128
+    ensures { result ≡ specs.u64-add a b }
+{
+    (a as u128) + (b as u128)
+}
+
+/// Computes the saturating `u64` retention deadline
+/// `expires_at_ms.saturating_add(skew_ms)`, returned as a `u128` in `[0, u64::MAX]`.
+pub fn accepted_until_u128(expires_at_ms: u64, skew_ms: u64) -> u128
+    ensures { result ≡ specs.accepted-until expires_at_ms skew_ms }
+{
+    let sum = u64_add_u128(expires_at_ms, skew_ms);
+    if sum > 18_446_744_073_709_551_615u128 {
+        18_446_744_073_709_551_615u128
+    } else {
+        sum
+    }
+}
+
+/// Evaluates whether an adapter request's `(issued_at_ms, expires_at_ms)` time
+/// window is valid at `now_ms` under `skew_ms` and optional `max_age_ms`.
+pub fn evaluate_time_window(
+    issued_at_ms: u64,
+    expires_at_ms: u64,
+    now_ms: u64,
+    skew_ms: u64,
+    max_age_ms: Option<u64>,
+) -> TimeWindowDecision
+    ensures {
+        result ≡ specs.eval-time-window issued_at_ms expires_at_ms now_ms skew_ms max_age_ms
+    }
+{
+    if expires_at_ms <= issued_at_ms {
+        return TimeWindowDecision::InvalidWindow;
+    }
+    if (issued_at_ms as u128) > u64_add_u128(now_ms, skew_ms) {
+        return TimeWindowDecision::IssuedInFuture;
+    }
+    if u64_add_u128(expires_at_ms, skew_ms) < (now_ms as u128) {
+        return TimeWindowDecision::Expired;
+    }
+    match max_age_ms {
+        Some(limit_ms) => {
+            if (expires_at_ms as u128) > u64_add_u128(issued_at_ms, limit_ms) {
+                return TimeWindowDecision::ExceedsMaxAge;
+            }
+        }
+        None => {}
+    }
+    TimeWindowDecision::Valid
+}
+
+/// Returns `true` iff a claimed nonce with retention deadline
+/// `accepted_until_ms` must still be retained at `now_ms` (inclusive `>=`).
+pub fn nonce_is_retained(accepted_until_ms: u64, now_ms: u64) -> bool
+    ensures { result ≡ specs.nonce-retained accepted_until_ms now_ms }
+{
+    accepted_until_ms >= now_ms
+}
+
+/// Evaluates whether a nonce claim is accepted within a fixed replay scope.
+pub fn evaluate_nonce_claim(
+    scope_matches: bool,
+    existing_accepted_until_ms: Option<u64>,
+    now_ms: u64,
+    ledger_duplicate: bool,
+) -> NonceClaimDecision
+    ensures {
+        result ≡ specs.eval-nonce-claim scope_matches existing_accepted_until_ms now_ms ledger_duplicate
+    }
+{
+    if !scope_matches {
+        return NonceClaimDecision::ScopeMismatch;
+    }
+    match existing_accepted_until_ms {
+        Some(accepted_until_ms) => {
+            if nonce_is_retained(accepted_until_ms, now_ms) {
+                return NonceClaimDecision::AlreadyUsed;
+            }
+        }
+        None => {}
+    }
+    if ledger_duplicate {
+        NonceClaimDecision::AlreadyUsed
+    } else {
+        NonceClaimDecision::Accept
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[partial]
+    fn u64_add_time_window_and_nonce_claim() {
+        assert!(u64_add_u128(u64::MAX, u64::MAX) == (u64::MAX as u128) + (u64::MAX as u128));
+        assert!(accepted_until_u128(u64::MAX, 1) == u64::MAX as u128);
+        assert!(accepted_until_u128(100, 30) == 130u128);
+
+        assert!(match evaluate_time_window(100, 100, 100, 30, Some(1000)) {
+            TimeWindowDecision::InvalidWindow => true,
+            _ => false,
+        });
+        assert!(match evaluate_time_window(130, 200, 100, 30, Some(1000)) {
+            TimeWindowDecision::Valid => true,
+            _ => false,
+        });
+        assert!(match evaluate_time_window(131, 200, 100, 30, Some(1000)) {
+            TimeWindowDecision::IssuedInFuture => true,
+            _ => false,
+        });
+        assert!(match evaluate_time_window(50, 70, 100, 30, Some(1000)) {
+            TimeWindowDecision::Valid => true,
+            _ => false,
+        });
+        assert!(match evaluate_time_window(50, 69, 100, 30, Some(1000)) {
+            TimeWindowDecision::Expired => true,
+            _ => false,
+        });
+        assert!(match evaluate_time_window(100, 200, 150, 30, Some(100)) {
+            TimeWindowDecision::Valid => true,
+            _ => false,
+        });
+        assert!(match evaluate_time_window(100, 201, 150, 30, Some(100)) {
+            TimeWindowDecision::ExceedsMaxAge => true,
+            _ => false,
+        });
+        assert!(match evaluate_time_window(100, 201, 150, 30, None) {
+            TimeWindowDecision::Valid => true,
+            _ => false,
+        });
+        assert!(match evaluate_time_window(u64::MAX - 1, u64::MAX, u64::MAX - 5, 30, Some(1000)) {
+            TimeWindowDecision::Valid => true,
+            _ => false,
+        });
+
+        assert!(nonce_is_retained(131_000, 131_000));
+        assert!(!nonce_is_retained(131_000, 131_001));
+        assert!(match evaluate_nonce_claim(false, None, 100, false) {
+            NonceClaimDecision::ScopeMismatch => true,
+            _ => false,
+        });
+        assert!(match evaluate_nonce_claim(true, Some(100), 100, false) {
+            NonceClaimDecision::AlreadyUsed => true,
+            _ => false,
+        });
+        assert!(match evaluate_nonce_claim(true, Some(99), 100, false) {
+            NonceClaimDecision::Accept => true,
+            _ => false,
+        });
+        assert!(match evaluate_nonce_claim(true, Some(99), 100, true) {
+            NonceClaimDecision::AlreadyUsed => true,
+            _ => false,
+        });
+    }
+}

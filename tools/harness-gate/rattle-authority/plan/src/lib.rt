@@ -1,0 +1,373 @@
+//! Pure DAG and mandatory built-in gate dominance certificate checker with
+//! machine-verified node and edge slice folds, ported from GateHouse
+//! `gatehouse-verified-kernels::plan`.
+
+#![total]
+
+use core::marker::Model;
+
+/// Classification of a verification plan node.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum PlanNodeClass {
+    SecretScan = 0,
+    ArchitectureAudit = 1,
+    External = 2,
+}
+
+impl Model for PlanNodeClass {
+    ghost Value = { specs.PlanNodeClass };
+    ghost SecretScan = { specs.PlanNodeClass.SecretScan };
+    ghost ArchitectureAudit = { specs.PlanNodeClass.ArchitectureAudit };
+    ghost External = { specs.PlanNodeClass.External };
+}
+
+/// Verdict produced by checking a plan node, dependency edge, or full plan certificate.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum PlanCertVerdict {
+    Valid = 0,
+    EmptyOrMissingBuiltins = 1,
+    InvalidBuiltinPosition = 2,
+    InvalidBuiltinDependencies = 3,
+    MissingMandatoryAuditDependency = 4,
+    MissingDependency = 5,
+    OutOfBoundsNode = 6,
+    NonAcyclicEdge = 7,
+    DuplicateNodeId = 8,
+    InvalidNodeCheck = 9,
+    InvalidEdgeCheck = 10,
+}
+
+impl Model for PlanCertVerdict {
+    ghost Value = { specs.PlanCertVerdict };
+    ghost Valid = { specs.PlanCertVerdict.Valid };
+    ghost EmptyOrMissingBuiltins = { specs.PlanCertVerdict.EmptyOrMissingBuiltins };
+    ghost InvalidBuiltinPosition = { specs.PlanCertVerdict.InvalidBuiltinPosition };
+    ghost InvalidBuiltinDependencies = { specs.PlanCertVerdict.InvalidBuiltinDependencies };
+    ghost MissingMandatoryAuditDependency = { specs.PlanCertVerdict.MissingMandatoryAuditDependency };
+    ghost MissingDependency = { specs.PlanCertVerdict.MissingDependency };
+    ghost OutOfBoundsNode = { specs.PlanCertVerdict.OutOfBoundsNode };
+    ghost NonAcyclicEdge = { specs.PlanCertVerdict.NonAcyclicEdge };
+    ghost DuplicateNodeId = { specs.PlanCertVerdict.DuplicateNodeId };
+    ghost InvalidNodeCheck = { specs.PlanCertVerdict.InvalidNodeCheck };
+    ghost InvalidEdgeCheck = { specs.PlanCertVerdict.InvalidEdgeCheck };
+}
+
+/// Single plan node input for batch certificate verification.
+#[derive(Copy, Clone, Drop)]
+pub struct PlanNodeInput {
+    pub pos: u64,
+    pub kind: PlanNodeClass,
+    pub dep_count: u64,
+    pub has_secret_dep: bool,
+    pub has_audit_dep: bool,
+}
+
+impl Model for PlanNodeInput {
+    ghost Value = { specs.PlanNodeInput };
+    ghost PlanNodeInput = {
+        λ pos kind dep_count has_secret_dep has_audit_dep.
+        record {
+            pos = pos;
+            kind = kind;
+            dep_count = dep_count;
+            has_secret_dep = has_secret_dep;
+            has_audit_dep = has_audit_dep;
+        }
+    };
+}
+
+/// Single plan dependency edge input for batch certificate verification.
+#[derive(Copy, Clone, Drop)]
+pub struct PlanEdgeInput {
+    pub node_pos: u64,
+    pub dep_pos: Option<u64>,
+}
+
+impl Model for PlanEdgeInput {
+    ghost Value = { specs.PlanEdgeInput };
+    ghost PlanEdgeInput = {
+        λ node_pos dep_pos.
+        record {
+            node_pos = node_pos;
+            dep_pos = dep_pos;
+        }
+    };
+}
+
+/// Checks a single node's topological position and mandatory built-in gate dominance.
+pub fn check_plan_node(
+    pos: u64,
+    plan_len: u64,
+    kind: PlanNodeClass,
+    dep_count: u64,
+    has_secret_dep: bool,
+    has_audit_dep: bool,
+) -> PlanCertVerdict
+    ensures {
+        result ≡ specs.check-plan-node pos plan_len kind dep_count has_secret_dep has_audit_dep
+    }
+{
+    if pos >= plan_len {
+        return PlanCertVerdict::OutOfBoundsNode;
+    }
+    match kind {
+        PlanNodeClass::SecretScan => {
+            if pos != 0 {
+                PlanCertVerdict::InvalidBuiltinPosition
+            } else if dep_count != 0 {
+                PlanCertVerdict::InvalidBuiltinDependencies
+            } else {
+                PlanCertVerdict::Valid
+            }
+        }
+        PlanNodeClass::ArchitectureAudit => {
+            if pos != 1 {
+                PlanCertVerdict::InvalidBuiltinPosition
+            } else if dep_count != 1 || !has_secret_dep {
+                PlanCertVerdict::InvalidBuiltinDependencies
+            } else {
+                PlanCertVerdict::Valid
+            }
+        }
+        PlanNodeClass::External => {
+            if pos < 2 {
+                PlanCertVerdict::InvalidBuiltinPosition
+            } else if !has_audit_dep || dep_count == 0 {
+                PlanCertVerdict::MissingMandatoryAuditDependency
+            } else {
+                PlanCertVerdict::Valid
+            }
+        }
+    }
+}
+
+/// Checks a single dependency edge `(dep_pos -> node_pos)` for dependency closure
+/// and strict topological precedence (`dep_pos < node_pos < plan_len`).
+pub fn check_plan_edge(node_pos: u64, dep_pos: Option<u64>, plan_len: u64) -> PlanCertVerdict
+    ensures { result ≡ specs.check-plan-edge node_pos dep_pos plan_len }
+{
+    if node_pos >= plan_len {
+        return PlanCertVerdict::OutOfBoundsNode;
+    }
+    match dep_pos {
+        None => PlanCertVerdict::MissingDependency,
+        Some(dep) => {
+            if dep >= plan_len {
+                PlanCertVerdict::OutOfBoundsNode
+            } else if dep >= node_pos {
+                PlanCertVerdict::NonAcyclicEdge
+            } else {
+                PlanCertVerdict::Valid
+            }
+        }
+    }
+}
+
+/// Fail-closed associative combination of certificate checks preserving the first failure.
+pub fn combine_plan_check(acc: PlanCertVerdict, next: PlanCertVerdict) -> PlanCertVerdict
+    ensures { result ≡ specs.combine-plan-check acc next }
+{
+    match acc {
+        PlanCertVerdict::Valid => next,
+        other => other,
+    }
+}
+
+/// Checks the whole-plan certificate invariants (mandatory built-ins, unique IDs,
+/// all node checks valid, and all edge checks valid).
+pub fn check_plan_certificate(
+    plan_len: u64,
+    secret_count: u64,
+    audit_count: u64,
+    unique_id_count: u64,
+    nodes_verdict: PlanCertVerdict,
+    edges_verdict: PlanCertVerdict,
+) -> PlanCertVerdict
+    ensures {
+        result ≡ specs.check-plan-cert plan_len secret_count audit_count unique_id_count nodes_verdict edges_verdict
+    }
+{
+    if plan_len < 2 || secret_count != 1 || audit_count != 1 {
+        PlanCertVerdict::EmptyOrMissingBuiltins
+    } else if unique_id_count != plan_len {
+        PlanCertVerdict::DuplicateNodeId
+    } else if !plan_cert_is_valid(nodes_verdict) {
+        PlanCertVerdict::InvalidNodeCheck
+    } else if !plan_cert_is_valid(edges_verdict) {
+        PlanCertVerdict::InvalidEdgeCheck
+    } else {
+        PlanCertVerdict::Valid
+    }
+}
+
+/// Returns `true` iff the certificate check verdict is `PlanCertVerdict::Valid`.
+pub fn plan_cert_is_valid(verdict: PlanCertVerdict) -> bool
+    ensures { result ≡ specs.plan-cert-is-valid verdict }
+{
+    match verdict {
+        PlanCertVerdict::Valid => true,
+        _ => false,
+    }
+}
+
+/// Machine-verified loop folding all node checks across a slice of `PlanNodeInput`.
+pub fn fold_plan_nodes(nodes: &[PlanNodeInput], plan_len: u64) -> PlanCertVerdict
+    ensures { result ≡ specs.fold-plan-nodes specs.PlanCertVerdict.Valid plan_len nodes.now }
+{
+    let mut acc = PlanCertVerdict::Valid;
+    for &node in nodes {
+        let check = check_plan_node(
+            node.pos,
+            plan_len,
+            node.kind,
+            node.dep_count,
+            node.has_secret_dep,
+            node.has_audit_dep,
+        );
+        acc = combine_plan_check(acc, check);
+    }
+    acc
+}
+
+/// Machine-verified loop folding all edge checks across a slice of `PlanEdgeInput`.
+pub fn fold_plan_edges(edges: &[PlanEdgeInput], plan_len: u64) -> PlanCertVerdict
+    ensures { result ≡ specs.fold-plan-edges specs.PlanCertVerdict.Valid plan_len edges.now }
+{
+    let mut acc = PlanCertVerdict::Valid;
+    for &edge in edges {
+        let check = check_plan_edge(edge.node_pos, edge.dep_pos, plan_len);
+        acc = combine_plan_check(acc, check);
+    }
+    acc
+}
+
+/// End-to-end verified batch plan certificate check combining header counts,
+/// `fold_plan_nodes`, and `fold_plan_edges`.
+pub fn verify_plan_certificate_batch(
+    plan_len: u64,
+    secret_count: u64,
+    audit_count: u64,
+    unique_id_count: u64,
+    nodes: &[PlanNodeInput],
+    edges: &[PlanEdgeInput],
+) -> PlanCertVerdict
+    ensures {
+        result ≡ specs.check-plan-cert plan_len secret_count audit_count unique_id_count
+            (specs.fold-plan-nodes specs.PlanCertVerdict.Valid plan_len nodes.now)
+            (specs.fold-plan-edges specs.PlanCertVerdict.Valid plan_len edges.now)
+    }
+{
+    let nodes_verdict = fold_plan_nodes(nodes, plan_len);
+    let edges_verdict = fold_plan_edges(edges, plan_len);
+    check_plan_certificate(
+        plan_len,
+        secret_count,
+        audit_count,
+        unique_id_count,
+        nodes_verdict,
+        edges_verdict,
+    )
+}
+
+/// Decodes a raw `PlanNodeClass` tag (`0=SecretScan, 1=ArchitectureAudit, 2=External`).
+pub fn decode_plan_node_class(tag: u8) -> Option<PlanNodeClass>
+    ensures { result ≡ specs.decode-node-class-spec tag }
+{
+    match tag {
+        0 => Some(PlanNodeClass::SecretScan),
+        1 => Some(PlanNodeClass::ArchitectureAudit),
+        2 => Some(PlanNodeClass::External),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[partial]
+    fn valid_and_invalid_plan_certificates() {
+        let valid_nodes = [
+            PlanNodeInput {
+                pos: 0,
+                kind: PlanNodeClass::SecretScan,
+                dep_count: 0,
+                has_secret_dep: false,
+                has_audit_dep: false,
+            },
+            PlanNodeInput {
+                pos: 1,
+                kind: PlanNodeClass::ArchitectureAudit,
+                dep_count: 1,
+                has_secret_dep: true,
+                has_audit_dep: false,
+            },
+            PlanNodeInput {
+                pos: 2,
+                kind: PlanNodeClass::External,
+                dep_count: 1,
+                has_secret_dep: false,
+                has_audit_dep: true,
+            },
+        ];
+        let valid_edges = [
+            PlanEdgeInput { node_pos: 1, dep_pos: Some(0) },
+            PlanEdgeInput { node_pos: 2, dep_pos: Some(1) },
+        ];
+        assert!(plan_cert_is_valid(verify_plan_certificate_batch(
+            3, 1, 1, 3, &valid_nodes, &valid_edges
+        )));
+
+        // Non-acyclic edge fails closed with InvalidEdgeCheck
+        let cyclic_edges = [
+            PlanEdgeInput { node_pos: 1, dep_pos: Some(0) },
+            PlanEdgeInput { node_pos: 1, dep_pos: Some(2) },
+        ];
+        assert!(match verify_plan_certificate_batch(3, 1, 1, 3, &valid_nodes, &cyclic_edges) {
+            PlanCertVerdict::InvalidEdgeCheck => true,
+            _ => false,
+        });
+
+        // Missing dependency edge
+        let missing_edges = [PlanEdgeInput { node_pos: 2, dep_pos: None }];
+        assert!(match fold_plan_edges(&missing_edges, 3) {
+            PlanCertVerdict::MissingDependency => true,
+            _ => false,
+        });
+
+        // Invalid node check
+        let bad_nodes = [
+            PlanNodeInput {
+                pos: 0,
+                kind: PlanNodeClass::SecretScan,
+                dep_count: 1,
+                has_secret_dep: false,
+                has_audit_dep: false,
+            },
+        ];
+        assert!(match fold_plan_nodes(&bad_nodes, 3) {
+            PlanCertVerdict::InvalidBuiltinDependencies => true,
+            _ => false,
+        });
+        assert!(match verify_plan_certificate_batch(3, 1, 1, 3, &bad_nodes, &valid_edges) {
+            PlanCertVerdict::InvalidNodeCheck => true,
+            _ => false,
+        });
+
+        // Duplicate node ID & missing builtins
+        assert!(match verify_plan_certificate_batch(3, 1, 1, 2, &valid_nodes, &valid_edges) {
+            PlanCertVerdict::DuplicateNodeId => true,
+            _ => false,
+        });
+        assert!(match verify_plan_certificate_batch(1, 1, 1, 1, &valid_nodes, &valid_edges) {
+            PlanCertVerdict::EmptyOrMissingBuiltins => true,
+            _ => false,
+        });
+
+        assert!(decode_plan_node_class(2).is_some());
+        assert!(decode_plan_node_class(3).is_none());
+    }
+}

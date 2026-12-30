@@ -1,0 +1,85 @@
+-- Formal specifications for GateHouse policy kernel (AnTT).
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+pub data Violation : Type 0 where
+  Fail : Violation
+  Warning : Violation
+  Informational : Violation
+
+pub data PolicyGate : Type 0 where
+  Pass : PolicyGate
+  Fail : PolicyGate
+  Warning : PolicyGate
+  Informational : PolicyGate
+  Skipped : PolicyGate
+  Unsupported : PolicyGate
+  NotApplicable : PolicyGate
+  MeasurementError : PolicyGate
+  Blocked : PolicyGate
+  Cancelled : PolicyGate
+
+pub data BlockerContribution : Type 0 where
+  NonBlocking : BlockerContribution
+  Blocked : BlockerContribution
+  Fail : BlockerContribution
+  MeasurementError : BlockerContribution
+
+pub record PolicyEntry : Type 0 where
+  pub required : Bool
+  pub state : PolicyGate
+
+abbrev pub policy-combination-valid : Bool → Violation → Bool
+policy-combination-valid false _ = true
+policy-combination-valid true Violation.Fail = true
+policy-combination-valid true Violation.Warning = true
+policy-combination-valid true Violation.Informational = false
+
+abbrev pub contribution : Bool → PolicyGate → BlockerContribution
+contribution false _ = BlockerContribution.NonBlocking
+contribution true PolicyGate.Pass = BlockerContribution.NonBlocking
+contribution true PolicyGate.Informational = BlockerContribution.NonBlocking
+contribution true PolicyGate.MeasurementError = BlockerContribution.MeasurementError
+contribution true PolicyGate.Fail = BlockerContribution.Fail
+contribution true PolicyGate.Warning = BlockerContribution.Blocked
+contribution true PolicyGate.Skipped = BlockerContribution.Blocked
+contribution true PolicyGate.Unsupported = BlockerContribution.Blocked
+contribution true PolicyGate.NotApplicable = BlockerContribution.Blocked
+contribution true PolicyGate.Blocked = BlockerContribution.Blocked
+contribution true PolicyGate.Cancelled = BlockerContribution.Blocked
+
+abbrev pub join-blockers : BlockerContribution → BlockerContribution → BlockerContribution
+join-blockers BlockerContribution.MeasurementError _ = BlockerContribution.MeasurementError
+join-blockers BlockerContribution.Fail BlockerContribution.MeasurementError = BlockerContribution.MeasurementError
+join-blockers BlockerContribution.Fail _ = BlockerContribution.Fail
+join-blockers BlockerContribution.Blocked BlockerContribution.MeasurementError = BlockerContribution.MeasurementError
+join-blockers BlockerContribution.Blocked BlockerContribution.Fail = BlockerContribution.Fail
+join-blockers BlockerContribution.Blocked _ = BlockerContribution.Blocked
+join-blockers BlockerContribution.NonBlocking right = right
+
+abbrev pub fold-policy : BlockerContribution → List PolicyEntry → BlockerContribution
+fold-policy acc [] = acc
+fold-policy acc (e ∷ rest) = fold-policy (join-blockers acc (contribution e.required e.state)) rest
+
+abbrev pub decode-violation-spec : ℕ → Option Violation
+decode-violation-spec tag =
+  cond (eqb tag 0) (Some Violation.Fail)
+    (cond (eqb tag 1) (Some Violation.Warning)
+      (cond (eqb tag 2) (Some Violation.Informational) None))
+
+abbrev pub decode-policy-gate-spec : ℕ → Option PolicyGate
+decode-policy-gate-spec tag =
+  cond (eqb tag 0) (Some PolicyGate.Pass)
+    (cond (eqb tag 1) (Some PolicyGate.Fail)
+      (cond (eqb tag 2) (Some PolicyGate.Warning)
+        (cond (eqb tag 3) (Some PolicyGate.Informational)
+          (cond (eqb tag 4) (Some PolicyGate.Skipped)
+            (cond (eqb tag 5) (Some PolicyGate.Unsupported)
+              (cond (eqb tag 6) (Some PolicyGate.NotApplicable)
+                (cond (eqb tag 7) (Some PolicyGate.MeasurementError)
+                  (cond (eqb tag 8) (Some PolicyGate.Blocked)
+                    (cond (eqb tag 9) (Some PolicyGate.Cancelled) None)))))))))

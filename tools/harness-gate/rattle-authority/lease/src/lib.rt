@@ -1,0 +1,343 @@
+//! Lease ownership verification, expiry classification, and report-directory
+//! guard decision table, ported from GateHouse
+//! `gatehouse-verified-kernels::lease`.
+
+#![total]
+
+use core::marker::Model;
+
+/// Exact per-field agreement flags comparing a persisted lease record against
+/// the expected owner record.
+#[derive(Copy, Clone, Drop)]
+pub struct OwnerFields {
+    pub owner_marker_matches: bool,
+    pub schema_version_matches: bool,
+    pub resource_id_matches: bool,
+    pub project_identity_matches: bool,
+    pub resource_kind_matches: bool,
+    pub invocation_id_matches: bool,
+    pub pid_matches: bool,
+    pub process_start_identity_matches: bool,
+}
+
+impl Model for OwnerFields {
+    ghost Value = { specs.OwnerFields };
+    ghost OwnerFields = {
+        λ owner_marker_matches schema_version_matches resource_id_matches project_identity_matches resource_kind_matches invocation_id_matches pid_matches process_start_identity_matches.
+        record {
+            owner_marker_matches = owner_marker_matches;
+            schema_version_matches = schema_version_matches;
+            resource_id_matches = resource_id_matches;
+            project_identity_matches = project_identity_matches;
+            resource_kind_matches = resource_kind_matches;
+            invocation_id_matches = invocation_id_matches;
+            pid_matches = pid_matches;
+            process_start_identity_matches = process_start_identity_matches;
+        }
+    };
+}
+
+/// Host process-liveness and start-identity observation for a lease holder PID.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum ProcessObservation {
+    AliveSameIdentity = 0,
+    AliveDifferentIdentity = 1,
+    AliveIdentityUnknown = 2,
+    Dead = 3,
+    Unknown = 4,
+}
+
+impl Model for ProcessObservation {
+    ghost Value = { specs.ProcessObservation };
+    ghost AliveSameIdentity = { specs.ProcessObservation.AliveSameIdentity };
+    ghost AliveDifferentIdentity = { specs.ProcessObservation.AliveDifferentIdentity };
+    ghost AliveIdentityUnknown = { specs.ProcessObservation.AliveIdentityUnknown };
+    ghost Dead = { specs.ProcessObservation.Dead };
+    ghost Unknown = { specs.ProcessObservation.Unknown };
+}
+
+/// Classified liveness/expiry state of an existing generic lease.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum LeaseState {
+    Active = 0,
+    Stale = 1,
+    AliveIdentityUnknown = 2,
+}
+
+impl Model for LeaseState {
+    ghost Value = { specs.LeaseState };
+    ghost Active = { specs.LeaseState.Active };
+    ghost Stale = { specs.LeaseState.Stale };
+    ghost AliveIdentityUnknown = { specs.LeaseState.AliveIdentityUnknown };
+}
+
+/// Authoritative decision when `ResourceLease::acquire` encounters an existing
+/// lease marker file.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum AcquireExistingDecision {
+    RejectRetainedReport = 0,
+    RejectConflict = 1,
+    RejectOwnershipUncertain = 2,
+    ReclaimStale = 3,
+}
+
+impl Model for AcquireExistingDecision {
+    ghost Value = { specs.AcquireExistingDecision };
+    ghost RejectRetainedReport = { specs.AcquireExistingDecision.RejectRetainedReport };
+    ghost RejectConflict = { specs.AcquireExistingDecision.RejectConflict };
+    ghost RejectOwnershipUncertain = { specs.AcquireExistingDecision.RejectOwnershipUncertain };
+    ghost ReclaimStale = { specs.AcquireExistingDecision.ReclaimStale };
+}
+
+/// Cross-process report-directory guard state observed during operator cleanup.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum ReportGuardState {
+    NotReport = 0,
+    GuardHeldByOther = 1,
+    GuardAcquired = 2,
+}
+
+impl Model for ReportGuardState {
+    ghost Value = { specs.ReportGuardState };
+    ghost NotReport = { specs.ReportGuardState.NotReport };
+    ghost GuardHeldByOther = { specs.ReportGuardState.GuardHeldByOther };
+    ghost GuardAcquired = { specs.ReportGuardState.GuardAcquired };
+}
+
+/// Authoritative cleanup disposition for a validated lease marker.
+#[derive(Copy, Clone, Drop)]
+pub enum CleanupDecision {
+    RetainActive,
+    RetainAliveIdentityUnknown,
+    RetainUnprovenIdentity { stale: bool },
+    RetainReportOwnerUncertain,
+    ReclaimStale,
+}
+
+impl Model for CleanupDecision {
+    ghost Value = { specs.CleanupDecision };
+    ghost RetainActive = { specs.CleanupDecision.RetainActive };
+    ghost RetainAliveIdentityUnknown = { specs.CleanupDecision.RetainAliveIdentityUnknown };
+    ghost RetainUnprovenIdentity = { λ stale. specs.CleanupDecision.RetainUnprovenIdentity stale };
+    ghost RetainReportOwnerUncertain = { specs.CleanupDecision.RetainReportOwnerUncertain };
+    ghost ReclaimStale = { specs.CleanupDecision.ReclaimStale };
+}
+
+/// Returns `true` iff every lease ownership field matches the expected owner.
+pub fn owner_fields_match(fields: OwnerFields) -> bool
+    ensures { result ≡ specs.owner-fields-match fields }
+{
+    fields.owner_marker_matches
+        && fields.schema_version_matches
+        && fields.resource_id_matches
+        && fields.project_identity_matches
+        && fields.resource_kind_matches
+        && fields.invocation_id_matches
+        && fields.pid_matches
+        && fields.process_start_identity_matches
+}
+
+/// Returns `true` iff `now` is strictly greater than `expires_at`.
+/// Exact equality (`now == expires_at`) is NOT expired.
+pub fn lease_is_expired(now: u64, expires_at: u64) -> bool
+    ensures { result ≡ specs.lease-expired now expires_at }
+{
+    now > expires_at
+}
+
+/// Classifies a lease from clock timestamps and host process observation.
+pub fn classify_lease_state(
+    now: u64,
+    expires_at: u64,
+    observation: ProcessObservation,
+) -> LeaseState
+    ensures { result ≡ specs.classify-lease now expires_at observation }
+{
+    match observation {
+        ProcessObservation::AliveSameIdentity => LeaseState::Active,
+        ProcessObservation::AliveDifferentIdentity => LeaseState::Stale,
+        ProcessObservation::AliveIdentityUnknown => LeaseState::AliveIdentityUnknown,
+        ProcessObservation::Dead => LeaseState::Stale,
+        ProcessObservation::Unknown => {
+            if lease_is_expired(now, expires_at) {
+                LeaseState::Stale
+            } else {
+                LeaseState::Active
+            }
+        }
+    }
+}
+
+/// Decides whether an existing lease marker blocks acquisition or may be reclaimed.
+pub fn decide_acquire_existing(
+    is_report_directory: bool,
+    now: u64,
+    expires_at: u64,
+    observation: ProcessObservation,
+    identity_proven: bool,
+) -> AcquireExistingDecision
+    ensures {
+        result ≡ specs.decide-acquire is_report_directory now expires_at observation identity_proven
+    }
+{
+    if is_report_directory {
+        return AcquireExistingDecision::RejectRetainedReport;
+    }
+    match classify_lease_state(now, expires_at, observation) {
+        LeaseState::AliveIdentityUnknown => AcquireExistingDecision::RejectOwnershipUncertain,
+        LeaseState::Active => AcquireExistingDecision::RejectConflict,
+        LeaseState::Stale => {
+            if identity_proven {
+                AcquireExistingDecision::ReclaimStale
+            } else {
+                AcquireExistingDecision::RejectOwnershipUncertain
+            }
+        }
+    }
+}
+
+/// Decides the operator cleanup disposition for a validated lease marker.
+pub fn decide_cleanup(
+    guard: ReportGuardState,
+    now: u64,
+    expires_at: u64,
+    observation: ProcessObservation,
+    identity_proven: bool,
+) -> CleanupDecision
+    ensures { result ≡ specs.decide-cleanup guard now expires_at observation identity_proven }
+{
+    match guard {
+        ReportGuardState::GuardHeldByOther => CleanupDecision::RetainActive,
+        ReportGuardState::GuardAcquired => {
+            if !identity_proven {
+                return CleanupDecision::RetainReportOwnerUncertain;
+            }
+            match observation {
+                ProcessObservation::Dead | ProcessObservation::AliveDifferentIdentity => {
+                    CleanupDecision::ReclaimStale
+                }
+                ProcessObservation::AliveSameIdentity => CleanupDecision::RetainActive,
+                ProcessObservation::AliveIdentityUnknown | ProcessObservation::Unknown => {
+                    CleanupDecision::RetainReportOwnerUncertain
+                }
+            }
+        }
+        ReportGuardState::NotReport => match classify_lease_state(now, expires_at, observation) {
+            LeaseState::AliveIdentityUnknown => CleanupDecision::RetainAliveIdentityUnknown,
+            LeaseState::Stale => {
+                if identity_proven {
+                    CleanupDecision::ReclaimStale
+                } else {
+                    CleanupDecision::RetainUnprovenIdentity { stale: true }
+                }
+            }
+            LeaseState::Active => {
+                if identity_proven {
+                    CleanupDecision::RetainActive
+                } else {
+                    CleanupDecision::RetainUnprovenIdentity { stale: false }
+                }
+            }
+        },
+    }
+}
+
+/// Decodes a raw `ProcessObservation` tag (`0..=4`).
+pub fn decode_process_observation(tag: u8) -> Option<ProcessObservation>
+    ensures { result ≡ specs.decode-obs-spec tag }
+{
+    match tag {
+        0 => Some(ProcessObservation::AliveSameIdentity),
+        1 => Some(ProcessObservation::AliveDifferentIdentity),
+        2 => Some(ProcessObservation::AliveIdentityUnknown),
+        3 => Some(ProcessObservation::Dead),
+        4 => Some(ProcessObservation::Unknown),
+        _ => None,
+    }
+}
+
+/// Decodes a raw `ReportGuardState` tag (`0..=2`).
+pub fn decode_report_guard_state(tag: u8) -> Option<ReportGuardState>
+    ensures { result ≡ specs.decode-guard-spec tag }
+{
+    match tag {
+        0 => Some(ReportGuardState::NotReport),
+        1 => Some(ReportGuardState::GuardHeldByOther),
+        2 => Some(ReportGuardState::GuardAcquired),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[partial]
+    fn owner_expiry_acquire_and_cleanup() {
+        let all_ok = OwnerFields {
+            owner_marker_matches: true,
+            schema_version_matches: true,
+            resource_id_matches: true,
+            project_identity_matches: true,
+            resource_kind_matches: true,
+            invocation_id_matches: true,
+            pid_matches: true,
+            process_start_identity_matches: true,
+        };
+        assert!(owner_fields_match(all_ok));
+        let bad = OwnerFields {
+            owner_marker_matches: true,
+            schema_version_matches: true,
+            resource_id_matches: true,
+            project_identity_matches: true,
+            resource_kind_matches: true,
+            invocation_id_matches: true,
+            pid_matches: false,
+            process_start_identity_matches: true,
+        };
+        assert!(!owner_fields_match(bad));
+
+        assert!(!lease_is_expired(100, 100));
+        assert!(lease_is_expired(101, 100));
+
+        assert!(match decide_acquire_existing(true, 999, 0, ProcessObservation::Dead, true) {
+            AcquireExistingDecision::RejectRetainedReport => true,
+            _ => false,
+        });
+        assert!(match decide_acquire_existing(false, 101, 100, ProcessObservation::Unknown, true) {
+            AcquireExistingDecision::ReclaimStale => true,
+            _ => false,
+        });
+        assert!(match decide_acquire_existing(false, 101, 100, ProcessObservation::Unknown, false) {
+            AcquireExistingDecision::RejectOwnershipUncertain => true,
+            _ => false,
+        });
+
+        assert!(match decide_cleanup(ReportGuardState::GuardHeldByOther, 999, 0, ProcessObservation::Dead, true) {
+            CleanupDecision::RetainActive => true,
+            _ => false,
+        });
+        assert!(match decide_cleanup(ReportGuardState::GuardAcquired, 0, 999, ProcessObservation::Dead, true) {
+            CleanupDecision::ReclaimStale => true,
+            _ => false,
+        });
+        assert!(match decide_cleanup(ReportGuardState::NotReport, 101, 100, ProcessObservation::Unknown, false) {
+            CleanupDecision::RetainUnprovenIdentity { stale: true } => true,
+            _ => false,
+        });
+        assert!(match decide_cleanup(ReportGuardState::NotReport, 100, 100, ProcessObservation::Unknown, false) {
+            CleanupDecision::RetainUnprovenIdentity { stale: false } => true,
+            _ => false,
+        });
+
+        assert!(decode_process_observation(4).is_some());
+        assert!(decode_process_observation(5).is_none());
+        assert!(decode_report_guard_state(2).is_some());
+        assert!(decode_report_guard_state(3).is_none());
+    }
+}

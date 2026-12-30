@@ -1,0 +1,117 @@
+-- Formal specifications for GateHouse evidence completeness & artifact binding kernel (AnTT).
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+pub data PathMembership : Type 0 where
+  CompleteRequired : PathMembership
+  CompleteOptional : PathMembership
+  AbsentOptional : PathMembership
+  NotInUniverse : PathMembership
+  MissingRequired : PathMembership
+  UndeclaredActual : PathMembership
+  InvalidDeclaration : PathMembership
+
+pub data DeclarationMerge : Type 0 where
+  KeepExisting : DeclarationMerge
+  PromoteToStepLog : DeclarationMerge
+  BindStep : DeclarationMerge
+  ConflictKind : DeclarationMerge
+  ConflictStepBinding : DeclarationMerge
+
+pub data BindingVerdict : Type 0 where
+  Valid : BindingVerdict
+  IdentityMismatch : BindingVerdict
+  PathOutOfBounds : BindingVerdict
+  SymlinkRejected : BindingVerdict
+  InvalidFileType : BindingVerdict
+  DigestOrSizeMismatch : BindingVerdict
+
+pub data EvidenceVerdict : Type 0 where
+  Complete : EvidenceVerdict
+  Incomplete : EvidenceVerdict
+
+abbrev pub not-b : Bool → Bool
+not-b true = false
+not-b false = true
+
+abbrev pub and-b : Bool → Bool → Bool
+and-b true b = b
+and-b false _ = false
+
+abbrev pub classify-path : Bool → Bool → Bool → PathMembership
+classify-path in-required in-allowed in-actual =
+  cond in-required
+    (cond in-allowed
+      (cond in-actual PathMembership.CompleteRequired PathMembership.MissingRequired)
+      PathMembership.InvalidDeclaration)
+    (cond in-allowed
+      (cond in-actual PathMembership.CompleteOptional PathMembership.AbsentOptional)
+      (cond in-actual PathMembership.UndeclaredActual PathMembership.NotInUniverse))
+
+abbrev pub is-path-ok : PathMembership → Bool
+is-path-ok PathMembership.CompleteRequired = true
+is-path-ok PathMembership.CompleteOptional = true
+is-path-ok PathMembership.AbsentOptional = true
+is-path-ok PathMembership.NotInUniverse = true
+is-path-ok _ = false
+
+abbrev pub path-ok : Bool → Bool → Bool → Bool
+path-ok in-required in-allowed in-actual =
+  is-path-ok (classify-path in-required in-allowed in-actual)
+
+abbrev pub classify-merge : Bool → Bool → Bool → Bool → Bool → Bool → DeclarationMerge
+classify-merge same-kind old-log new-log old-has new-has same-step =
+  cond (and-b (not-b same-kind) (and-b (not-b old-log) (not-b new-log)))
+    DeclarationMerge.ConflictKind
+    (cond (and-b old-has (and-b new-has (not-b same-step)))
+      DeclarationMerge.ConflictStepBinding
+      (cond (and-b new-log (not-b old-log))
+        DeclarationMerge.PromoteToStepLog
+        (cond (and-b (not-b old-has) new-has)
+          DeclarationMerge.BindStep
+          DeclarationMerge.KeepExisting)))
+
+abbrev pub verify-binding : Bool → Bool → Bool → Bool → Bool → Bool → BindingVerdict
+verify-binding id-ok bounds-ok no-sym reg-file size-ok digest-ok =
+  cond id-ok
+    (cond bounds-ok
+      (cond no-sym
+        (cond reg-file
+          (cond (and-b size-ok digest-ok) BindingVerdict.Valid BindingVerdict.DigestOrSizeMismatch)
+          BindingVerdict.InvalidFileType)
+        BindingVerdict.SymlinkRejected)
+      BindingVerdict.PathOutOfBounds)
+    BindingVerdict.IdentityMismatch
+
+abbrev pub decide-evidence : Bool → Bool → Bool → Bool → Bool → Bool → Bool → EvidenceVerdict
+decide-evidence req-sub act-sub no-conf id-ok bounds-ok dig-ok no-err =
+  cond (and-b req-sub (and-b act-sub (and-b no-conf (and-b id-ok (and-b bounds-ok (and-b dig-ok no-err))))))
+    EvidenceVerdict.Complete
+    EvidenceVerdict.Incomplete
+
+abbrev pub evidence-is-complete : EvidenceVerdict → Bool
+evidence-is-complete EvidenceVerdict.Complete = true
+evidence-is-complete EvidenceVerdict.Incomplete = false
+
+abbrev pub combine-evidence : EvidenceVerdict → EvidenceVerdict → EvidenceVerdict
+combine-evidence EvidenceVerdict.Complete right = right
+combine-evidence EvidenceVerdict.Incomplete _ = EvidenceVerdict.Incomplete
+
+abbrev pub verify-manifest : Bool → Bool → Bool → Bool → Bool → Bool → Bool → EvidenceVerdict
+verify-manifest schema-ok id-ok non-empty reg-ok no-dup disk-ok bind-ok =
+  cond (and-b schema-ok (and-b id-ok (and-b non-empty (and-b reg-ok (and-b no-dup (and-b disk-ok bind-ok))))))
+    EvidenceVerdict.Complete
+    EvidenceVerdict.Incomplete
+
+abbrev pub fold-evidence : EvidenceVerdict → List EvidenceVerdict → EvidenceVerdict
+fold-evidence acc [] = acc
+fold-evidence acc (v ∷ rest) = fold-evidence (combine-evidence acc v) rest
+
+abbrev pub decode-evidence-spec : ℕ → Option EvidenceVerdict
+decode-evidence-spec tag =
+  cond (eqb tag 0) (Some EvidenceVerdict.Complete)
+    (cond (eqb tag 1) (Some EvidenceVerdict.Incomplete) None)

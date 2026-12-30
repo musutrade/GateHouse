@@ -1,8 +1,8 @@
-"""GateHouse verified authority kernels and GHRA v1 binary in Rattle."""
+"""GateHouse verified authority kernels (9/9) and GHRA v2 binary in Rattle."""
 
 module(
     name = "gatehouse_rattle_authority",
-    version = "0.1.0",
+    version = "0.2.0",
 )
 
 bazel_dep(name = "rattle")

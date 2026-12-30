@@ -1,0 +1,59 @@
+-- Formal specifications for GateHouse signed adapter time-window & nonce kernel (AnTT).
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use ltb
+from std.Bool use Bool, cond, false, true
+
+pub data TimeWindowDecision : Type 0 where
+  Valid : TimeWindowDecision
+  InvalidWindow : TimeWindowDecision
+  IssuedInFuture : TimeWindowDecision
+  Expired : TimeWindowDecision
+  ExceedsMaxAge : TimeWindowDecision
+
+pub data NonceClaimDecision : Type 0 where
+  Accept : NonceClaimDecision
+  ScopeMismatch : NonceClaimDecision
+  AlreadyUsed : NonceClaimDecision
+
+abbrev pub u64-max : ℕ
+u64-max = 18446744073709551615
+
+abbrev pub u64-add : ℕ → ℕ → ℕ
+u64-add a b = a + b
+
+abbrev pub accepted-until : ℕ → ℕ → ℕ
+accepted-until expires-at skew =
+  let sum = u64-add expires-at skew in
+  cond (ltb u64-max sum) u64-max sum
+
+abbrev pub eval-time-window : ℕ → ℕ → ℕ → ℕ → Option ℕ → TimeWindowDecision
+eval-time-window issued expires now skew max-age =
+  cond (ltb issued expires)
+    (cond (ltb (u64-add now skew) issued)
+      TimeWindowDecision.IssuedInFuture
+      (cond (ltb (u64-add expires skew) now)
+        TimeWindowDecision.Expired
+        (elim max-age [
+          None ↦ TimeWindowDecision.Valid
+        | Some limit ↦
+            cond (ltb (u64-add issued limit) expires)
+              TimeWindowDecision.ExceedsMaxAge
+              TimeWindowDecision.Valid
+        ])))
+    TimeWindowDecision.InvalidWindow
+
+abbrev pub nonce-retained : ℕ → ℕ → Bool
+nonce-retained accepted-until-ms now-ms = cond (ltb accepted-until-ms now-ms) false true
+
+abbrev pub eval-nonce-claim : Bool → Option ℕ → ℕ → Bool → NonceClaimDecision
+eval-nonce-claim false _ _ _ = NonceClaimDecision.ScopeMismatch
+eval-nonce-claim true existing now-ms ledger-dup =
+  elim existing [
+    None ↦ cond ledger-dup NonceClaimDecision.AlreadyUsed NonceClaimDecision.Accept
+  | Some acc-until ↦
+      cond (nonce-retained acc-until now-ms)
+        NonceClaimDecision.AlreadyUsed
+        (cond ledger-dup NonceClaimDecision.AlreadyUsed NonceClaimDecision.Accept)
+  ]

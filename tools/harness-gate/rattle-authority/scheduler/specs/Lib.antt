@@ -1,0 +1,120 @@
+-- Formal specifications for GateHouse scheduler state-transition & waiver-boundary kernel (AnTT).
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true
+
+pub data SchedulerNodeState : Type 0 where
+  Pending : SchedulerNodeState
+  Running : SchedulerNodeState
+  Passed : SchedulerNodeState
+  Failed : SchedulerNodeState
+  Cancelled : SchedulerNodeState
+  Skipped : SchedulerNodeState
+
+pub data DispatchVerdict : Type 0 where
+  AllowDispatch : DispatchVerdict
+  RejectAlreadyDispatchedOrTerminal : DispatchVerdict
+  RejectPrerequisitesUnmet : DispatchVerdict
+  RejectCancelled : DispatchVerdict
+  RejectConcurrencyLimit : DispatchVerdict
+
+pub data CompletionInput : Type 0 where
+  Passed : CompletionInput
+  Failed : CompletionInput
+  Cancelled : CompletionInput
+
+pub data NodeWaiverPolicy : Type 0 where
+  NoWaiver : NodeWaiverPolicy
+  ApplyUniqueWaiver : NodeWaiverPolicy
+  InvalidWaiver : NodeWaiverPolicy
+  BuiltinWaiverForbidden : NodeWaiverPolicy
+  AmbiguousMultipleWaivers : NodeWaiverPolicy
+
+abbrev pub eval-dispatch : SchedulerNodeState → ℕ → Bool → ℕ → ℕ → DispatchVerdict
+eval-dispatch _ _ true _ _ = DispatchVerdict.RejectCancelled
+eval-dispatch SchedulerNodeState.Pending unmet-deps false running max-par =
+  cond (eqb unmet-deps 0)
+    (cond (eqb max-par 0)
+      DispatchVerdict.RejectConcurrencyLimit
+      (cond (ltb running max-par)
+        DispatchVerdict.AllowDispatch
+        DispatchVerdict.RejectConcurrencyLimit))
+    DispatchVerdict.RejectPrerequisitesUnmet
+eval-dispatch _ _ false _ _ = DispatchVerdict.RejectAlreadyDispatchedOrTerminal
+
+abbrev pub is-allow-dispatch : DispatchVerdict → Bool
+is-allow-dispatch DispatchVerdict.AllowDispatch = true
+is-allow-dispatch _ = false
+
+abbrev pub can-dispatch : SchedulerNodeState → ℕ → Bool → ℕ → ℕ → Bool
+can-dispatch state unmet-deps cancelled running max-par =
+  is-allow-dispatch (eval-dispatch state unmet-deps cancelled running max-par)
+
+abbrev pub trans-dispatch : SchedulerNodeState → ℕ → Bool → ℕ → ℕ → SchedulerNodeState
+trans-dispatch SchedulerNodeState.Pending unmet-deps cancelled running max-par =
+  cond (can-dispatch SchedulerNodeState.Pending unmet-deps cancelled running max-par)
+    SchedulerNodeState.Running
+    SchedulerNodeState.Pending
+trans-dispatch other _ _ _ _ = other
+
+abbrev pub trans-completion : SchedulerNodeState → CompletionInput → Bool → SchedulerNodeState
+trans-completion SchedulerNodeState.Running CompletionInput.Cancelled _ = SchedulerNodeState.Cancelled
+trans-completion SchedulerNodeState.Running CompletionInput.Passed _ = SchedulerNodeState.Passed
+trans-completion SchedulerNodeState.Running CompletionInput.Failed waiver-applied =
+  cond waiver-applied SchedulerNodeState.Passed SchedulerNodeState.Failed
+trans-completion other _ _ = other
+
+abbrev pub should-block-desc : SchedulerNodeState → SchedulerNodeState → Bool
+should-block-desc SchedulerNodeState.Failed SchedulerNodeState.Pending = true
+should-block-desc SchedulerNodeState.Cancelled SchedulerNodeState.Pending = true
+should-block-desc SchedulerNodeState.Skipped SchedulerNodeState.Pending = true
+should-block-desc _ _ = false
+
+abbrev pub trans-descendant : SchedulerNodeState → SchedulerNodeState → SchedulerNodeState
+trans-descendant anc SchedulerNodeState.Pending =
+  cond (should-block-desc anc SchedulerNodeState.Pending)
+    SchedulerNodeState.Skipped
+    SchedulerNodeState.Pending
+trans-descendant _ other = other
+
+abbrev pub trans-cancel : SchedulerNodeState → SchedulerNodeState
+trans-cancel SchedulerNodeState.Pending = SchedulerNodeState.Cancelled
+trans-cancel other = other
+
+abbrev pub eval-node-waiver : Bool → ℕ → ℕ → NodeWaiverPolicy
+eval-node-waiver true total _ =
+  cond (eqb total 0) NodeWaiverPolicy.NoWaiver NodeWaiverPolicy.BuiltinWaiverForbidden
+eval-node-waiver false total valid =
+  cond (eqb total 0)
+    NodeWaiverPolicy.NoWaiver
+    (cond (ltb 1 total)
+      NodeWaiverPolicy.AmbiguousMultipleWaivers
+      (cond (eqb valid 1) NodeWaiverPolicy.ApplyUniqueWaiver NodeWaiverPolicy.InvalidWaiver))
+
+abbrev pub is-apply-unique : NodeWaiverPolicy → Bool
+is-apply-unique NodeWaiverPolicy.ApplyUniqueWaiver = true
+is-apply-unique _ = false
+
+abbrev pub waiver-allows-apply : Bool → Bool → Bool → ℕ → ℕ → Bool
+waiver-allows-apply true _ _ _ _ = false
+waiver-allows-apply false true _ _ _ = false
+waiver-allows-apply false false true _ _ = false
+waiver-allows-apply false false false total valid =
+  is-apply-unique (eval-node-waiver false total valid)
+
+abbrev pub decode-node-state-spec : ℕ → Option SchedulerNodeState
+decode-node-state-spec tag =
+  cond (eqb tag 0) (Some SchedulerNodeState.Pending)
+    (cond (eqb tag 1) (Some SchedulerNodeState.Running)
+      (cond (eqb tag 2) (Some SchedulerNodeState.Passed)
+        (cond (eqb tag 3) (Some SchedulerNodeState.Failed)
+          (cond (eqb tag 4) (Some SchedulerNodeState.Cancelled)
+            (cond (eqb tag 5) (Some SchedulerNodeState.Skipped) None)))))
+
+abbrev pub decode-completion-spec : ℕ → Option CompletionInput
+decode-completion-spec tag =
+  cond (eqb tag 0) (Some CompletionInput.Passed)
+    (cond (eqb tag 1) (Some CompletionInput.Failed)
+      (cond (eqb tag 2) (Some CompletionInput.Cancelled) None))
