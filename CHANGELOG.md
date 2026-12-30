@@ -10,6 +10,7 @@
   - Wire reusable process-wide `AuthorityRuntime` (`harness_gate::quality::authority_runtime`) into live `quality-core` (`comparison`, `ratchet`, `policy`), `verify` (`waiver`, `plan`, `scheduler`, `mod`), `service::lease`, and `process::adapter` decision paths via opt-in `GATEHOUSE_RATTLE_AUTHORITY`, `GATEHOUSE_RATTLE_AUTHORITY_SHA256`, and `GATEHOUSE_RATTLE_AUTHORITY_MODE=enforce|shadow` — preserving 100% zero-overhead backwards compatibility when unset and strict fail-closed rejection (never silently falling back to Rust) when configured.
   - Add standalone fail-closed verifier `tools/formal/verify_rattle_authority.py`, isolated `workflow_dispatch`-only `.github/workflows/rattle-authority-advisory.yml`, exhaustive differential parity tests (`rattle_authority_differential`), and live `enforce`/`shadow` CLI runtime tests (`rattle_authority_runtime`).
   - Document opt-in Rattle Authority configuration in [docs/configuration.md](docs/configuration.md#18-opt-in-rattle-authority-linux-x86-64), [docs/README.md](docs/README.md), and root `README.md` / `README.zh-CN.md`.
+- Pin published `onboarding-presets` `1.0.15` for exact Core `0.17.0` compatibility. See [onboarding-presets 1.0.15 receipt](docs/releases/onboarding-presets-1.0.15-acceptance.md).
 - See [0.17.0 candidate release notes](docs/releases/0.17.0.zh-CN.md).
 
 ## 0.16.0 (published 2026-12-29)
