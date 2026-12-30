@@ -282,6 +282,49 @@ pub(crate) fn freeze_verdict_facts(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn finalize_execution_verdict(
+    invocation_project: &Project,
+    collected_output: Option<&Path>,
+    plan_len: usize,
+    steps: &[TaskResult],
+    skipped_steps: &[SkippedStep],
+    scheduler_cancelled: bool,
+    global_cancelled: bool,
+    has_scheduler_failures: bool,
+    has_cleanup_error: bool,
+    quality: Option<&quality::QualityResult>,
+) -> Result<(VerdictFacts, GateVerdict), VerifyError> {
+    invocation_project
+        .input()
+        .verify_content(collected_output)
+        .map_err(VerifyError::execution)?;
+    let step_outcomes: Vec<StepOutcome> = steps.iter().map(step_outcome).collect();
+    let authority_steps =
+        harness_gate::quality::authority_runtime::evaluate_gate_steps(&step_outcomes, true)
+            .map_err(|err| VerifyError::execution(anyhow::anyhow!(err)))?;
+    let mut facts = freeze_verdict_facts(
+        plan_len,
+        steps,
+        skipped_steps,
+        scheduler_cancelled,
+        global_cancelled,
+        has_scheduler_failures,
+        has_cleanup_error,
+        quality,
+    );
+    if !gate_verdict_passed(&authority_steps) {
+        facts.all_required_satisfied = false;
+    }
+    let execution_verdict = decide_gate_verdict(
+        true,
+        facts.all_required_satisfied,
+        facts.any_waived,
+        facts.any_cancelled,
+    );
+    Ok((facts, execution_verdict))
+}
+
 #[derive(Debug, Clone)]
 pub struct ServiceResult {
     pub id: String,
@@ -549,17 +592,15 @@ fn run_selected(
         .as_ref()
         .and_then(|result| result.inputs["artifact_root"].as_str())
         .map(Path::new);
-    invocation_project
-        .input()
-        .verify_content(collected_output)
-        .map_err(VerifyError::execution)?;
     let identities =
         runtime::result_identities(project, policy_inputs, local_runtime, quality.as_ref())
             .map_err(VerifyError::execution)?;
     // The scheduler's snapshot predates quality collection and evaluation.
     // Freeze execution facts once at the final decision boundary so every
     // report representation and exit decision consumes the same verdict.
-    let facts = freeze_verdict_facts(
+    let (facts, execution_verdict) = finalize_execution_verdict(
+        &invocation_project,
+        collected_output,
         plan.nodes.len(),
         &steps,
         &skipped_steps,
@@ -568,13 +609,7 @@ fn run_selected(
         !failures.is_empty(),
         cleanup_error.is_some(),
         quality.as_ref(),
-    );
-    let execution_verdict = decide_gate_verdict(
-        true,
-        facts.all_required_satisfied,
-        facts.any_waived,
-        facts.any_cancelled,
-    );
+    )?;
     let passed = gate_verdict_passed(&execution_verdict);
     let mut report = VerificationReport {
         invocation_id: invocation.id.clone(),

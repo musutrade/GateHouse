@@ -1,13 +1,15 @@
 //! Exact nonnegative fractions using decimal digits, never machine floats.
 //!
-//! Core ordering and threshold evaluation delegates to the Lean 4 formally
-//! verified `gatehouse_verified_kernels::comparison` crate.
-use super::{error, json, require, schema, string, Result};
-use gatehouse_verified_kernels::comparison::{
-    check_fraction_threshold, compare_fraction_u64, eval_cmp_op, order_from_len_and_lex,
-    ratio_within_total, CmpOp, CmpOrder,
-};
+//! Core ordering and threshold evaluation delegates through `authority_runtime`
+//! (defaulting to the Lean 4 formally verified `gatehouse_verified_kernels::comparison`
+//! crate, or the Rattle verified authority binary when configured).
+use super::{authority_runtime, error, json, require, schema, string, Error, Result};
+use gatehouse_verified_kernels::comparison::{eval_cmp_op, CmpOp, CmpOrder};
 use serde_json::Value;
+
+fn authority_error(err: authority_runtime::RattleAuthorityError) -> Error {
+    error(format!("rattle authority error: {err}"))
+}
 
 fn multiply(a: &str, b: &str) -> Vec<u8> {
     let mut out = vec![0u8; a.len() + b.len()];
@@ -44,6 +46,19 @@ fn fraction(v: &Value) -> (String, String) {
     }
 }
 
+fn validate_ratio(v: &Value) -> Result<()> {
+    let within = match (
+        v["covered"].to_string().parse::<u64>(),
+        v["total"].to_string().parse::<u64>(),
+    ) {
+        (Ok(covered), Ok(total)) => {
+            authority_runtime::ratio_within_total(covered, total).map_err(authority_error)?
+        }
+        _ => json::integer_cmp(&v["covered"], &v["total"]).is_le(),
+    };
+    require(within, "ratio exceeds total")
+}
+
 pub(super) fn validate(v: &Value) -> Result<()> {
     let definition = match v["type"].as_str() {
         Some("ratio") => "Ratio",
@@ -58,14 +73,7 @@ pub(super) fn validate(v: &Value) -> Result<()> {
     json::domain(v)?;
     schema::shape(v, &schema::EVIDENCE, Some(definition))?;
     if definition == "Ratio" {
-        let within = match (
-            v["covered"].to_string().parse::<u64>(),
-            v["total"].to_string().parse::<u64>(),
-        ) {
-            (Ok(covered), Ok(total)) => ratio_within_total(covered, total),
-            _ => json::integer_cmp(&v["covered"], &v["total"]).is_le(),
-        };
-        require(within, "ratio exceeds total")?;
+        validate_ratio(v)?;
     }
     Ok(())
 }
@@ -82,12 +90,55 @@ pub(super) fn parse_cmp_op(operator: &str) -> Option<CmpOp> {
     }
 }
 
-fn cmp_order_from_std(order: std::cmp::Ordering) -> CmpOrder {
-    match order {
-        std::cmp::Ordering::Less => CmpOrder::Less,
-        std::cmp::Ordering::Equal => CmpOrder::Equal,
-        std::cmp::Ordering::Greater => CmpOrder::Greater,
+fn order_fraction_u64(obs_num: u64, obs_den: u64, lim_num: u64, lim_den: u64) -> Result<CmpOrder> {
+    let lt =
+        authority_runtime::check_fraction_threshold(obs_num, obs_den, CmpOp::Lt, lim_num, lim_den)
+            .map_err(authority_error)?
+            .ok_or_else(|| error("fraction denominator must be positive"))?;
+    if lt {
+        return Ok(CmpOrder::Less);
     }
+    let eq =
+        authority_runtime::check_fraction_threshold(obs_num, obs_den, CmpOp::Eq, lim_num, lim_den)
+            .map_err(authority_error)?
+            .ok_or_else(|| error("fraction denominator must be positive"))?;
+    Ok(if eq {
+        CmpOrder::Equal
+    } else {
+        CmpOrder::Greater
+    })
+}
+
+fn order_fractions(a: &str, b: &str, c: &str, d: &str) -> Result<CmpOrder> {
+    if let (Ok(obs_num), Ok(obs_den), Ok(lim_num), Ok(lim_den)) = (
+        a.parse::<u64>(),
+        b.parse::<u64>(),
+        c.parse::<u64>(),
+        d.parse::<u64>(),
+    ) {
+        return order_fraction_u64(obs_num, obs_den, lim_num, lim_den);
+    }
+    let left = multiply(a, d);
+    let right = multiply(c, b);
+    authority_runtime::compare_canonical_digits(&left, &right).map_err(authority_error)
+}
+
+fn compare_fractions(a: &str, b: &str, c: &str, d: &str, op: CmpOp) -> Result<bool> {
+    if let (Ok(obs_num), Ok(obs_den), Ok(lim_num), Ok(lim_den)) = (
+        a.parse::<u64>(),
+        b.parse::<u64>(),
+        c.parse::<u64>(),
+        d.parse::<u64>(),
+    ) {
+        return authority_runtime::check_fraction_threshold(obs_num, obs_den, op, lim_num, lim_den)
+            .map_err(authority_error)?
+            .ok_or_else(|| error("fraction denominator must be positive"));
+    }
+    let left = multiply(a, d);
+    let right = multiply(c, b);
+    let order =
+        authority_runtime::compare_canonical_digits(&left, &right).map_err(authority_error)?;
+    Ok(eval_cmp_op(order, op))
 }
 
 pub(super) fn order(lhs: &Value, rhs: &Value) -> Result<CmpOrder> {
@@ -97,22 +148,7 @@ pub(super) fn order(lhs: &Value, rhs: &Value) -> Result<CmpOrder> {
     require(lhs["type"] != "boolean", "boolean requires eq or ne")?;
     let (a, b) = fraction(lhs);
     let (c, d) = fraction(rhs);
-    if let (Ok(obs_num), Ok(obs_den), Ok(lim_num), Ok(lim_den)) = (
-        a.parse::<u64>(),
-        b.parse::<u64>(),
-        c.parse::<u64>(),
-        d.parse::<u64>(),
-    ) {
-        return compare_fraction_u64(obs_num, obs_den, lim_num, lim_den)
-            .ok_or_else(|| error("fraction denominator must be positive"));
-    }
-    let left = multiply(&a, &d);
-    let right = multiply(&c, &b);
-    Ok(order_from_len_and_lex(
-        left.len() as u64,
-        right.len() as u64,
-        cmp_order_from_std(left.cmp(&right)),
-    ))
+    order_fractions(&a, &b, &c, &d)
 }
 
 pub fn compare(observed: &Value, operator: &str, limit: &Value) -> Result<bool> {
@@ -128,21 +164,5 @@ pub fn compare(observed: &Value, operator: &str, limit: &Value) -> Result<bool> 
     let op = parse_cmp_op(operator).ok_or_else(|| error("unknown comparison operator"))?;
     let (a, b) = fraction(observed);
     let (c, d) = fraction(limit);
-    if let (Ok(obs_num), Ok(obs_den), Ok(lim_num), Ok(lim_den)) = (
-        a.parse::<u64>(),
-        b.parse::<u64>(),
-        c.parse::<u64>(),
-        d.parse::<u64>(),
-    ) {
-        return check_fraction_threshold(obs_num, obs_den, op, lim_num, lim_den)
-            .ok_or_else(|| error("fraction denominator must be positive"));
-    }
-    let left = multiply(&a, &d);
-    let right = multiply(&c, &b);
-    let order = order_from_len_and_lex(
-        left.len() as u64,
-        right.len() as u64,
-        cmp_order_from_std(left.cmp(&right)),
-    );
-    Ok(eval_cmp_op(order, op))
+    compare_fractions(&a, &b, &c, &d, op)
 }

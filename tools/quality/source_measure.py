@@ -72,7 +72,7 @@ SOURCE_FILES = sorted({"report_history/dashboard.rs", "report_history/dashboard/
     {f"findings/{name}.rs" for name in ("mod", "model", "history", "sarif")} |
     {f"config/quality/{name}.rs" for name in ("mod", "model", "policy", "validation", "compiler", "collectors", "baseline", "baseline/git")} |
     {f"../quality-core/{name}.rs" for name in (
-    "comparison", "cross_component", "evidence", "json", "mod", "model",
+    "authority_runtime", "comparison", "cross_component", "evidence", "json", "mod", "model",
     "policy", "project", "project_report", "ratchet", "rattle_authority",
     "replay", "schema")} |
     # Issue #130: the staged snapshot content module and secret scanning against

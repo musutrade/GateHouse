@@ -297,6 +297,7 @@
     "quality-core": {
       "blocking": true,
       "files": [
+        "quality-core/authority_runtime.rs",
         "quality-core/comparison.rs",
         "quality-core/cross_component.rs",
         "quality-core/evidence.rs",

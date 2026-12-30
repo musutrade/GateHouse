@@ -5,12 +5,11 @@ use crate::project::Project;
 use crate::scope::ScopeResult;
 use anyhow::{bail, Result};
 use chrono::Utc;
-use gatehouse_verified_kernels::scheduler::{
-    evaluate_node_waiver_policy, waiver_policy_allows_apply, NodeWaiverPolicy,
-};
+use gatehouse_verified_kernels::scheduler::{waiver_policy_allows_apply, NodeWaiverPolicy};
 use gatehouse_verified_kernels::verdict::{
-    can_apply_waiver, evaluate_required_step, evaluate_waiver, StepOutcome, WaiverDecision,
+    can_apply_waiver, evaluate_required_step, StepOutcome, WaiverDecision,
 };
+use harness_gate::quality::authority_runtime;
 
 fn is_builtin_id(step_id: &str) -> bool {
     matches!(
@@ -25,7 +24,7 @@ fn evaluate_single_waiver(
     now: chrono::DateTime<Utc>,
 ) -> Result<WaiverDecision> {
     let expiry = chrono::DateTime::parse_from_rfc3339(&waiver.expires_at)?.with_timezone(&Utc);
-    Ok(evaluate_waiver(
+    authority_runtime::evaluate_waiver(
         waiver.revoked,
         scope_matches(waiver, scope),
         waiver.owner == waiver.approved_by,
@@ -33,7 +32,8 @@ fn evaluate_single_waiver(
         now.timestamp_subsec_nanos(),
         expiry.timestamp(),
         expiry.timestamp_subsec_nanos(),
-    ))
+    )
+    .map_err(anyhow::Error::new)
 }
 
 fn fail_for_waiver_decision(
@@ -62,6 +62,65 @@ fn fail_for_waiver_decision(
     }
 }
 
+fn enforce_node_waiver_policy(
+    node_id: &str,
+    policy: NodeWaiverPolicy,
+    matching: &[&WaiverConfig],
+    first_decision: Option<WaiverDecision>,
+) -> Result<()> {
+    match policy {
+        NodeWaiverPolicy::NoWaiver | NodeWaiverPolicy::ApplyUniqueWaiver => Ok(()),
+        NodeWaiverPolicy::BuiltinWaiverForbidden => bail!(
+            "built-in gate {:?} may not be waived (waiver {:?})",
+            node_id,
+            matching[0].id
+        ),
+        NodeWaiverPolicy::AmbiguousMultipleWaivers => bail!(
+            "step {:?} has {} policy waivers; at most one waiver per step is allowed",
+            node_id,
+            matching.len()
+        ),
+        NodeWaiverPolicy::InvalidWaiver => {
+            if let Some(decision) = first_decision {
+                fail_for_waiver_decision(node_id, matching[0], decision)?;
+            }
+            bail!(
+                "waiver {:?} for step {:?} is invalid",
+                matching[0].id,
+                node_id
+            )
+        }
+    }
+}
+
+fn validate_node_waivers(
+    project: &Project,
+    node: &PlanNode<'_>,
+    scope: &ScopeResult,
+    now: chrono::DateTime<Utc>,
+) -> Result<()> {
+    let is_builtin = !matches!(node.kind, PlanNodeKind::External) || is_builtin_id(&node.id);
+    let matching = project
+        .config
+        .policy
+        .waivers
+        .iter()
+        .filter(|waiver| waiver.step == node.id)
+        .collect::<Vec<_>>();
+    let total = matching.len() as u64;
+    let mut valid_count = 0_u64;
+    let mut first_decision = None;
+    if !is_builtin && total == 1 {
+        let decision = evaluate_single_waiver(matching[0], scope, now)?;
+        if matches!(decision, WaiverDecision::Valid) {
+            valid_count = 1;
+        }
+        first_decision = Some(decision);
+    }
+    let policy = authority_runtime::evaluate_node_waiver_policy(is_builtin, total, valid_count)?;
+    enforce_node_waiver_policy(&node.id, policy, &matching, first_decision)
+}
+
 pub(super) fn validate_plan_waivers(
     project: &Project,
     plan: &VerificationPlan<'_>,
@@ -69,51 +128,7 @@ pub(super) fn validate_plan_waivers(
 ) -> Result<()> {
     let now = Utc::now();
     for node in &plan.nodes {
-        let is_builtin = !matches!(node.kind, PlanNodeKind::External) || is_builtin_id(&node.id);
-        let matching = project
-            .config
-            .policy
-            .waivers
-            .iter()
-            .filter(|waiver| waiver.step == node.id)
-            .collect::<Vec<_>>();
-        let total = matching.len() as u64;
-        let mut valid_count = 0_u64;
-        let mut first_decision = None;
-        if !is_builtin && total == 1 {
-            let decision = evaluate_single_waiver(matching[0], scope, now)?;
-            if matches!(decision, WaiverDecision::Valid) {
-                valid_count = 1;
-            }
-            first_decision = Some(decision);
-        }
-        match evaluate_node_waiver_policy(is_builtin, total, valid_count) {
-            NodeWaiverPolicy::NoWaiver | NodeWaiverPolicy::ApplyUniqueWaiver => {}
-            NodeWaiverPolicy::BuiltinWaiverForbidden => {
-                bail!(
-                    "built-in gate {:?} may not be waived (waiver {:?})",
-                    node.id,
-                    matching[0].id
-                );
-            }
-            NodeWaiverPolicy::AmbiguousMultipleWaivers => {
-                bail!(
-                    "step {:?} has {} policy waivers; at most one waiver per step is allowed",
-                    node.id,
-                    total
-                );
-            }
-            NodeWaiverPolicy::InvalidWaiver => {
-                if let Some(decision) = first_decision {
-                    fail_for_waiver_decision(&node.id, matching[0], decision)?;
-                }
-                bail!(
-                    "waiver {:?} for step {:?} is invalid",
-                    matching[0].id,
-                    node.id
-                );
-            }
-        }
+        validate_node_waivers(project, node, scope, now)?;
     }
     Ok(())
 }

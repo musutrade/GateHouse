@@ -8,10 +8,11 @@ use crate::scope::ScopeResult;
 use crate::secrets::{self, SecretMode};
 use crate::service::ServiceManager;
 use gatehouse_verified_kernels::scheduler::{
-    can_dispatch_node, evaluate_dispatch, should_block_descendant,
-    transition_descendant_on_ancestor, transition_on_cancel, transition_on_completion,
-    transition_on_dispatch, CompletionInput, DispatchVerdict, SchedulerNodeState,
+    can_dispatch_node, should_block_descendant, transition_descendant_on_ancestor,
+    transition_on_cancel, transition_on_dispatch, CompletionInput, DispatchVerdict,
+    SchedulerNodeState,
 };
+use harness_gate::quality::authority_runtime;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex};
@@ -114,18 +115,19 @@ fn try_kernel_dispatch(
     cancelled: bool,
     running_count: usize,
     limit: usize,
-) -> bool {
+) -> std::result::Result<bool, SchedulerError> {
     let current = node_states
         .get(node_id)
         .map(clone_node_state)
         .unwrap_or(SchedulerNodeState::Skipped);
-    let verdict = evaluate_dispatch(
+    let verdict = authority_runtime::evaluate_dispatch(
         clone_node_state(&current),
         unmet_deps,
         cancelled,
         running_count as u64,
         limit as u64,
-    );
+    )
+    .map_err(|err| SchedulerError::Execution(anyhow::anyhow!(err)))?;
     let next = transition_on_dispatch(
         current,
         unmet_deps,
@@ -134,7 +136,57 @@ fn try_kernel_dispatch(
         limit as u64,
     );
     node_states.insert(node_id.to_string(), next);
-    matches!(verdict, DispatchVerdict::AllowDispatch)
+    Ok(matches!(verdict, DispatchVerdict::AllowDispatch))
+}
+
+fn complete_node_state(
+    node_states: &mut HashMap<String, SchedulerNodeState>,
+    node_id: &str,
+    task_result: &TaskResult,
+) -> std::result::Result<(SchedulerNodeState, NodeStatus), SchedulerError> {
+    let current_state = node_states
+        .get(node_id)
+        .map(clone_node_state)
+        .unwrap_or(SchedulerNodeState::Running);
+    let next_state = authority_runtime::transition_on_completion(
+        current_state,
+        completion_input_from_task(task_result),
+        task_result.waived,
+    )
+    .map_err(|err| SchedulerError::Execution(anyhow::anyhow!(err)))?;
+    let status = node_status_from_state(&next_state).unwrap_or(NodeStatus::Failed);
+    node_states.insert(node_id.to_string(), clone_node_state(&next_state));
+    Ok((next_state, status))
+}
+
+fn collect_dispatchable_nodes(
+    readiness: &mut ReadinessIndex,
+    node_states: &mut HashMap<String, SchedulerNodeState>,
+    pending: &HashSet<String>,
+    running_len: usize,
+    limit: usize,
+) -> std::result::Result<Vec<String>, SchedulerError> {
+    let ready = readiness.take_ready(running_len, limit, pending);
+    let mut selected = Vec::with_capacity(ready.len());
+    for node_id in ready {
+        let cancelled_now = crate::process::cancelled();
+        let unmet_deps = readiness.unmet_count(&node_id);
+        if !try_kernel_dispatch(
+            node_states,
+            &node_id,
+            unmet_deps,
+            cancelled_now,
+            running_len + selected.len(),
+            limit,
+        )? {
+            if cancelled_now {
+                break;
+            }
+            continue;
+        }
+        selected.push(node_id);
+    }
+    Ok(selected)
 }
 
 pub(super) fn run_plan<'a>(
@@ -205,23 +257,13 @@ pub(super) fn run_plan<'a>(
                 );
             }
             if !cancellation_observed {
-                let ready = readiness.take_ready(running.len(), limit, &pending);
-                for node_id in ready {
-                    let cancelled_now = crate::process::cancelled();
-                    let unmet_deps = readiness.unmet_count(&node_id);
-                    if !try_kernel_dispatch(
-                        &mut node_states,
-                        &node_id,
-                        unmet_deps,
-                        cancelled_now,
-                        running.len(),
-                        limit,
-                    ) {
-                        if cancelled_now {
-                            break;
-                        }
-                        continue;
-                    }
+                for node_id in collect_dispatchable_nodes(
+                    &mut readiness,
+                    &mut node_states,
+                    &pending,
+                    running.len(),
+                    limit,
+                )? {
                     let node = &nodes[node_positions[&node_id]];
                     pending.remove(&node.id);
                     running.insert(node.id.clone());
@@ -266,17 +308,8 @@ pub(super) fn run_plan<'a>(
                 }
             };
             crate::verify::waiver::apply_for_node(project, node, selected_scope, &mut task_result);
-            let current_state = node_states
-                .get(&node_id)
-                .map(clone_node_state)
-                .unwrap_or(SchedulerNodeState::Running);
-            let next_state = transition_on_completion(
-                current_state,
-                completion_input_from_task(&task_result),
-                task_result.waived,
-            );
-            let status = node_status_from_state(&next_state).unwrap_or(NodeStatus::Failed);
-            node_states.insert(node_id.clone(), clone_node_state(&next_state));
+            let (next_state, status) =
+                complete_node_state(&mut node_states, &node_id, &task_result)?;
             if !task_result.passed {
                 warmup_cancelled.store(true, std::sync::atomic::Ordering::Release);
             }

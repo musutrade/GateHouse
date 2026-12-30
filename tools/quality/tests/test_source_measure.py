@@ -329,6 +329,7 @@ pub fn plain() {}
         cases = (
             ('verify/waiver.rs', {
                 'is_builtin_id', 'evaluate_single_waiver', 'fail_for_waiver_decision',
+                'enforce_node_waiver_policy', 'validate_node_waivers',
                 'validate_plan_waivers', 'apply_for_node', 'apply_with_boundary',
                 'scope_matches',
             }, True),

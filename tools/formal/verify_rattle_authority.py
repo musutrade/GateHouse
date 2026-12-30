@@ -30,7 +30,7 @@ AUTHORITY_DIR = REPO_ROOT / "tools" / "harness-gate" / "rattle-authority"
 CARGO_MANIFEST = REPO_ROOT / "tools" / "harness-gate" / "Cargo.toml"
 BINARY_REL = Path("bazel-bin") / "cli" / "gatehouse_rattle_authority"
 VERDICT_REL = Path("bazel-bin") / "cli" / "gatehouse_rattle_authority.verdict"
-BAZEL_TEST_LINE_RE = re.compile(r"^(//[^\s]+)\s+([A-Z_]+)\b")
+BAZEL_TEST_LINE_RE = re.compile(r"^(//[^\s]+)\s+(?:\(cached\)\s+)?([A-Z_]+)\b")
 
 
 def sha256_file(path: Path) -> str:
@@ -106,6 +106,8 @@ def verify(rattle_repo: str | None, bazel_bin_cmd: str) -> dict[str, Any]:
         "axioms_count": 0,
         "bazel_tests": [],
         "differential_passed": False,
+        "runtime_enforce_passed": False,
+        "runtime_shadow_passed": False,
     }
 
     if not AUTHORITY_DIR.is_dir():
@@ -135,10 +137,14 @@ def verify(rattle_repo: str | None, bazel_bin_cmd: str) -> dict[str, Any]:
         return receipt
 
     # 2. Run all Rattle library/kernel tests.
-    test_proc = run_step(
-        [bazel_bin_cmd, "test", *override_args, "//..."],
-        cwd=AUTHORITY_DIR,
-    )
+    try:
+        test_proc = run_step(
+            [bazel_bin_cmd, "test", *override_args, "//..."],
+            cwd=AUTHORITY_DIR,
+        )
+    except OSError as exc:
+        receipt["error"] = f"failed to invoke bazel test: {exc}"
+        return receipt
     receipt["bazel_tests"] = parse_bazel_tests(test_proc.stdout, test_proc.stderr)
     if test_proc.returncode != 0:
         receipt["error"] = f"bazel test //... failed (exit {test_proc.returncode})"
@@ -204,6 +210,40 @@ def verify(rattle_repo: str | None, bazel_bin_cmd: str) -> dict[str, Any]:
         return receipt
 
     receipt["differential_passed"] = True
+
+    # 7. Execute live runtime wiring tests under both `enforce` and `shadow` modes.
+    for mode, receipt_key in (
+        ("enforce", "runtime_enforce_passed"),
+        ("shadow", "runtime_shadow_passed"),
+    ):
+        rt_env = diff_env.copy()
+        rt_env["GATEHOUSE_RATTLE_AUTHORITY_MODE"] = mode
+        try:
+            rt_proc = run_step(
+                [
+                    "cargo",
+                    "nextest",
+                    "run",
+                    "--manifest-path",
+                    str(CARGO_MANIFEST),
+                    "--locked",
+                    "--test",
+                    "rattle_authority_runtime",
+                ],
+                cwd=REPO_ROOT,
+                env=rt_env,
+            )
+        except OSError as exc:
+            receipt["error"] = f"failed to invoke cargo nextest ({mode}): {exc}"
+            return receipt
+        if rt_proc.returncode != 0:
+            receipt["error"] = (
+                f"rattle_authority_runtime ({mode}) failed (exit {rt_proc.returncode})"
+            )
+            receipt[f"runtime_{mode}_stderr"] = rt_proc.stderr[-4000:]
+            return receipt
+        receipt[receipt_key] = True
+
     receipt["passed"] = True
     return receipt
 
@@ -242,6 +282,8 @@ def main(argv: list[str] | None = None) -> int:
                 "axioms_count": receipt["axioms_count"],
                 "bazel_tests": len(receipt["bazel_tests"]),
                 "differential_passed": receipt["differential_passed"],
+                "runtime_enforce_passed": receipt["runtime_enforce_passed"],
+                "runtime_shadow_passed": receipt["runtime_shadow_passed"],
                 **({"error": receipt["error"]} if "error" in receipt else {}),
             },
             sort_keys=True,

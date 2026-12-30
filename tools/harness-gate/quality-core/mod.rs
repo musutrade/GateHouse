@@ -1,6 +1,7 @@
 //! Generic evidence, policy and reporting semantics shipped with Harness-Gate.
 //! The replay comparator remains non-authoritative migration tooling.
 
+pub mod authority_runtime;
 mod comparison;
 pub mod cross_component;
 pub mod evidence;

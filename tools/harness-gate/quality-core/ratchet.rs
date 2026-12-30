@@ -195,9 +195,7 @@ pub fn baseline<'a>(
 }
 
 use gatehouse_verified_kernels::comparison::{CmpOp, CmpOrder};
-use gatehouse_verified_kernels::ratchet::{
-    ratchet_decision, Prior, RatchetAction, RatchetDebt, RatchetTrend,
-};
+use gatehouse_verified_kernels::ratchet::{Prior, RatchetAction, RatchetDebt, RatchetTrend};
 
 fn trend_str(trend: RatchetTrend) -> &'static str {
     match trend {
@@ -219,6 +217,30 @@ fn debt_str(debt: RatchetDebt) -> &'static str {
     }
 }
 
+fn resolve_prior(
+    op: &CmpOp,
+    head: &Value,
+    base: Option<&Value>,
+    base_pass: Option<bool>,
+) -> Result<Prior> {
+    let (Some(base_val), Some(bp)) = (base, base_pass) else {
+        return Ok(Prior::New);
+    };
+    let ord = if matches!(op, CmpOp::Eq | CmpOp::Ne) {
+        if compare(head, "eq", base_val)? {
+            CmpOrder::Equal
+        } else {
+            CmpOrder::Greater
+        }
+    } else {
+        comparison::order(head, base_val)?
+    };
+    Ok(Prior::Existing {
+        base_pass: bp,
+        order: ord,
+    })
+}
+
 pub fn decision(rule: &Value, head: &Value, base: Option<&Value>) -> Result<(String, Value)> {
     if rule.get("required").is_some() {
         super::policy::validate_rule_combination(rule)?;
@@ -232,31 +254,15 @@ pub fn decision(rule: &Value, head: &Value, base: Option<&Value>) -> Result<(Str
         .transpose()?;
     let op =
         comparison::parse_cmp_op(op_str).ok_or_else(|| error("unknown comparison operator"))?;
-    let prior = match (base, base_pass) {
-        (Some(base_val), Some(bp)) => {
-            let ord = if matches!(op, CmpOp::Eq | CmpOp::Ne) {
-                if compare(head, "eq", base_val)? {
-                    CmpOrder::Equal
-                } else {
-                    CmpOrder::Greater
-                }
-            } else {
-                comparison::order(head, base_val)?
-            };
-            Prior::Existing {
-                base_pass: bp,
-                order: ord,
-            }
-        }
-        _ => Prior::New,
-    };
-    let decision = ratchet_decision(
+    let prior = resolve_prior(&op, head, base, base_pass)?;
+    let decision = super::authority_runtime::ratchet_decision(
         op,
         absolute,
         prior,
         rule["ratchet"]["allow_legacy_debt"] == true,
         rule["ratchet"]["deny_regression"] == true,
-    );
+    )
+    .map_err(|e| error(format!("rattle authority error: {e}")))?;
     let state = match decision.action {
         RatchetAction::Violation => string(&rule["on_violation"]),
         RatchetAction::LegacyInfo => "informational",
