@@ -7,10 +7,15 @@ Standalone Rattle Bazel module implementing GateHouse's three machine-verified d
 - **Bazel**: `9.3.1` (`.bazelversion`)
 - **Rattle**: pinned commit `f866f1146`
   - Compiler key: `5bb0e64be25ddb96ed69e62a270f997168d0723086ef0beef09dbe12ca3a530d`
-  - Default `MODULE.bazel` override points to `/home/gem/rattle/rattle`.
-  - Override on other hosts with:
+  - Default `MODULE.bazel` override points to the portable sibling checkout path `../../../../rattle/rattle` (where `rattle/` sits beside `GateHouse/`).
+  - Override on hosts with a different checkout layout via CLI flag:
     ```bash
     bazel build --override_module=rattle=/path/to/rattle/rattle //cli:gatehouse-rattle-authority
+    bazel test --override_module=rattle=/path/to/rattle/rattle //...
+    ```
+  - Or create a gitignored `.bazelrc.user` in this directory containing:
+    ```text
+    common --override_module=rattle=/path/to/rattle/rattle
     ```
 
 ## Build & Verify
