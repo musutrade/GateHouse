@@ -1757,9 +1757,26 @@ fn write_all_raw_fd(fd: libc::c_int, mut bytes: &[u8]) -> io::Result<()> {
             }
             return Err(err);
         }
+        if written == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::WriteZero,
+                "memfd write returned 0 bytes",
+            ));
+        }
         bytes = &bytes[written as usize..];
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn read_chunk_retry_eintr(src: &mut File, buf: &mut [u8]) -> io::Result<usize> {
+    loop {
+        match src.read(buf) {
+            Ok(n) => return Ok(n),
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -1770,7 +1787,7 @@ fn copy_and_hash_to_memfd(src: &mut File, memfd: &OwnedFd) -> io::Result<(String
     let mut header_len = 0usize;
 
     loop {
-        let n = src.read(&mut buf)?;
+        let n = read_chunk_retry_eintr(src, &mut buf)?;
         if n == 0 {
             break;
         }

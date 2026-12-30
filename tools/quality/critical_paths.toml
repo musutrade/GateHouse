@@ -171,9 +171,9 @@ assertions = ["assert!(!report.passed);", "step.label == \"secret scan\" && !ste
 [paths.source]
 path = "src/verify/mod.rs"
 symbol = "run_selected"
-start = 482
-end = 654
-sha256 = "ffe1ec3fa6e33d25c08269be9614dce1c0409fc398a671907690231916780958"
+start = 525
+end = 689
+sha256 = "6d89273b3356c9499fd251bc5e9194b341f2a1a153ebae9a7c6bab5d18fa182a"
 
 [paths.test_source]
 path = "src/verify/tests.rs"
@@ -183,7 +183,7 @@ end = 575
 sha256 = "b4e2e8edbbfdf65a50f3f0170fe8d0d23e7bdc294a2c42b5b1f6d4b9b1dba7cc"
 
 [[paths.probes]]
-line = 611
+line = 646
 column = 9
 text = "publish_report(&mut report, &invocation_project, project, bar)"
 
@@ -364,9 +364,9 @@ sha256 = "5c8b1d17906bfd13a960419a6d5c9ffe5609a7007de9f8a9e0cb7130864e7002"
 [paths.test_source]
 path = "src/service/lease.rs"
 symbol = "fake_docker_and_podman_cleanup_requires_fresh_complete_ownership"
-start = 1874
-end = 1961
-sha256 = "42b3ed639d07af7df63fca235adcd3c44ca9ea870a26a098392d967076a56c99"
+start = 1897
+end = 1984
+sha256 = "30be5773e958d99b5c17769e8247f8f18151ba50e26e93e35a32cd2986744dca"
 
 [[paths.probes]]
 line = 97
@@ -389,20 +389,20 @@ assertions = ["assert_eq!(", "now <= 131_000"]
 path = "src/process/adapter.rs"
 symbol = "claim"
 start = 197
-end = 237
-sha256 = "1ae537a60a24883af1c5f307d5cedf630b7293e0a2c4384383721f8ebae74b01"
+end = 233
+sha256 = "ba28c64fb357ca91dca89fe94f67e3792f4ac75cfc7371f90ef66019ec56c16f"
 
 [paths.test_source]
 path = "src/process/adapter.rs"
 symbol = "replay_retention_covers_the_entire_accepted_window"
-start = 1814
-end = 1848
-sha256 = "1ae537a60a24883af1c5f307d5cedf630b7293e0a2c4384383721f8ebae74b01"
+start = 1850
+end = 1884
+sha256 = "ba28c64fb357ca91dca89fe94f67e3792f4ac75cfc7371f90ef66019ec56c16f"
 
 [[paths.probes]]
 line = 214
 column = 13
-text = "adapter_kernel::evaluate_nonce_claim(true, existing_expiry, now_ms, false),"
+text = "evaluate_nonce_claim(true, existing_expiry, now_ms)?,"
 
 [[paths.probes]]
 line = 217
@@ -431,9 +431,9 @@ sha256 = "fbcc49ec16603a0c43ff92f069b7579cf7821cae16d4e77fa4f480da5b068a47"
 [paths.test_source]
 path = "src/process/adapter.rs"
 symbol = "durable_nonce_claims_are_atomic_between_independent_hosts"
-start = 1872
-end = 1897
-sha256 = "1ae537a60a24883af1c5f307d5cedf630b7293e0a2c4384383721f8ebae74b01"
+start = 1908
+end = 1933
+sha256 = "ba28c64fb357ca91dca89fe94f67e3792f4ac75cfc7371f90ef66019ec56c16f"
 
 [[paths.probes]]
 line = 127

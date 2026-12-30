@@ -178,50 +178,13 @@ impl ResourceLease {
                         format!("inspect existing lease for resource {resource_id:?}")
                     })?;
                     validate_record(&existing, &resource_id, &path, &directory, project)?;
-                    let is_report = resource_kind_is_report(&record);
-                    let observation = if is_report {
-                        lease_kernel::ProcessObservation::Unknown
-                    } else {
-                        observe_process(&existing)
-                    };
-                    let alive_identity_unknown = matches!(
-                        observation,
-                        lease_kernel::ProcessObservation::AliveIdentityUnknown
-                    );
-                    match lease_kernel::decide_acquire_existing(
-                        is_report,
-                        epoch_seconds(),
-                        existing.expires_at,
-                        observation,
-                        identity_is_proven(&existing),
-                    ) {
-                        lease_kernel::AcquireExistingDecision::RejectRetainedReport => {
-                            // Retained report markers must not be converted into
-                            // fresh ownership through the generic expiry fallback.
-                            bail!("report-directory marker is retained; explicit proven cleanup is required");
-                        }
-                        lease_kernel::AcquireExistingDecision::RejectOwnershipUncertain => {
-                            if alive_identity_unknown {
-                                bail!(
-                                    "LEASE_OWNERSHIP_UNCERTAIN: lease holder pid {} for {resource_id:?} is alive but its process identity cannot be read; resource retained",
-                                    existing.pid
-                                );
-                            }
-                            bail!(
-                                "LEASE_OWNERSHIP_UNCERTAIN: stale lease identity cannot be proven; resource retained"
-                            );
-                        }
-                        lease_kernel::AcquireExistingDecision::RejectConflict => {
-                            bail!(
-                                "resource lease conflict for {resource_id:?}: invocation {} (pid {}) owns it",
-                                existing.invocation_id,
-                                existing.pid
-                            );
-                        }
-                        lease_kernel::AcquireExistingDecision::ReclaimStale => {
-                            reclaim_resource(project, &path, &existing)?;
-                        }
-                    }
+                    resolve_existing_lease_conflict(
+                        project,
+                        &path,
+                        &resource_id,
+                        resource_kind_is_report(&record),
+                        &existing,
+                    )?;
                 }
                 Err(error) => {
                     return Err(error)
@@ -474,21 +437,8 @@ fn cleanup_with_runtime<O: RuntimeOperations + ?Sized>(
             guard_state,
             lease_kernel::ReportGuardState::GuardHeldByOther
         );
-        let observation = match guard_state {
-            lease_kernel::ReportGuardState::GuardHeldByOther => {
-                lease_kernel::ProcessObservation::Unknown
-            }
-            lease_kernel::ReportGuardState::GuardAcquired => observe_report_owner(&record),
-            lease_kernel::ReportGuardState::NotReport => observe_process(&record),
-        };
         let lease_file = path.display().to_string();
-        match lease_kernel::decide_cleanup(
-            guard_state,
-            epoch_seconds(),
-            record.expires_at,
-            observation,
-            identity_is_proven(&record),
-        ) {
+        match evaluate_cleanup_disposition(guard_state, &record)? {
             lease_kernel::CleanupDecision::RetainActive => {
                 report.active += 1;
                 let action = if guard_held_by_other {
@@ -840,6 +790,79 @@ fn classify_lease(
         lease_kernel::LeaseState::Stale => LeaseState::Stale,
         lease_kernel::LeaseState::AliveIdentityUnknown => LeaseState::AliveIdentityUnknown,
     }
+}
+
+fn resolve_existing_lease_conflict(
+    project: &Project,
+    path: &Path,
+    resource_id: &str,
+    is_report: bool,
+    existing: &LeaseRecord,
+) -> Result<()> {
+    let observation = if is_report {
+        lease_kernel::ProcessObservation::Unknown
+    } else {
+        observe_process(existing)
+    };
+    let alive_identity_unknown = matches!(
+        observation,
+        lease_kernel::ProcessObservation::AliveIdentityUnknown
+    );
+    match harness_gate::quality::authority_runtime::decide_acquire_existing(
+        is_report,
+        epoch_seconds(),
+        existing.expires_at,
+        observation,
+        identity_is_proven(existing),
+    )? {
+        lease_kernel::AcquireExistingDecision::RejectRetainedReport => {
+            // Retained report markers must not be converted into
+            // fresh ownership through the generic expiry fallback.
+            bail!("report-directory marker is retained; explicit proven cleanup is required");
+        }
+        lease_kernel::AcquireExistingDecision::RejectOwnershipUncertain => {
+            if alive_identity_unknown {
+                bail!(
+                    "LEASE_OWNERSHIP_UNCERTAIN: lease holder pid {} for {resource_id:?} is alive but its process identity cannot be read; resource retained",
+                    existing.pid
+                );
+            }
+            bail!(
+                "LEASE_OWNERSHIP_UNCERTAIN: stale lease identity cannot be proven; resource retained"
+            );
+        }
+        lease_kernel::AcquireExistingDecision::RejectConflict => {
+            bail!(
+                "resource lease conflict for {resource_id:?}: invocation {} (pid {}) owns it",
+                existing.invocation_id,
+                existing.pid
+            );
+        }
+        lease_kernel::AcquireExistingDecision::ReclaimStale => {
+            reclaim_resource(project, path, existing)
+        }
+    }
+}
+
+fn evaluate_cleanup_disposition(
+    guard_state: lease_kernel::ReportGuardState,
+    record: &LeaseRecord,
+) -> Result<lease_kernel::CleanupDecision> {
+    let observation = match guard_state {
+        lease_kernel::ReportGuardState::GuardHeldByOther => {
+            lease_kernel::ProcessObservation::Unknown
+        }
+        lease_kernel::ReportGuardState::GuardAcquired => observe_report_owner(record),
+        lease_kernel::ReportGuardState::NotReport => observe_process(record),
+    };
+    harness_gate::quality::authority_runtime::decide_cleanup(
+        guard_state,
+        epoch_seconds(),
+        record.expires_at,
+        observation,
+        identity_is_proven(record),
+    )
+    .map_err(anyhow::Error::new)
 }
 
 fn observe_report_owner(record: &LeaseRecord) -> lease_kernel::ProcessObservation {

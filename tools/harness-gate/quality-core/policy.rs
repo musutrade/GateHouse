@@ -6,8 +6,7 @@ use super::{
 };
 use cross_component::{relationship, subjects as contract_subjects};
 use gatehouse_verified_kernels::policy::{
-    contribution, join_blockers, policy_combination_valid, BlockerContribution, PolicyGate,
-    Violation,
+    contribution, BlockerContribution, PolicyGate, Violation,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -56,8 +55,10 @@ pub(crate) fn validate_rule_combination(rule: &Value) -> Result<()> {
         .as_bool()
         .ok_or_else(|| error("policy required must be a boolean"))?;
     let violation = parse_violation(string(&rule["on_violation"]))?;
+    let valid = super::authority_runtime::policy_combination_valid(required, violation)
+        .map_err(|e| error(format!("rattle authority error: {e}")))?;
     require(
-        policy_combination_valid(required, violation),
+        valid,
         format!(
             "policy rule `{}` sets required=true with on_violation=informational; set on_violation to \"fail\" or \"warning\" for required rules, or set required=false for informational rules",
             string(&rule["id"])
@@ -293,6 +294,21 @@ pub fn aggregate(policy: &Value, results: &[GateResult]) -> Result<Value> {
     )
 }
 
+fn append_missing_required_blockers(
+    policy: &Value,
+    seen: &BTreeSet<(&str, Option<&str>)>,
+    blockers: &mut Vec<Value>,
+    contributions: &mut Vec<(bool, PolicyGate)>,
+) {
+    // Preserve policy order; the lookup index is sorted only for lookup.
+    for rule in array(&policy["rules"]) {
+        if rule["required"] == true && !seen.iter().any(|(id, _)| rule["id"] == *id) {
+            blockers.push(json!({"policy":rule["id"],"subject":null,"state":"blocked"}));
+            contributions.push((true, PolicyGate::Blocked));
+        }
+    }
+}
+
 // The public aggregate still validates its complete policy on every call.
 fn aggregate_validated<'a>(
     policy: &Value,
@@ -304,26 +320,22 @@ fn aggregate_validated<'a>(
     }
     let mut seen = BTreeSet::new();
     let mut blockers = Vec::new();
-    let mut overall = BlockerContribution::NonBlocking;
+    let mut contributions = Vec::new();
     for (policy_id, subject, state) in results {
         let rule = rules
             .get(policy_id)
             .ok_or_else(|| error("unknown result policy"))?;
         require(seen.insert((policy_id, subject)), "duplicate gate result")?;
-        let contrib = contribution(rule["required"] == true, policy_gate_from_state(state));
+        let required = rule["required"] == true;
+        let contrib = contribution(required, policy_gate_from_state(state));
         if !matches!(contrib, BlockerContribution::NonBlocking) {
             blockers.push(json!({"policy":policy_id,"subject":subject,"state":state}));
         }
-        overall = join_blockers(overall, contrib);
+        contributions.push((required, policy_gate_from_state(state)));
     }
-    // Preserve policy order; the lookup index is sorted only for lookup.
-    for rule in array(&policy["rules"]) {
-        if rule["required"] == true && !seen.iter().any(|(id, _)| rule["id"] == *id) {
-            let contrib = contribution(true, PolicyGate::Blocked);
-            blockers.push(json!({"policy":rule["id"],"subject":null,"state":"blocked"}));
-            overall = join_blockers(overall, contrib);
-        }
-    }
+    append_missing_required_blockers(policy, &seen, &mut blockers, &mut contributions);
+    let overall = super::authority_runtime::fold_policy_contributions(&contributions)
+        .map_err(|e| error(format!("rattle authority error: {e}")))?;
     let status = blocker_status_str(overall);
     Ok(json!({"state":status,"blockers":blockers}))
 }

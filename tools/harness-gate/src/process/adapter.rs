@@ -211,7 +211,7 @@ impl ReplayGuard {
             .seen
             .retain(|_, expiry| adapter_kernel::nonce_is_retained(*expiry, now_ms));
         if matches!(
-            adapter_kernel::evaluate_nonce_claim(true, existing_expiry, now_ms, false),
+            evaluate_nonce_claim(true, existing_expiry, now_ms)?,
             adapter_kernel::NonceClaimDecision::AlreadyUsed
         ) {
             return Err(AdapterError::Protocol(
@@ -220,20 +220,86 @@ impl ReplayGuard {
         }
         state.seen.insert(nonce.to_string(), accepted_until_ms);
         if let Some(state_dir) = state_dir {
-            if state.ledger.is_none() {
-                state.ledger = Some(super::replay::Ledger::open(state_dir)?);
-            }
-            let ledger = state.ledger.as_ref().expect("bound ledger");
-            let scope_matches = ledger.matches_path(state_dir)?;
-            if matches!(
-                adapter_kernel::evaluate_nonce_claim(scope_matches, None, now_ms, false),
-                adapter_kernel::NonceClaimDecision::ScopeMismatch
-            ) {
-                return Err(AdapterError::Protocol("replay ledger scope changed".into()));
-            }
-            ledger.claim(nonce, issued_at_ms, expires_at_ms, now_ms)?;
+            claim_durable_ledger(
+                &mut state,
+                state_dir,
+                nonce,
+                issued_at_ms,
+                expires_at_ms,
+                now_ms,
+            )?;
         }
         Ok(())
+    }
+}
+
+fn evaluate_nonce_claim(
+    scope_matches: bool,
+    existing_expiry: Option<u64>,
+    now_ms: u64,
+) -> Result<adapter_kernel::NonceClaimDecision, AdapterError> {
+    harness_gate::quality::authority_runtime::evaluate_nonce_claim(
+        scope_matches,
+        existing_expiry,
+        now_ms,
+        false,
+    )
+    .map_err(|err| AdapterError::Protocol(format!("rattle authority error: {err}")))
+}
+
+fn claim_durable_ledger(
+    state: &mut ReplayState,
+    state_dir: &Path,
+    nonce: &str,
+    issued_at_ms: u64,
+    expires_at_ms: u64,
+    now_ms: u64,
+) -> Result<(), AdapterError> {
+    if state.ledger.is_none() {
+        state.ledger = Some(super::replay::Ledger::open(state_dir)?);
+    }
+    let ledger = state.ledger.as_ref().expect("bound ledger");
+    let scope_matches = ledger.matches_path(state_dir)?;
+    if matches!(
+        evaluate_nonce_claim(scope_matches, None, now_ms)?,
+        adapter_kernel::NonceClaimDecision::ScopeMismatch
+    ) {
+        return Err(AdapterError::Protocol("replay ledger scope changed".into()));
+    }
+    ledger.claim(nonce, issued_at_ms, expires_at_ms, now_ms)
+}
+
+fn validate_request_time_window(
+    request: &AdapterRequest,
+    now_ms: u64,
+    policy: &HostPolicy,
+) -> Result<u64, AdapterError> {
+    let skew_ms = policy.clock_skew.as_millis().min(u64::MAX as u128) as u64;
+    let max_age_ms = policy
+        .max_request_age
+        .map(|max_age| max_age.as_millis().min(u64::MAX as u128) as u64);
+    match harness_gate::quality::authority_runtime::evaluate_time_window(
+        request.issued_at_ms,
+        request.expires_at_ms,
+        now_ms,
+        skew_ms,
+        max_age_ms,
+    )
+    .map_err(|err| AdapterError::Protocol(format!("rattle authority error: {err}")))?
+    {
+        adapter_kernel::TimeWindowDecision::Valid => Ok(skew_ms),
+        adapter_kernel::TimeWindowDecision::InvalidWindow => Err(AdapterError::Protocol(
+            "adapter request validity window is invalid".into(),
+        )),
+        adapter_kernel::TimeWindowDecision::IssuedInFuture => Err(AdapterError::Protocol(
+            "adapter request is issued in the future".into(),
+        )),
+        adapter_kernel::TimeWindowDecision::Expired => {
+            Err(AdapterError::Protocol("adapter request has expired".into()))
+        }
+        adapter_kernel::TimeWindowDecision::ExceedsMaxAge => Err(AdapterError::Protocol(
+            "adapter request validity window exceeds host policy".into(),
+        )),
     }
 }
 
@@ -536,37 +602,7 @@ fn validate_request_envelope_at(
             "adapter request nonce is required, path-safe, and must be at most 256 bytes".into(),
         ));
     }
-    let skew_ms = policy.clock_skew.as_millis().min(u64::MAX as u128) as u64;
-    let max_age_ms = policy
-        .max_request_age
-        .map(|max_age| max_age.as_millis().min(u64::MAX as u128) as u64);
-    match adapter_kernel::evaluate_time_window(
-        request.issued_at_ms,
-        request.expires_at_ms,
-        now_ms,
-        skew_ms,
-        max_age_ms,
-    ) {
-        adapter_kernel::TimeWindowDecision::Valid => {}
-        adapter_kernel::TimeWindowDecision::InvalidWindow => {
-            return Err(AdapterError::Protocol(
-                "adapter request validity window is invalid".into(),
-            ));
-        }
-        adapter_kernel::TimeWindowDecision::IssuedInFuture => {
-            return Err(AdapterError::Protocol(
-                "adapter request is issued in the future".into(),
-            ));
-        }
-        adapter_kernel::TimeWindowDecision::Expired => {
-            return Err(AdapterError::Protocol("adapter request has expired".into()));
-        }
-        adapter_kernel::TimeWindowDecision::ExceedsMaxAge => {
-            return Err(AdapterError::Protocol(
-                "adapter request validity window exceeds host policy".into(),
-            ));
-        }
-    }
+    let skew_ms = validate_request_time_window(request, now_ms, policy)?;
     let timeout = Duration::from_millis(request.timeout_ms);
     if timeout.is_zero() || timeout > policy.max_timeout.unwrap_or(DEFAULT_TIMEOUT) {
         return Err(AdapterError::Protocol(

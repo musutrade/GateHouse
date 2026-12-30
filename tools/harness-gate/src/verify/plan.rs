@@ -2,10 +2,8 @@ use crate::config::{BuiltinGateType, StepConfig, StepKind};
 use crate::project::Project;
 use crate::scope::ScopeResult;
 use anyhow::{bail, Result};
-use gatehouse_verified_kernels::plan::{
-    check_plan_certificate, check_plan_edge, check_plan_node, combine_plan_check,
-    plan_cert_is_valid, PlanCertVerdict, PlanNodeClass,
-};
+use gatehouse_verified_kernels::plan::{plan_cert_is_valid, PlanCertVerdict, PlanNodeClass};
+use harness_gate::quality::authority_runtime::{self, PlanEdgeCheckInput, PlanNodeCheckInput};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,8 +192,9 @@ fn plan_cert_error_detail(verdict: &PlanCertVerdict) -> &'static str {
     }
 }
 
-/// Validates a finite topologically ordered execution plan through the
-/// Lean 4 verified certificate checker (`gatehouse_verified_kernels::plan`).
+/// Validates a finite topologically ordered execution plan through
+/// `authority_runtime::verify_plan_certificate_batch` (defaulting to the
+/// Lean 4 verified certificate checker, or Rattle `GHRA` v2 when configured).
 pub(super) fn verify_plan_certificate(nodes: &[PlanNode<'_>]) -> Result<()> {
     let plan_len = nodes.len() as u64;
     let mut pos_by_id = HashMap::with_capacity(nodes.len());
@@ -210,8 +209,8 @@ pub(super) fn verify_plan_certificate(nodes: &[PlanNode<'_>]) -> Result<()> {
         }
     }
 
-    let mut nodes_verdict = PlanCertVerdict::Valid;
-    let mut edges_verdict = PlanCertVerdict::Valid;
+    let mut node_inputs = Vec::with_capacity(nodes.len());
+    let mut edge_inputs = Vec::new();
     for (idx, node) in nodes.iter().enumerate() {
         let pos = idx as u64;
         let has_secret_dep = node
@@ -222,40 +221,32 @@ pub(super) fn verify_plan_certificate(nodes: &[PlanNode<'_>]) -> Result<()> {
             .depends_on
             .iter()
             .any(|dep| dep == "builtin.architecture-audit");
-        nodes_verdict = combine_plan_check(
-            nodes_verdict,
-            check_plan_node(
-                pos,
-                plan_len,
-                plan_node_class(node.kind),
-                node.depends_on.len() as u64,
-                has_secret_dep,
-                has_audit_dep,
-            ),
-        );
+        node_inputs.push(PlanNodeCheckInput {
+            pos,
+            kind: plan_node_class(node.kind),
+            dep_count: node.depends_on.len() as u64,
+            has_secret_dep,
+            has_audit_dep,
+        });
         for dep in &node.depends_on {
-            let dep_pos = pos_by_id.get(dep.as_str()).copied();
-            edges_verdict =
-                combine_plan_check(edges_verdict, check_plan_edge(pos, dep_pos, plan_len));
+            edge_inputs.push(PlanEdgeCheckInput {
+                node_pos: pos,
+                dep_pos: pos_by_id.get(dep.as_str()).copied(),
+            });
         }
     }
 
-    let nodes_detail = (!matches!(nodes_verdict, PlanCertVerdict::Valid))
-        .then(|| plan_cert_error_detail(&nodes_verdict));
-    let edges_detail = (!matches!(edges_verdict, PlanCertVerdict::Valid))
-        .then(|| plan_cert_error_detail(&edges_verdict));
-    let cert = check_plan_certificate(
+    let cert = authority_runtime::verify_plan_certificate_batch(
         plan_len,
         secret_count,
         audit_count,
         pos_by_id.len() as u64,
-        nodes_verdict,
-        edges_verdict,
-    );
+        &node_inputs,
+        &edge_inputs,
+    )?;
     let cert_detail = plan_cert_error_detail(&cert);
     if !plan_cert_is_valid(cert) {
-        let detail = nodes_detail.or(edges_detail).unwrap_or(cert_detail);
-        bail!("verification plan certificate rejected: {detail}");
+        bail!("verification plan certificate rejected: {cert_detail}");
     }
     Ok(())
 }
