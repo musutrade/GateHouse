@@ -40,12 +40,12 @@ capability. Application-specific tests stay with the application.
 
 ## Version and installation
 
-Current Core **0.16.0** is published on GitHub and crates.io (`harness-gate`)
-with [verified installation and onboarding acceptance](docs/releases/0.16.0-public-verification.md);
+Current Core **0.17.0** is published on GitHub and crates.io (`harness-gate`)
+with [verified installation and onboarding acceptance](docs/releases/0.17.0-public-verification.md);
 see [release status](docs/release-status.md) and the
-[0.16.0 release notes](docs/releases/0.16.0.zh-CN.md) for AI-coding workflows,
-Lean 4 verified kernels, managed-service lifecycle-host requirements and the
-full release chain since Core 0.4.9.
+[0.17.0 release notes](docs/releases/0.17.0.zh-CN.md) for AI-coding workflows,
+Lean 4 verified kernels, opt-in Linux x86-64 Rattle Authority, managed-service
+lifecycle-host requirements and the full release chain since Core 0.4.9.
 
 Core embeds only `generic`, loads reviewed GateProbes presets through
 `--presets-dir` or `HARNESS_GATE_PRESETS_DIR`, and publishes a Core-only
