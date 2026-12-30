@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 0.16.0 (candidate)
+## 0.16.0 (published 2026-12-29)
 
 - **Lean 4 formally verified kernels Phase 2 & Phase 3 (#202, #226, #227, #224):**
   - Bump `gatehouse-verified-kernels` to `0.2.0` (`=0.2.0` pinned in `harness-gate`), adding 5 dependency-free, no-I/O, no-unsafe Rust kernels with exact bidirectional Lean 4 proofs wired into production Core: `evidence` (report completeness/digest/waiver evidence), `plan` (DAG & step certificate validation), `scheduler` (concurrency & built-in waiver non-bypass), `lease` (8-field owner agreement, strict-greater expiry, report-dir protection), and `adapter` (Kogge-Stone `u128` saturating replay window & one-time nonce consumption).
@@ -23,7 +23,7 @@
   - Add machine-checked multi-language collector certification reconciliation ledger ([collector-certification.md](docs/quality/collector-certification.md), [collector-certification.json](docs/quality/collector-certification.json)) and frozen Python oracle retirement review ([python-retention.md](docs/quality/python-retention.md), [python-oracle-retirement.json](docs/quality/python-oracle-retirement.json); all 8 C-class and 3 active D-class compatibility oracles retained).
 - **Documentation overhaul (#225):**
   - Streamline root `README.md` / `README.zh-CN.md`, `docs/README.md`, and `docs/release-status.md`; add dedicated [AI Coding Guide](docs/guides/ai-coding.md), [Reports & History Guide](docs/guides/reports-and-history.md), and [Historical Releases](docs/releases/history.md); archive historical process notes under `docs/archive/`.
-- Release packaging & verification: bump `harness-gate` to `0.16.0`, `gatehouse-verified-kernels` to `0.2.0`, and `gatehouse-runtime-protocol` to `0.6.2`; pin published `onboarding-presets` `1.0.14` for exact Core `0.16.0` compatibility. See [0.16.0 release notes](docs/releases/0.16.0.zh-CN.md) and [onboarding-presets 1.0.14 receipt](docs/releases/onboarding-presets-1.0.14-acceptance.md). Public artifact and crates.io verification remain pending until `v0.16.0` is tagged and published.
+- Release packaging & verification: published signed platform assets and crates.io packages (`harness-gate 0.16.0`, `gatehouse-verified-kernels 0.2.0`, `gatehouse-runtime-protocol 0.6.2`) pinned to published `onboarding-presets` `1.0.14`; downloaded Linux binary verification and 29-step onboarding acceptance passed. See [0.16.0 release notes](docs/releases/0.16.0.zh-CN.md), [public verification](docs/releases/0.16.0-public-verification.md), and [onboarding-presets 1.0.14 receipt](docs/releases/onboarding-presets-1.0.14-acceptance.md).
 
 ## 0.15.2 (published 2026-12-29)
 

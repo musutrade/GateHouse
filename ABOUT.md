@@ -40,10 +40,10 @@ capability. Application-specific tests stay with the application.
 
 ## Version and installation
 
-Current Core **0.15.2** is published on GitHub and crates.io (`harness-gate`)
-with [verified installation and onboarding acceptance](docs/releases/0.15.2-public-verification.md);
+Current Core **0.16.0** is published on GitHub and crates.io (`harness-gate`)
+with [verified installation and onboarding acceptance](docs/releases/0.16.0-public-verification.md);
 see [release status](docs/release-status.md) and the
-[0.15.2 release notes](docs/releases/0.15.2.zh-CN.md) for AI-coding workflows,
+[0.16.0 release notes](docs/releases/0.16.0.zh-CN.md) for AI-coding workflows,
 Lean 4 verified kernels, managed-service lifecycle-host requirements and the
 full release chain since Core 0.4.9.
 

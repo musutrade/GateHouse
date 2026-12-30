@@ -5,7 +5,7 @@
 **Configuration-driven, fail-closed project verification CLI written in Rust:**
 `init -> verify -> one project decision`.
 
-> **Current release:** Core **v0.15.2** is published on [GitHub Releases](https://github.com/musutrade/GateHouse/releases/tag/v0.15.2) and [crates.io (`harness-gate`)](https://crates.io/crates/harness-gate/0.15.2) — see [release notes](docs/releases/0.15.2.zh-CN.md), [public verification receipt](docs/releases/0.15.2-public-verification.md), and [release status](docs/release-status.md).
+> **Current release:** Core **v0.16.0** is published on [GitHub Releases](https://github.com/musutrade/GateHouse/releases/tag/v0.16.0) and [crates.io (`harness-gate`)](https://crates.io/crates/harness-gate/0.16.0) — see [release notes](docs/releases/0.16.0.zh-CN.md), [public verification receipt](docs/releases/0.16.0-public-verification.md), and [release status](docs/release-status.md).
 > Active Core development lives in **GateHouse**; external collectors and ecosystem presets live in **[GateProbes](https://github.com/musutrade/GateProbes)**.
 
 ---
@@ -14,7 +14,7 @@
 
 - **Fail-closed authority in Rust**: Mandatory built-in secret scanning and architecture auditing always run before external build/test steps; missing, stale, or unverifiable required evidence always blocks (`FAIL`).
 - **Built for AI coding assistants**: Structured JSON summaries (`verify`/`step`/`hook --json`), opt-in secret-redacted `--failure-tail-lines`, strictly read-only 5-tool stdio MCP server (`harness-gate mcp`), idempotent `AGENTS.md`/`CLAUDE.md` rule generation (`agent-guidance`), and fast partial file diagnostics (`diagnose --file --json`).
-- **Formally verified decision kernels**: Core comparison, verdict/waiver, policy aggregation, and debt-ratchet rules live in `gatehouse-verified-kernels` (`0.1.0`), backed by 54 Lean 4 theorems and dual-kernel (`Lean 4` + `nanoda_bin`) checks.
+- **Formally verified decision kernels**: Core comparison, verdict/waiver, policy aggregation, debt-ratchet, evidence, plan certificate, scheduler, lease, and adapter replay-window rules live in `gatehouse-verified-kernels` (`0.2.0`), backed by 103 Lean 4 theorems and dual-kernel (`Lean 4` + `nanoda_bin`) checks.
 - **Deterministic architecture & dependency-graph audits**: Lexical regex/allowlist rules plus optional Cargo workspace `[[dependency_rules]]` layering & cycle checks (`dependency-graph/v1`) in `.harness-gate/audit.toml`.
 - **Language-agnostic orchestration**: Execution mechanics live in `flow.toml`; optional quality policies live in `quality.toml`. Collectors measure facts; Rust Core decides.
 
@@ -25,18 +25,18 @@
 ### From crates.io
 
 ```bash
-cargo install harness-gate --version 0.15.2 --locked
+cargo install harness-gate --version 0.16.0 --locked
 ```
 
 ### Pre-built Binaries (Verified Installer)
 
-Download pre-built binaries for Linux (`x86_64`), macOS (`x86_64`, `arm64`), and Windows (`x86_64`) from [v0.15.2](https://github.com/musutrade/GateHouse/releases/tag/v0.15.2), or use the checksum- and Sigstore-verified installer:
+Download pre-built binaries for Linux (`x86_64`), macOS (`x86_64`, `arm64`), and Windows (`x86_64`) from [v0.16.0](https://github.com/musutrade/GateHouse/releases/tag/v0.16.0), or use the checksum- and Sigstore-verified installer:
 
 ```bash
 curl --fail --show-error --location --proto '=https' --tlsv1.2 \
   -o /tmp/harness-gate-install.sh \
-  https://raw.githubusercontent.com/musutrade/GateHouse/v0.15.2/install.sh
-bash /tmp/harness-gate-install.sh --version v0.15.2
+  https://raw.githubusercontent.com/musutrade/GateHouse/v0.16.0/install.sh
+bash /tmp/harness-gate-install.sh --version v0.16.0
 harness-gate --version
 ```
 
@@ -47,7 +47,7 @@ sha256sum --check SHA256SUMS
 cosign verify-blob --signature harness-gate-linux-amd64.sig \
   --certificate harness-gate-linux-amd64.crt \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity 'https://github.com/musutrade/GateHouse/.github/workflows/release.yml@refs/tags/v0.15.2' \
+  --certificate-identity 'https://github.com/musutrade/GateHouse/.github/workflows/release.yml@refs/tags/v0.16.0' \
   harness-gate-linux-amd64
 ```
 
