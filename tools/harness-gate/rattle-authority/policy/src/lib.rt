@@ -1,0 +1,273 @@
+//! Policy rule combination validation, required-gate blocker severity lattice,
+//! and verified slice fold, ported from GateHouse
+//! `gatehouse-verified-kernels::policy`.
+
+#![total]
+
+use core::marker::Model;
+
+/// Configured violation outcome of a policy rule (`on_violation`).
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum Violation {
+    Fail = 0,
+    Warning = 1,
+    Informational = 2,
+}
+
+impl Model for Violation {
+    ghost Value = { specs.Violation };
+    ghost Fail = { specs.Violation.Fail };
+    ghost Warning = { specs.Violation.Warning };
+    ghost Informational = { specs.Violation.Informational };
+}
+
+/// Gate evaluation states corresponding 1-to-1 with `quality-core/policy.rs::GateState`.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum PolicyGate {
+    Pass = 0,
+    Fail = 1,
+    Warning = 2,
+    Informational = 3,
+    Skipped = 4,
+    Unsupported = 5,
+    NotApplicable = 6,
+    MeasurementError = 7,
+    Blocked = 8,
+    Cancelled = 9,
+}
+
+impl Model for PolicyGate {
+    ghost Value = { specs.PolicyGate };
+    ghost Pass = { specs.PolicyGate.Pass };
+    ghost Fail = { specs.PolicyGate.Fail };
+    ghost Warning = { specs.PolicyGate.Warning };
+    ghost Informational = { specs.PolicyGate.Informational };
+    ghost Skipped = { specs.PolicyGate.Skipped };
+    ghost Unsupported = { specs.PolicyGate.Unsupported };
+    ghost NotApplicable = { specs.PolicyGate.NotApplicable };
+    ghost MeasurementError = { specs.PolicyGate.MeasurementError };
+    ghost Blocked = { specs.PolicyGate.Blocked };
+    ghost Cancelled = { specs.PolicyGate.Cancelled };
+}
+
+/// Blocker severity lattice value (`NonBlocking < Blocked < Fail < MeasurementError`).
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum BlockerContribution {
+    NonBlocking = 0,
+    Blocked = 1,
+    Fail = 2,
+    MeasurementError = 3,
+}
+
+impl Model for BlockerContribution {
+    ghost Value = { specs.BlockerContribution };
+    ghost NonBlocking = { specs.BlockerContribution.NonBlocking };
+    ghost Blocked = { specs.BlockerContribution.Blocked };
+    ghost Fail = { specs.BlockerContribution.Fail };
+    ghost MeasurementError = { specs.BlockerContribution.MeasurementError };
+}
+
+/// Single policy evaluation entry (`required`, `state`) for batch folding.
+#[derive(Copy, Clone, Drop)]
+pub struct PolicyEntry {
+    pub required: bool,
+    pub state: PolicyGate,
+}
+
+impl Model for PolicyEntry {
+    ghost Value = { specs.PolicyEntry };
+    ghost PolicyEntry = {
+        λ required state.
+        record {
+            required = required;
+            state = state;
+        }
+    };
+}
+
+/// Returns `true` iff `(required, violation)` is a valid policy rule combination.
+pub fn policy_combination_valid(required: bool, violation: Violation) -> bool
+    ensures { result ≡ specs.policy-combination-valid required violation }
+{
+    if required {
+        match violation {
+            Violation::Fail | Violation::Warning => true,
+            Violation::Informational => false,
+        }
+    } else {
+        true
+    }
+}
+
+/// Maps a single `(required, state)` gate result into the blocker severity lattice.
+pub fn contribution(required: bool, state: PolicyGate) -> BlockerContribution
+    ensures { result ≡ specs.contribution required state }
+{
+    if !required {
+        return BlockerContribution::NonBlocking;
+    }
+    match state {
+        PolicyGate::Pass | PolicyGate::Informational => BlockerContribution::NonBlocking,
+        PolicyGate::MeasurementError => BlockerContribution::MeasurementError,
+        PolicyGate::Fail => BlockerContribution::Fail,
+        PolicyGate::Warning
+        | PolicyGate::Skipped
+        | PolicyGate::Unsupported
+        | PolicyGate::NotApplicable
+        | PolicyGate::Blocked
+        | PolicyGate::Cancelled => BlockerContribution::Blocked,
+    }
+}
+
+/// Joins two blocker contributions, returning the higher-severity blocker.
+pub fn join_blockers(
+    left: BlockerContribution,
+    right: BlockerContribution,
+) -> BlockerContribution
+    ensures { result ≡ specs.join-blockers left right }
+{
+    match left {
+        BlockerContribution::MeasurementError => BlockerContribution::MeasurementError,
+        BlockerContribution::Fail => match right {
+            BlockerContribution::MeasurementError => BlockerContribution::MeasurementError,
+            BlockerContribution::Fail
+            | BlockerContribution::Blocked
+            | BlockerContribution::NonBlocking => BlockerContribution::Fail,
+        },
+        BlockerContribution::Blocked => match right {
+            BlockerContribution::MeasurementError => BlockerContribution::MeasurementError,
+            BlockerContribution::Fail => BlockerContribution::Fail,
+            BlockerContribution::Blocked | BlockerContribution::NonBlocking => {
+                BlockerContribution::Blocked
+            }
+        },
+        BlockerContribution::NonBlocking => right,
+    }
+}
+
+/// Machine-verified loop folding an arbitrary-length slice of policy entries
+/// into the highest-severity blocker contribution.
+pub fn fold_policy_entries(entries: &[PolicyEntry]) -> BlockerContribution
+    ensures { result ≡ specs.fold-policy specs.BlockerContribution.NonBlocking entries.now }
+{
+    let mut acc = BlockerContribution::NonBlocking;
+    for &entry in entries {
+        acc = join_blockers(acc, contribution(entry.required, entry.state));
+    }
+    acc
+}
+
+/// Decodes a raw violation tag (`0=Fail, 1=Warning, 2=Informational`).
+pub fn decode_violation(tag: u8) -> Option<Violation>
+    ensures { result ≡ specs.decode-violation-spec tag }
+{
+    match tag {
+        0 => Some(Violation::Fail),
+        1 => Some(Violation::Warning),
+        2 => Some(Violation::Informational),
+        _ => None,
+    }
+}
+
+/// Decodes a raw policy gate tag (`0..=9`).
+pub fn decode_policy_gate(tag: u8) -> Option<PolicyGate>
+    ensures { result ≡ specs.decode-policy-gate-spec tag }
+{
+    match tag {
+        0 => Some(PolicyGate::Pass),
+        1 => Some(PolicyGate::Fail),
+        2 => Some(PolicyGate::Warning),
+        3 => Some(PolicyGate::Informational),
+        4 => Some(PolicyGate::Skipped),
+        5 => Some(PolicyGate::Unsupported),
+        6 => Some(PolicyGate::NotApplicable),
+        7 => Some(PolicyGate::MeasurementError),
+        8 => Some(PolicyGate::Blocked),
+        9 => Some(PolicyGate::Cancelled),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[partial]
+    fn policy_combination_contribution_join_and_fold() {
+        assert!(policy_combination_valid(true, Violation::Fail));
+        assert!(policy_combination_valid(true, Violation::Warning));
+        assert!(!policy_combination_valid(true, Violation::Informational));
+        assert!(policy_combination_valid(false, Violation::Fail));
+        assert!(policy_combination_valid(false, Violation::Warning));
+        assert!(policy_combination_valid(false, Violation::Informational));
+
+        assert!(match contribution(true, PolicyGate::Pass) {
+            BlockerContribution::NonBlocking => true,
+            _ => false,
+        });
+        assert!(match contribution(true, PolicyGate::Informational) {
+            BlockerContribution::NonBlocking => true,
+            _ => false,
+        });
+        assert!(match contribution(true, PolicyGate::Warning) {
+            BlockerContribution::Blocked => true,
+            _ => false,
+        });
+        assert!(match contribution(true, PolicyGate::Fail) {
+            BlockerContribution::Fail => true,
+            _ => false,
+        });
+        assert!(match contribution(true, PolicyGate::MeasurementError) {
+            BlockerContribution::MeasurementError => true,
+            _ => false,
+        });
+        assert!(match contribution(false, PolicyGate::MeasurementError) {
+            BlockerContribution::NonBlocking => true,
+            _ => false,
+        });
+
+        assert!(match join_blockers(BlockerContribution::Blocked, BlockerContribution::Fail) {
+            BlockerContribution::Fail => true,
+            _ => false,
+        });
+        assert!(match join_blockers(BlockerContribution::Fail, BlockerContribution::MeasurementError) {
+            BlockerContribution::MeasurementError => true,
+            _ => false,
+        });
+
+        let empty: [PolicyEntry; 0] = [];
+        assert!(match fold_policy_entries(&empty) {
+            BlockerContribution::NonBlocking => true,
+            _ => false,
+        });
+
+        let mixed = [
+            PolicyEntry { required: false, state: PolicyGate::MeasurementError },
+            PolicyEntry { required: true, state: PolicyGate::Pass },
+            PolicyEntry { required: true, state: PolicyGate::Warning },
+            PolicyEntry { required: true, state: PolicyGate::Fail },
+        ];
+        assert!(match fold_policy_entries(&mixed) {
+            BlockerContribution::Fail => true,
+            _ => false,
+        });
+
+        let with_err = [
+            PolicyEntry { required: true, state: PolicyGate::Fail },
+            PolicyEntry { required: true, state: PolicyGate::MeasurementError },
+        ];
+        assert!(match fold_policy_entries(&with_err) {
+            BlockerContribution::MeasurementError => true,
+            _ => false,
+        });
+
+        assert!(decode_violation(2).is_some());
+        assert!(decode_violation(3).is_none());
+        assert!(decode_policy_gate(9).is_some());
+        assert!(decode_policy_gate(10).is_none());
+    }
+}

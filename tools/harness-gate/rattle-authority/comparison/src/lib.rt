@@ -159,6 +159,34 @@ pub fn decode_order(tag: u8) -> Option<CmpOrder>
     }
 }
 
+/// Compares two canonical big-endian unsigned digit slices (without leading
+/// zeros): first by length, then byte-by-byte in a machine-verified loop.
+pub fn compare_canonical_digits(lhs: &[u8], rhs: &[u8]) -> CmpOrder
+    ensures { result ≡ specs.canonical-cmp lhs.now rhs.now }
+{
+    let lhs_len = lhs.len();
+    let rhs_len = rhs.len();
+    if lhs_len < rhs_len {
+        return CmpOrder::Less;
+    }
+    if lhs_len > rhs_len {
+        return CmpOrder::Greater;
+    }
+    let mut i: usize = 0;
+    while i < lhs_len {
+        let a = lhs[i];
+        let b = rhs[i];
+        if a < b {
+            return CmpOrder::Less;
+        }
+        if a > b {
+            return CmpOrder::Greater;
+        }
+        i += 1;
+    }
+    CmpOrder::Equal
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,5 +265,35 @@ mod tests {
         assert!(ratio_within_total(0, 1));
         assert!(ratio_within_total(5, 5));
         assert!(!ratio_within_total(6, 5));
+    }
+
+    #[test]
+    #[partial]
+    fn compare_canonical_digits_handles_len_lex_and_empty() {
+        let empty: [u8; 0] = [];
+        assert!(match compare_canonical_digits(&empty, &empty) {
+            CmpOrder::Equal => true,
+            _ => false,
+        });
+        assert!(match compare_canonical_digits(&[9u8, 9u8], &[1u8, 0u8, 0u8]) {
+            CmpOrder::Less => true,
+            _ => false,
+        });
+        assert!(match compare_canonical_digits(&[1u8, 0u8, 0u8], &[9u8, 9u8]) {
+            CmpOrder::Greater => true,
+            _ => false,
+        });
+        assert!(match compare_canonical_digits(&[1u8, 2u8, 3u8], &[1u8, 2u8, 3u8]) {
+            CmpOrder::Equal => true,
+            _ => false,
+        });
+        assert!(match compare_canonical_digits(&[1u8, 2u8, 3u8], &[1u8, 2u8, 4u8]) {
+            CmpOrder::Less => true,
+            _ => false,
+        });
+        assert!(match compare_canonical_digits(&[1u8, 3u8, 0u8], &[1u8, 2u8, 9u8]) {
+            CmpOrder::Greater => true,
+            _ => false,
+        });
     }
 }

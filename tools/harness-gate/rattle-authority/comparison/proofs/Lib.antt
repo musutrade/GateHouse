@@ -1,1 +1,28 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.comparison.crate.needs use
+    compare_canonical_digits-loop-i-preserved-goal,
+    compare_canonical_digits-returns-then-a-b-2-goal,
+    compare_canonical_digits-returns-then-a-b-goal
+from Rattle.comparison.specs use lex-cmp
+from Rattle.core.specs.Lemmas.Traits.CmpLoops use passing
+
+pub compare_canonical_digits-returns-then-a-b {𝓁} : compare_canonical_digits-returns-then-a-b-goal {𝓁}
+compare_canonical_digits-returns-then-a-b known =
+  let step = passing lex-cmp known.args.lhs.now known.args.rhs.now known.loop-i.i
+      known.loop-i.invariant.1 known.element-lhs.is known.element-rhs.is in
+  grind step
+
+pub compare_canonical_digits-returns-then-a-b-2 {𝓁} : compare_canonical_digits-returns-then-a-b-2-goal {𝓁}
+compare_canonical_digits-returns-then-a-b-2 known =
+  let step = passing lex-cmp known.args.lhs.now known.args.rhs.now known.loop-i.i
+      known.loop-i.invariant.1 known.element-lhs.is known.element-rhs.is in
+  grind step
+
+pub compare_canonical_digits-loop-i-preserved {𝓁} : compare_canonical_digits-loop-i-preserved-goal {𝓁}
+compare_canonical_digits-loop-i-preserved known =
+  let step = passing lex-cmp known.args.lhs.now known.args.rhs.now known.loop-i.i
+      known.loop-i.invariant.1 known.element-lhs.is known.element-rhs.is in
+  (omega, (omega, omega, grind step))

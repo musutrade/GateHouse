@@ -3,7 +3,9 @@
 from Prim.Native.Nat use ℕ, ◌*◌
 from RattleGenerated.Prelude use None, Option, Some
 from native.Bool use eqb, ltb
+from native.List use length
 from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
 
 pub data Order : Type 0 where
   Less : Order
@@ -74,3 +76,13 @@ decode-order-spec tag =
   cond (eqb tag 0) (Some Order.Less)
     (cond (eqb tag 1) (Some Order.Equal)
       (cond (eqb tag 2) (Some Order.Greater) None))
+
+abbrev pub lex-cmp : List ℕ → List ℕ → Order
+lex-cmp [] [] = Order.Equal
+lex-cmp [] (_ ∷ _) = Order.Less
+lex-cmp (_ ∷ _) [] = Order.Greater
+lex-cmp (a ∷ xs) (b ∷ ys) =
+  cond (ltb a b) Order.Less (cond (ltb b a) Order.Greater (lex-cmp xs ys))
+
+abbrev pub canonical-cmp : List ℕ → List ℕ → Order
+canonical-cmp lhs rhs = len-lex (length lhs) (length rhs) (lex-cmp lhs rhs)

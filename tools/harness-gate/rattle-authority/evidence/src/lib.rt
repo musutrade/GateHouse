@@ -1,0 +1,381 @@
+//! Fail-closed evidence completeness, artifact binding, and verified slice fold
+//! kernel, ported from GateHouse `gatehouse-verified-kernels::evidence`.
+
+#![total]
+
+use core::marker::Model;
+
+/// Classification of a single path against required (`R`), allowed declared (`D`),
+/// and actual (`F`) artifact sets.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum PathMembership {
+    CompleteRequired = 0,
+    CompleteOptional = 1,
+    AbsentOptional = 2,
+    NotInUniverse = 3,
+    MissingRequired = 4,
+    UndeclaredActual = 5,
+    InvalidDeclaration = 6,
+}
+
+impl Model for PathMembership {
+    ghost Value = { specs.PathMembership };
+    ghost CompleteRequired = { specs.PathMembership.CompleteRequired };
+    ghost CompleteOptional = { specs.PathMembership.CompleteOptional };
+    ghost AbsentOptional = { specs.PathMembership.AbsentOptional };
+    ghost NotInUniverse = { specs.PathMembership.NotInUniverse };
+    ghost MissingRequired = { specs.PathMembership.MissingRequired };
+    ghost UndeclaredActual = { specs.PathMembership.UndeclaredActual };
+    ghost InvalidDeclaration = { specs.PathMembership.InvalidDeclaration };
+}
+
+/// Decision for merging a repeated artifact declaration targeting the same path.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum DeclarationMerge {
+    KeepExisting = 0,
+    PromoteToStepLog = 1,
+    BindStep = 2,
+    ConflictKind = 3,
+    ConflictStepBinding = 4,
+}
+
+impl Model for DeclarationMerge {
+    ghost Value = { specs.DeclarationMerge };
+    ghost KeepExisting = { specs.DeclarationMerge.KeepExisting };
+    ghost PromoteToStepLog = { specs.DeclarationMerge.PromoteToStepLog };
+    ghost BindStep = { specs.DeclarationMerge.BindStep };
+    ghost ConflictKind = { specs.DeclarationMerge.ConflictKind };
+    ghost ConflictStepBinding = { specs.DeclarationMerge.ConflictStepBinding };
+}
+
+/// Verification outcome for a single artifact binding.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum BindingVerdict {
+    Valid = 0,
+    IdentityMismatch = 1,
+    PathOutOfBounds = 2,
+    SymlinkRejected = 3,
+    InvalidFileType = 4,
+    DigestOrSizeMismatch = 5,
+}
+
+impl Model for BindingVerdict {
+    ghost Value = { specs.BindingVerdict };
+    ghost Valid = { specs.BindingVerdict.Valid };
+    ghost IdentityMismatch = { specs.BindingVerdict.IdentityMismatch };
+    ghost PathOutOfBounds = { specs.BindingVerdict.PathOutOfBounds };
+    ghost SymlinkRejected = { specs.BindingVerdict.SymlinkRejected };
+    ghost InvalidFileType = { specs.BindingVerdict.InvalidFileType };
+    ghost DigestOrSizeMismatch = { specs.BindingVerdict.DigestOrSizeMismatch };
+}
+
+/// Authoritative evidence-completeness verdict.
+#[derive(Copy, Clone, Drop)]
+#[repr(u8)]
+pub enum EvidenceVerdict {
+    Complete = 0,
+    Incomplete = 1,
+}
+
+impl Model for EvidenceVerdict {
+    ghost Value = { specs.EvidenceVerdict };
+    ghost Complete = { specs.EvidenceVerdict.Complete };
+    ghost Incomplete = { specs.EvidenceVerdict.Incomplete };
+}
+
+/// Classifies a path's membership across required (`in_required`), allowed
+/// declared (`in_allowed`), and actual (`in_actual`) sets.
+pub fn classify_path_membership(
+    in_required: bool,
+    in_allowed: bool,
+    in_actual: bool,
+) -> PathMembership
+    ensures { result ≡ specs.classify-path in_required in_allowed in_actual }
+{
+    if in_required {
+        if !in_allowed {
+            PathMembership::InvalidDeclaration
+        } else if !in_actual {
+            PathMembership::MissingRequired
+        } else {
+            PathMembership::CompleteRequired
+        }
+    } else if in_allowed {
+        if in_actual {
+            PathMembership::CompleteOptional
+        } else {
+            PathMembership::AbsentOptional
+        }
+    } else if in_actual {
+        PathMembership::UndeclaredActual
+    } else {
+        PathMembership::NotInUniverse
+    }
+}
+
+/// Returns `true` iff the path satisfies the closed-set invariant `R ⊆ F ⊆ D`.
+pub fn path_membership_ok(in_required: bool, in_allowed: bool, in_actual: bool) -> bool
+    ensures { result ≡ specs.path-ok in_required in_allowed in_actual }
+{
+    match classify_path_membership(in_required, in_allowed, in_actual) {
+        PathMembership::CompleteRequired
+        | PathMembership::CompleteOptional
+        | PathMembership::AbsentOptional
+        | PathMembership::NotInUniverse => true,
+        PathMembership::MissingRequired
+        | PathMembership::UndeclaredActual
+        | PathMembership::InvalidDeclaration => false,
+    }
+}
+
+/// Classifies how a repeated artifact declaration merges with an existing one.
+pub fn classify_declaration_merge(
+    same_kind: bool,
+    old_is_step_log: bool,
+    new_is_step_log: bool,
+    old_has_step: bool,
+    new_has_step: bool,
+    same_step: bool,
+) -> DeclarationMerge
+    ensures {
+        result ≡ specs.classify-merge same_kind old_is_step_log new_is_step_log old_has_step new_has_step same_step
+    }
+{
+    if !same_kind && !old_is_step_log && !new_is_step_log {
+        DeclarationMerge::ConflictKind
+    } else if old_has_step && new_has_step && !same_step {
+        DeclarationMerge::ConflictStepBinding
+    } else if new_is_step_log && !old_is_step_log {
+        DeclarationMerge::PromoteToStepLog
+    } else if !old_has_step && new_has_step {
+        DeclarationMerge::BindStep
+    } else {
+        DeclarationMerge::KeepExisting
+    }
+}
+
+/// Evaluates whether a single artifact binding is valid across identity,
+/// containment, filesystem safety, size, and digest checks.
+pub fn verify_artifact_binding(
+    invocation_matches: bool,
+    path_in_bounds: bool,
+    no_symlink: bool,
+    regular_file: bool,
+    size_matches: bool,
+    digest_matches: bool,
+) -> BindingVerdict
+    ensures {
+        result ≡ specs.verify-binding invocation_matches path_in_bounds no_symlink regular_file size_matches digest_matches
+    }
+{
+    if !invocation_matches {
+        BindingVerdict::IdentityMismatch
+    } else if !path_in_bounds {
+        BindingVerdict::PathOutOfBounds
+    } else if !no_symlink {
+        BindingVerdict::SymlinkRejected
+    } else if !regular_file {
+        BindingVerdict::InvalidFileType
+    } else if !size_matches || !digest_matches {
+        BindingVerdict::DigestOrSizeMismatch
+    } else {
+        BindingVerdict::Valid
+    }
+}
+
+/// Decides authoritative invocation evidence completeness.
+pub fn decide_evidence_complete(
+    required_subset_actual: bool,
+    actual_subset_declared: bool,
+    no_binding_conflict: bool,
+    identity_consistent: bool,
+    paths_in_bounds: bool,
+    digests_match: bool,
+    no_storage_or_format_error: bool,
+) -> EvidenceVerdict
+    ensures {
+        result ≡ specs.decide-evidence required_subset_actual actual_subset_declared no_binding_conflict identity_consistent paths_in_bounds digests_match no_storage_or_format_error
+    }
+{
+    if required_subset_actual
+        && actual_subset_declared
+        && no_binding_conflict
+        && identity_consistent
+        && paths_in_bounds
+        && digests_match
+        && no_storage_or_format_error
+    {
+        EvidenceVerdict::Complete
+    } else {
+        EvidenceVerdict::Incomplete
+    }
+}
+
+/// Converts an `EvidenceVerdict` into the boolean `evidence_complete` flag.
+pub fn evidence_is_complete(verdict: EvidenceVerdict) -> bool
+    ensures { result ≡ specs.evidence-is-complete verdict }
+{
+    match verdict {
+        EvidenceVerdict::Complete => true,
+        EvidenceVerdict::Incomplete => false,
+    }
+}
+
+/// Fail-closed associative, commutative, idempotent join for evidence verdicts.
+pub fn combine_evidence_verdict(
+    left: EvidenceVerdict,
+    right: EvidenceVerdict,
+) -> EvidenceVerdict
+    ensures { result ≡ specs.combine-evidence left right }
+{
+    match left {
+        EvidenceVerdict::Complete => right,
+        EvidenceVerdict::Incomplete => EvidenceVerdict::Incomplete,
+    }
+}
+
+/// Verifies closed-set manifest, registry, and disk consistency.
+pub fn verify_manifest_consistency(
+    schema_valid: bool,
+    invocation_matches: bool,
+    non_empty: bool,
+    registry_matches_manifest: bool,
+    no_duplicate_paths: bool,
+    manifest_equals_disk: bool,
+    all_bindings_valid: bool,
+) -> EvidenceVerdict
+    ensures {
+        result ≡ specs.verify-manifest schema_valid invocation_matches non_empty registry_matches_manifest no_duplicate_paths manifest_equals_disk all_bindings_valid
+    }
+{
+    if schema_valid
+        && invocation_matches
+        && non_empty
+        && registry_matches_manifest
+        && no_duplicate_paths
+        && manifest_equals_disk
+        && all_bindings_valid
+    {
+        EvidenceVerdict::Complete
+    } else {
+        EvidenceVerdict::Incomplete
+    }
+}
+
+/// Machine-verified loop folding an arbitrary-length slice of evidence verdicts
+/// into a single fail-closed `EvidenceVerdict`.
+pub fn fold_evidence_verdicts(verdicts: &[EvidenceVerdict]) -> EvidenceVerdict
+    ensures { result ≡ specs.fold-evidence specs.EvidenceVerdict.Complete verdicts.now }
+{
+    let mut acc = EvidenceVerdict::Complete;
+    for &verdict in verdicts {
+        acc = combine_evidence_verdict(acc, verdict);
+    }
+    acc
+}
+
+/// Decodes a raw evidence verdict tag (`0=Complete, 1=Incomplete`).
+pub fn decode_evidence_verdict(tag: u8) -> Option<EvidenceVerdict>
+    ensures { result ≡ specs.decode-evidence-spec tag }
+{
+    match tag {
+        0 => Some(EvidenceVerdict::Complete),
+        1 => Some(EvidenceVerdict::Incomplete),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[partial]
+    fn path_membership_merge_binding_and_fold() {
+        assert!(path_membership_ok(true, true, true));
+        assert!(path_membership_ok(false, true, true));
+        assert!(path_membership_ok(false, true, false));
+        assert!(path_membership_ok(false, false, false));
+        assert!(!path_membership_ok(true, true, false));
+        assert!(!path_membership_ok(false, false, true));
+        assert!(!path_membership_ok(true, false, false));
+        assert!(!path_membership_ok(true, false, true));
+
+        assert!(match classify_declaration_merge(false, false, false, false, false, false) {
+            DeclarationMerge::ConflictKind => true,
+            _ => false,
+        });
+        assert!(match classify_declaration_merge(true, true, true, true, true, false) {
+            DeclarationMerge::ConflictStepBinding => true,
+            _ => false,
+        });
+        assert!(match classify_declaration_merge(false, false, true, false, true, false) {
+            DeclarationMerge::PromoteToStepLog => true,
+            _ => false,
+        });
+        assert!(match classify_declaration_merge(true, true, true, false, true, false) {
+            DeclarationMerge::BindStep => true,
+            _ => false,
+        });
+        assert!(match classify_declaration_merge(true, true, true, true, true, true) {
+            DeclarationMerge::KeepExisting => true,
+            _ => false,
+        });
+
+        assert!(match verify_artifact_binding(true, true, true, true, true, true) {
+            BindingVerdict::Valid => true,
+            _ => false,
+        });
+        assert!(match verify_artifact_binding(false, true, true, true, true, true) {
+            BindingVerdict::IdentityMismatch => true,
+            _ => false,
+        });
+        assert!(match verify_artifact_binding(true, false, true, true, true, true) {
+            BindingVerdict::PathOutOfBounds => true,
+            _ => false,
+        });
+        assert!(match verify_artifact_binding(true, true, false, true, true, true) {
+            BindingVerdict::SymlinkRejected => true,
+            _ => false,
+        });
+        assert!(match verify_artifact_binding(true, true, true, false, true, true) {
+            BindingVerdict::InvalidFileType => true,
+            _ => false,
+        });
+        assert!(match verify_artifact_binding(true, true, true, true, false, true) {
+            BindingVerdict::DigestOrSizeMismatch => true,
+            _ => false,
+        });
+
+        assert!(evidence_is_complete(decide_evidence_complete(
+            true, true, true, true, true, true, true
+        )));
+        assert!(!evidence_is_complete(decide_evidence_complete(
+            true, true, true, true, true, true, false
+        )));
+        assert!(evidence_is_complete(verify_manifest_consistency(
+            true, true, true, true, true, true, true
+        )));
+        assert!(!evidence_is_complete(verify_manifest_consistency(
+            false, true, true, true, true, true, true
+        )));
+
+        let empty: [EvidenceVerdict; 0] = [];
+        assert!(evidence_is_complete(fold_evidence_verdicts(&empty)));
+        let all_ok = [EvidenceVerdict::Complete, EvidenceVerdict::Complete];
+        assert!(evidence_is_complete(fold_evidence_verdicts(&all_ok)));
+        let with_inc = [
+            EvidenceVerdict::Complete,
+            EvidenceVerdict::Incomplete,
+            EvidenceVerdict::Complete,
+        ];
+        assert!(!evidence_is_complete(fold_evidence_verdicts(&with_inc)));
+
+        assert!(decode_evidence_verdict(0).is_some());
+        assert!(decode_evidence_verdict(1).is_some());
+        assert!(decode_evidence_verdict(2).is_none());
+    }
+}

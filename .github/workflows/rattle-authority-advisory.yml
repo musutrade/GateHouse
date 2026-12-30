@@ -1,0 +1,100 @@
+name: Rattle Authority Advisory
+
+# Isolated, explicit, non-authoritative Rattle formal verification and live
+# differential parity check for GateHouse's `rattle-authority` binary (`GHRA` v2).
+#
+# Strictly isolated from `ci.yml` / `quality-required`, triggered manually via
+# `workflow_dispatch` only, using read-only permissions with pinned action SHAs,
+# and failing closed (red) if the verified external Bazel/Rattle toolchain is
+# not provisioned via repository variables (never silently passing when the
+# toolchain is missing).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rattle-authority-advisory:
+    name: Rattle Authority GHRA v2 (isolated non-authoritative)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Verify external Bazel and Rattle toolchain provisioning (fail-closed)
+        id: preflight
+        env:
+          RATTLE_REPO_DIR: ${{ vars.GATEHOUSE_RATTLE_REPO_DIR }}
+          RATTLE_BUNDLE_URL: ${{ vars.GATEHOUSE_RATTLE_BUNDLE_URL }}
+          RATTLE_BUNDLE_SHA256: ${{ vars.GATEHOUSE_RATTLE_BUNDLE_SHA256 }}
+          RATTLE_BAZEL_BIN: ${{ vars.GATEHOUSE_RATTLE_BAZEL_BIN }}
+        run: |
+          set -euo pipefail
+          mkdir -p rattle-authority-evidence
+
+          resolved_bazel=""
+          if [ -n "$RATTLE_BAZEL_BIN" ] && [ -x "$RATTLE_BAZEL_BIN" ]; then
+            resolved_bazel="$RATTLE_BAZEL_BIN"
+          elif command -v bazel >/dev/null 2>&1; then
+            resolved_bazel="$(command -v bazel)"
+          else
+            echo "::error::Missing Bazel binary (configure vars.GATEHOUSE_RATTLE_BAZEL_BIN or preinstall bazel on the runner); failing closed."
+            printf '{"schema":"rattle-authority-preflight/v1","passed":false,"reason":"missing_bazel"}\n' \
+              > rattle-authority-evidence/preflight.json
+            exit 1
+          fi
+
+          resolved_rattle_repo=""
+          if [ -n "$RATTLE_REPO_DIR" ] && [ -d "$RATTLE_REPO_DIR" ]; then
+            resolved_rattle_repo="$RATTLE_REPO_DIR"
+          elif [ -n "$RATTLE_BUNDLE_URL" ] && [ -n "$RATTLE_BUNDLE_SHA256" ]; then
+            mkdir -p "$RUNNER_TEMP/rattle-repo"
+            curl -fsSL "$RATTLE_BUNDLE_URL" -o "$RUNNER_TEMP/rattle-repo.tar.gz"
+            printf '%s  %s\n' "$RATTLE_BUNDLE_SHA256" "$RUNNER_TEMP/rattle-repo.tar.gz" | sha256sum -c -
+            tar -xzf "$RUNNER_TEMP/rattle-repo.tar.gz" -C "$RUNNER_TEMP/rattle-repo"
+            resolved_rattle_repo="$RUNNER_TEMP/rattle-repo"
+          else
+            echo "::error::Missing verified Rattle toolchain (configure vars.GATEHOUSE_RATTLE_REPO_DIR or vars.GATEHOUSE_RATTLE_BUNDLE_URL + vars.GATEHOUSE_RATTLE_BUNDLE_SHA256); failing closed."
+            printf '{"schema":"rattle-authority-preflight/v1","passed":false,"reason":"missing_rattle_toolchain"}\n' \
+              > rattle-authority-evidence/preflight.json
+            exit 1
+          fi
+
+          printf '{"schema":"rattle-authority-preflight/v1","passed":true}\n' \
+            > rattle-authority-evidence/preflight.json
+          echo "bazel_bin=$resolved_bazel" >> "$GITHUB_OUTPUT"
+          echo "rattle_repo=$resolved_rattle_repo" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+
+      - name: Install pinned cargo-nextest
+        uses: ./.github/actions/install-ci-tool
+        with:
+          tool: cargo-nextest
+
+      - name: Build, verify (.verdict / 0 axioms), and differential-test Rattle Authority
+        env:
+          BAZEL_BIN: ${{ steps.preflight.outputs.bazel_bin }}
+          RATTLE_REPO: ${{ steps.preflight.outputs.rattle_repo }}
+        run: |
+          python3 tools/formal/verify_rattle_authority.py \
+            --bazel "$BAZEL_BIN" \
+            --rattle-repo "$RATTLE_REPO" \
+            --output rattle-authority-evidence/verify-rattle-authority.json
+
+      - name: Upload isolated Rattle authority evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: rattle-authority-advisory-${{ github.run_id }}-${{ github.run_attempt }}
+          path: rattle-authority-evidence/
+          retention-days: 30
+          if-no-files-found: error

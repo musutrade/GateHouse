@@ -1,33 +1,72 @@
-//! GateHouse Rattle Authority (`GHRA` v1) binary.
+//! GateHouse Rattle Authority (`GHRA` v2) binary.
 //!
 //! Pure Rattle `#![dialect(Rust)]` executable with zero foreign code and an
-//! end-to-end machine-checked `.verdict` certificate covering `comparison`,
-//! `ratchet`, and `verdict` kernels.
+//! end-to-end machine-checked `.verdict` certificate covering all 9 verified
+//! GateHouse kernels (`comparison`, `ratchet`, `verdict`, `policy`, `evidence`,
+//! `plan`, `scheduler`, `lease`, `adapter`) and 5 verified slice/graph loops.
 //!
-//! Wire protocol (`GHRA` v1, stdin -> stdout, little-endian, flushed per frame):
+//! Wire protocol (`GHRA` v2, stdin -> stdout, little-endian, flushed per frame):
 //!   Handshake (8B):
-//!     Req:  b"GHRA" + 1u16 LE + 0u16 LE
-//!     Resp: b"GHRK" + 1u16 LE + 0x0007u16 LE (bit0=comparison, bit1=ratchet, bit2=verdict)
-//!   Op 0x01 (`check_fraction_threshold`): 33B -> 1B
-//!   Op 0x02 (`ratio_within_total`):       16B -> 1B
-//!   Op 0x03 (`ratchet_decision`):          7B -> 7B
-//!   Op 0x04 (`evaluate_waiver`):          27B -> 1B
-//!   Op 0x05 (`evaluate_gate_steps`):      5B + len B (len <= 65536) -> 1B
+//!     Req:  b"GHRA" + 2u16 LE + 0u16 LE
+//!     Resp: b"GHRK" + 2u16 LE + 0x01FFu16 LE (bits 0..8 = all 9 kernels)
+//!   Op 0x01 (`check_fraction_threshold`):       33B -> 1B
+//!   Op 0x02 (`ratio_within_total`):             16B -> 1B
+//!   Op 0x03 (`ratchet_decision`):                7B -> 7B
+//!   Op 0x04 (`evaluate_waiver`):                27B -> 1B
+//!   Op 0x05 (`evaluate_gate_steps`):            5B + len B (len <= 65536) -> 1B
+//!   Op 0x06 (`compare_canonical_digits`):       8B + lhs_len + rhs_len -> 1B
+//!   Op 0x07 (`fold_policy_contributions`):      4B + 2*len B -> 1B
+//!   Op 0x08 (`policy_combination_valid`):        2B -> 1B
+//!   Op 0x09 (`verify_artifact_binding`):         6B -> 1B
+//!   Op 0x0A (`fold_evidence_verdicts`):         4B + len B -> 1B
+//!   Op 0x0B (`classify_path_membership`):        3B -> 1B
+//!   Op 0x0C (`classify_declaration_merge`):      6B -> 1B
+//!   Op 0x0D (`verify_plan_certificate_batch`):  40B + 19*nodes + 17*edges -> 1B
+//!   Op 0x0E (`evaluate_dispatch`):              26B -> 1B
+//!   Op 0x0F (`transition_on_completion`):        3B -> 1B
+//!   Op 0x10 (`evaluate_node_waiver_policy`):    17B -> 1B
+//!   Op 0x11 (`decide_acquire_existing`):        19B -> 1B
+//!   Op 0x12 (`decide_cleanup`):                 19B -> 2B
+//!   Op 0x13 (`evaluate_time_window`):           41B -> 1B
+//!   Op 0x14 (`evaluate_nonce_claim`):           19B -> 1B
 //!
 //! Exit codes:
 //!   0: clean EOF on frame op_code byte
 //!   1: I/O error
-//!   2: protocol error (bad handshake, unknown tag, bad bool byte in op 0x05,
-//!      len > 65536, or truncated read)
+//!   2: protocol error (bad handshake, unknown op, bad bool/enum tag,
+//!      length > 65536, or truncated read)
 
 #![dialect(Rust)]
 
-use comparison::{check_fraction_threshold, decode_op, decode_order, ratio_within_total};
+use adapter::{evaluate_nonce_claim, evaluate_time_window};
+use comparison::{
+    check_fraction_threshold, compare_canonical_digits, decode_op, decode_order,
+    ratio_within_total,
+};
+use evidence::{
+    classify_declaration_merge, classify_path_membership, decode_evidence_verdict,
+    fold_evidence_verdicts, verify_artifact_binding,
+};
+use lease::{
+    CleanupDecision, decide_acquire_existing, decide_cleanup, decode_process_observation,
+    decode_report_guard_state,
+};
+use plan::{
+    PlanEdgeInput, PlanNodeInput, decode_plan_node_class, verify_plan_certificate_batch,
+};
+use policy::{
+    PolicyEntry, decode_policy_gate, decode_violation, fold_policy_entries,
+    policy_combination_valid,
+};
 use ratchet::{Prior, ratchet_decision};
+use scheduler::{
+    decode_completion_input, decode_node_state, evaluate_dispatch, evaluate_node_waiver_policy,
+    transition_on_completion,
+};
 use std::io::{self, Read, Write};
 use verdict::{evaluate_raw_gate_steps, evaluate_waiver};
 
-const MAX_STEPS_LEN: u32 = 65536;
+const MAX_BATCH_LEN: u32 = 65536;
 
 fn read_exact_or_exit(stdin: &mut io::Stdin, buf: &mut [u8]) {
     let mut filled = 0usize;
@@ -54,6 +93,13 @@ fn decode_bool_strict(b: u8) -> Option<bool> {
         0 => Some(false),
         1 => Some(true),
         _ => None,
+    }
+}
+
+fn require_bool(b: u8) -> bool {
+    match decode_bool_strict(b) {
+        Some(v) => v,
+        None => std::process::exit(2),
     }
 }
 
@@ -106,11 +152,11 @@ fn main() {
     let mut stdin = io::stdin();
     let mut stdout = io::stdout();
 
-    // Mandatory 8-byte GHRA v1 handshake:
-    //   Client -> b"GHRA" + 1u16 LE + 0u16 LE
-    //   Server -> b"GHRK" + 1u16 LE + 0x0007u16 LE
-    let expected_hello: [u8; 8] = [0x47, 0x48, 0x52, 0x41, 0x01, 0x00, 0x00, 0x00];
-    let server_ack: [u8; 8] = [0x47, 0x48, 0x52, 0x4B, 0x01, 0x00, 0x07, 0x00];
+    // Mandatory 8-byte GHRA v2 handshake:
+    //   Client -> b"GHRA" + 2u16 LE + 0u16 LE
+    //   Server -> b"GHRK" + 2u16 LE + 0x01FFu16 LE
+    let expected_hello: [u8; 8] = [0x47, 0x48, 0x52, 0x41, 0x02, 0x00, 0x00, 0x00];
+    let server_ack: [u8; 8] = [0x47, 0x48, 0x52, 0x4B, 0x02, 0x00, 0xFF, 0x01];
 
     let mut hello = [0u8; 8];
     read_exact_or_exit(&mut stdin, &mut hello);
@@ -133,7 +179,7 @@ fn main() {
         }
 
         match tag[0] {
-            // 0x01: check_fraction_threshold
+            // 0x01: check_fraction_threshold (v1 compatible)
             0x01 => {
                 let mut req = [0u8; 33];
                 read_exact_or_exit(&mut stdin, &mut req);
@@ -152,7 +198,7 @@ fn main() {
                 };
                 write_and_flush_or_exit(&mut stdout, &[out]);
             }
-            // 0x02: ratio_within_total
+            // 0x02: ratio_within_total (v1 compatible)
             0x02 => {
                 let mut req = [0u8; 16];
                 read_exact_or_exit(&mut stdin, &mut req);
@@ -161,7 +207,7 @@ fn main() {
                 let out = bool_to_u8(ratio_within_total(covered, total));
                 write_and_flush_or_exit(&mut stdout, &[out]);
             }
-            // 0x03: ratchet_decision
+            // 0x03: ratchet_decision (v1 compatible)
             0x03 => {
                 let mut req = [0u8; 7];
                 read_exact_or_exit(&mut stdin, &mut req);
@@ -215,7 +261,7 @@ fn main() {
                 };
                 write_and_flush_or_exit(&mut stdout, &resp);
             }
-            // 0x04: evaluate_waiver
+            // 0x04: evaluate_waiver (v1 compatible)
             0x04 => {
                 let mut req = [0u8; 27];
                 read_exact_or_exit(&mut stdin, &mut req);
@@ -240,22 +286,322 @@ fn main() {
                 };
                 write_and_flush_or_exit(&mut stdout, &[out]);
             }
-            // 0x05: evaluate_gate_steps
+            // 0x05: evaluate_gate_steps (v1 compatible)
             0x05 => {
                 let mut hdr = [0u8; 5];
                 read_exact_or_exit(&mut stdin, &mut hdr);
-                let evidence_complete = match decode_bool_strict(hdr[0]) {
-                    Some(v) => v,
-                    None => std::process::exit(2),
-                };
+                let evidence_complete = require_bool(hdr[0]);
                 let len = read_u32_le(&hdr, 1);
-                if len > MAX_STEPS_LEN {
+                if len > MAX_BATCH_LEN {
                     std::process::exit(2);
                 }
                 let mut steps = vec![0u8; len as usize];
                 read_exact_or_exit(&mut stdin, &mut steps);
                 let v = evaluate_raw_gate_steps(&steps, evidence_complete);
                 write_and_flush_or_exit(&mut stdout, &[v as u8]);
+            }
+            // 0x06: compare_canonical_digits
+            0x06 => {
+                let mut hdr = [0u8; 8];
+                read_exact_or_exit(&mut stdin, &mut hdr);
+                let lhs_len = read_u32_le(&hdr, 0);
+                let rhs_len = read_u32_le(&hdr, 4);
+                if lhs_len > MAX_BATCH_LEN || rhs_len > MAX_BATCH_LEN {
+                    std::process::exit(2);
+                }
+                let mut lhs = vec![0u8; lhs_len as usize];
+                let mut rhs = vec![0u8; rhs_len as usize];
+                read_exact_or_exit(&mut stdin, &mut lhs);
+                read_exact_or_exit(&mut stdin, &mut rhs);
+                let ord = compare_canonical_digits(&lhs, &rhs);
+                write_and_flush_or_exit(&mut stdout, &[ord as u8]);
+            }
+            // 0x07: fold_policy_contributions
+            0x07 => {
+                let mut hdr = [0u8; 4];
+                read_exact_or_exit(&mut stdin, &mut hdr);
+                let len = read_u32_le(&hdr, 0);
+                if len > MAX_BATCH_LEN {
+                    std::process::exit(2);
+                }
+                let byte_len = (len as usize) * 2;
+                let mut raw = vec![0u8; byte_len];
+                read_exact_or_exit(&mut stdin, &mut raw);
+                let mut entries: Vec<PolicyEntry> = Vec::with_capacity(len as usize);
+                let mut i = 0usize;
+                while i < (len as usize) {
+                    let required = require_bool(raw[i * 2]);
+                    let state = match decode_policy_gate(raw[i * 2 + 1]) {
+                        Some(g) => g,
+                        None => std::process::exit(2),
+                    };
+                    entries.push(PolicyEntry { required, state });
+                    i += 1;
+                }
+                let out = fold_policy_entries(&entries);
+                write_and_flush_or_exit(&mut stdout, &[out as u8]);
+            }
+            // 0x08: policy_combination_valid
+            0x08 => {
+                let mut req = [0u8; 2];
+                read_exact_or_exit(&mut stdin, &mut req);
+                let required = require_bool(req[0]);
+                let violation = match decode_violation(req[1]) {
+                    Some(v) => v,
+                    None => std::process::exit(2),
+                };
+                let ok = policy_combination_valid(required, violation);
+                write_and_flush_or_exit(&mut stdout, &[bool_to_u8(ok)]);
+            }
+            // 0x09: verify_artifact_binding
+            0x09 => {
+                let mut req = [0u8; 6];
+                read_exact_or_exit(&mut stdin, &mut req);
+                let v = verify_artifact_binding(
+                    require_bool(req[0]),
+                    require_bool(req[1]),
+                    require_bool(req[2]),
+                    require_bool(req[3]),
+                    require_bool(req[4]),
+                    require_bool(req[5]),
+                );
+                write_and_flush_or_exit(&mut stdout, &[v as u8]);
+            }
+            // 0x0A: fold_evidence_verdicts
+            0x0A => {
+                let mut hdr = [0u8; 4];
+                read_exact_or_exit(&mut stdin, &mut hdr);
+                let len = read_u32_le(&hdr, 0);
+                if len > MAX_BATCH_LEN {
+                    std::process::exit(2);
+                }
+                let mut raw = vec![0u8; len as usize];
+                read_exact_or_exit(&mut stdin, &mut raw);
+                let mut verdicts = Vec::with_capacity(len as usize);
+                let mut i = 0usize;
+                while i < (len as usize) {
+                    let v = match decode_evidence_verdict(raw[i]) {
+                        Some(v) => v,
+                        None => std::process::exit(2),
+                    };
+                    verdicts.push(v);
+                    i += 1;
+                }
+                let out = fold_evidence_verdicts(&verdicts);
+                write_and_flush_or_exit(&mut stdout, &[out as u8]);
+            }
+            // 0x0B: classify_path_membership
+            0x0B => {
+                let mut req = [0u8; 3];
+                read_exact_or_exit(&mut stdin, &mut req);
+                let m = classify_path_membership(
+                    require_bool(req[0]),
+                    require_bool(req[1]),
+                    require_bool(req[2]),
+                );
+                write_and_flush_or_exit(&mut stdout, &[m as u8]);
+            }
+            // 0x0C: classify_declaration_merge
+            0x0C => {
+                let mut req = [0u8; 6];
+                read_exact_or_exit(&mut stdin, &mut req);
+                let m = classify_declaration_merge(
+                    require_bool(req[0]),
+                    require_bool(req[1]),
+                    require_bool(req[2]),
+                    require_bool(req[3]),
+                    require_bool(req[4]),
+                    require_bool(req[5]),
+                );
+                write_and_flush_or_exit(&mut stdout, &[m as u8]);
+            }
+            // 0x0D: verify_plan_certificate_batch
+            0x0D => {
+                let mut hdr = [0u8; 40];
+                read_exact_or_exit(&mut stdin, &mut hdr);
+                let plan_len = read_u64_le(&hdr, 0);
+                let secret_count = read_u64_le(&hdr, 8);
+                let audit_count = read_u64_le(&hdr, 16);
+                let unique_id_count = read_u64_le(&hdr, 24);
+                let nodes_len = read_u32_le(&hdr, 32);
+                let edges_len = read_u32_le(&hdr, 36);
+                if nodes_len > MAX_BATCH_LEN || edges_len > MAX_BATCH_LEN {
+                    std::process::exit(2);
+                }
+                let mut raw_nodes = vec![0u8; (nodes_len as usize) * 19];
+                read_exact_or_exit(&mut stdin, &mut raw_nodes);
+                let mut nodes: Vec<PlanNodeInput> = Vec::with_capacity(nodes_len as usize);
+                let mut i = 0usize;
+                while i < (nodes_len as usize) {
+                    let off = i * 19;
+                    let pos = read_u64_le(&raw_nodes, off);
+                    let kind = match decode_plan_node_class(raw_nodes[off + 8]) {
+                        Some(k) => k,
+                        None => std::process::exit(2),
+                    };
+                    let dep_count = read_u64_le(&raw_nodes, off + 9);
+                    let has_secret_dep = require_bool(raw_nodes[off + 17]);
+                    let has_audit_dep = require_bool(raw_nodes[off + 18]);
+                    nodes.push(PlanNodeInput {
+                        pos,
+                        kind,
+                        dep_count,
+                        has_secret_dep,
+                        has_audit_dep,
+                    });
+                    i += 1;
+                }
+                let mut raw_edges = vec![0u8; (edges_len as usize) * 17];
+                read_exact_or_exit(&mut stdin, &mut raw_edges);
+                let mut edges: Vec<PlanEdgeInput> = Vec::with_capacity(edges_len as usize);
+                let mut j = 0usize;
+                while j < (edges_len as usize) {
+                    let off = j * 17;
+                    let node_pos = read_u64_le(&raw_edges, off);
+                    let has_dep_pos = require_bool(raw_edges[off + 8]);
+                    let dep_raw = read_u64_le(&raw_edges, off + 9);
+                    let dep_pos = if has_dep_pos { Some(dep_raw) } else { None };
+                    edges.push(PlanEdgeInput { node_pos, dep_pos });
+                    j += 1;
+                }
+                let v = verify_plan_certificate_batch(
+                    plan_len,
+                    secret_count,
+                    audit_count,
+                    unique_id_count,
+                    &nodes,
+                    &edges,
+                );
+                write_and_flush_or_exit(&mut stdout, &[v as u8]);
+            }
+            // 0x0E: evaluate_dispatch
+            0x0E => {
+                let mut req = [0u8; 26];
+                read_exact_or_exit(&mut stdin, &mut req);
+                let state = match decode_node_state(req[0]) {
+                    Some(s) => s,
+                    None => std::process::exit(2),
+                };
+                let unmet_deps = read_u64_le(&req, 1);
+                let cancelled = require_bool(req[9]);
+                let running_count = read_u64_le(&req, 10);
+                let max_parallel = read_u64_le(&req, 18);
+                let v = evaluate_dispatch(state, unmet_deps, cancelled, running_count, max_parallel);
+                write_and_flush_or_exit(&mut stdout, &[v as u8]);
+            }
+            // 0x0F: transition_on_completion
+            0x0F => {
+                let mut req = [0u8; 3];
+                read_exact_or_exit(&mut stdin, &mut req);
+                let state = match decode_node_state(req[0]) {
+                    Some(s) => s,
+                    None => std::process::exit(2),
+                };
+                let outcome = match decode_completion_input(req[1]) {
+                    Some(o) => o,
+                    None => std::process::exit(2),
+                };
+                let waiver_applied = require_bool(req[2]);
+                let next = transition_on_completion(state, outcome, waiver_applied);
+                write_and_flush_or_exit(&mut stdout, &[next as u8]);
+            }
+            // 0x10: evaluate_node_waiver_policy
+            0x10 => {
+                let mut req = [0u8; 17];
+                read_exact_or_exit(&mut stdin, &mut req);
+                let is_builtin = require_bool(req[0]);
+                let total_step_waivers = read_u64_le(&req, 1);
+                let valid_step_waivers = read_u64_le(&req, 9);
+                let p = evaluate_node_waiver_policy(
+                    is_builtin,
+                    total_step_waivers,
+                    valid_step_waivers,
+                );
+                write_and_flush_or_exit(&mut stdout, &[p as u8]);
+            }
+            // 0x11: decide_acquire_existing
+            0x11 => {
+                let mut req = [0u8; 19];
+                read_exact_or_exit(&mut stdin, &mut req);
+                let is_report_directory = require_bool(req[0]);
+                let now = read_u64_le(&req, 1);
+                let expires_at = read_u64_le(&req, 9);
+                let observation = match decode_process_observation(req[17]) {
+                    Some(o) => o,
+                    None => std::process::exit(2),
+                };
+                let identity_proven = require_bool(req[18]);
+                let d = decide_acquire_existing(
+                    is_report_directory,
+                    now,
+                    expires_at,
+                    observation,
+                    identity_proven,
+                );
+                write_and_flush_or_exit(&mut stdout, &[d as u8]);
+            }
+            // 0x12: decide_cleanup
+            0x12 => {
+                let mut req = [0u8; 19];
+                read_exact_or_exit(&mut stdin, &mut req);
+                let guard = match decode_report_guard_state(req[0]) {
+                    Some(g) => g,
+                    None => std::process::exit(2),
+                };
+                let now = read_u64_le(&req, 1);
+                let expires_at = read_u64_le(&req, 9);
+                let observation = match decode_process_observation(req[17]) {
+                    Some(o) => o,
+                    None => std::process::exit(2),
+                };
+                let identity_proven = require_bool(req[18]);
+                let resp: [u8; 2] = match decide_cleanup(
+                    guard,
+                    now,
+                    expires_at,
+                    observation,
+                    identity_proven,
+                ) {
+                    CleanupDecision::RetainActive => [0, 0],
+                    CleanupDecision::RetainAliveIdentityUnknown => [1, 0],
+                    CleanupDecision::RetainUnprovenIdentity { stale } => [2, bool_to_u8(stale)],
+                    CleanupDecision::RetainReportOwnerUncertain => [3, 0],
+                    CleanupDecision::ReclaimStale => [4, 0],
+                };
+                write_and_flush_or_exit(&mut stdout, &resp);
+            }
+            // 0x13: evaluate_time_window
+            0x13 => {
+                let mut req = [0u8; 41];
+                read_exact_or_exit(&mut stdin, &mut req);
+                let issued_at_ms = read_u64_le(&req, 0);
+                let expires_at_ms = read_u64_le(&req, 8);
+                let now_ms = read_u64_le(&req, 16);
+                let skew_ms = read_u64_le(&req, 24);
+                let has_max_age = require_bool(req[32]);
+                let max_age_raw = read_u64_le(&req, 33);
+                let max_age_ms = if has_max_age { Some(max_age_raw) } else { None };
+                let d = evaluate_time_window(
+                    issued_at_ms,
+                    expires_at_ms,
+                    now_ms,
+                    skew_ms,
+                    max_age_ms,
+                );
+                write_and_flush_or_exit(&mut stdout, &[d as u8]);
+            }
+            // 0x14: evaluate_nonce_claim
+            0x14 => {
+                let mut req = [0u8; 19];
+                read_exact_or_exit(&mut stdin, &mut req);
+                let scope_matches = require_bool(req[0]);
+                let has_existing = require_bool(req[1]);
+                let existing_raw = read_u64_le(&req, 2);
+                let now_ms = read_u64_le(&req, 10);
+                let ledger_duplicate = require_bool(req[18]);
+                let existing = if has_existing { Some(existing_raw) } else { None };
+                let d = evaluate_nonce_claim(scope_matches, existing, now_ms, ledger_duplicate);
+                write_and_flush_or_exit(&mut stdout, &[d as u8]);
             }
             _ => std::process::exit(2),
         }

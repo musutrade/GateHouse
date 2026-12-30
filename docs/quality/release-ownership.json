@@ -47,6 +47,11 @@
       "disposition": "core-retained",
       "note": "Isolated, non-authoritative Lean 4 formal verification check for GateHouse verified-kernels (Engineering Policy §10)."
     },
+    ".github/workflows/rattle-authority-advisory.yml": {
+      "owner": "gatehouse",
+      "disposition": "core-retained",
+      "note": "Isolated, manual workflow_dispatch-only Rattle formal verification and differential parity check for GateHouse rattle-authority (GHRA v2)."
+    },
     ".github/workflows/frontend-advisory.yml": {
       "owner": "gatehouse",
       "disposition": "core-retained",

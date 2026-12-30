@@ -1,0 +1,23 @@
+-- Loop invariants for `fold_plan_nodes` and `fold_plan_edges` over
+-- arbitrary-length `&[PlanNodeInput]` and `&[PlanEdgeInput]`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.plan.crate.given use fold_plan_edges-given, fold_plan_nodes-given
+from Rattle.plan.specs use PlanCertVerdict, fold-plan-edges, fold-plan-nodes
+from std.Path use ◌≡◌
+
+abbrev pub fold_plan_nodes {𝓁} : fold_plan_nodes-given {𝓁, _}
+fold_plan_nodes = record {
+  loop-node = λ now.
+    fold-plan-nodes now.acc now.plan_len now.node-iterator
+      ≡ fold-plan-nodes PlanCertVerdict.Valid now.plan_len now.nodes.now;
+}
+
+abbrev pub fold_plan_edges {𝓁} : fold_plan_edges-given {𝓁, _}
+fold_plan_edges = record {
+  loop-edge = λ now.
+    fold-plan-edges now.acc now.plan_len now.edge-iterator
+      ≡ fold-plan-edges PlanCertVerdict.Valid now.plan_len now.edges.now;
+}
